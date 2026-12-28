@@ -957,7 +957,12 @@ service cloud.firestore {
           'taxaCents',
           'freteCents',
           'repasseCents',
-          'meuTotalCents'
+          'meuTotalCents',
+          'pagamentos',
+          'paidPedidoIds',
+          'paidUpToAt',
+          'caixaMovId',
+          'formaPagamento'
         ]) &&
         periodKey.matches('^[0-9]{4}-(0[1-9]|1[0-2])$') &&
         data.lojaId is int &&
@@ -978,6 +983,9 @@ service cloud.firestore {
         ) &&
         isStrLen(data.updatedAt, 1, 64) &&
         isOptStrLen(data, 'updatedBy', 120) &&
+        isOptStrLen(data, 'paidUpToAt', 64) &&
+        isOptStrLen(data, 'caixaMovId', 160) &&
+        isOptStrLen(data, 'formaPagamento', 40) &&
         isOptNumber(data, 'taxaPct') &&
         (!('taxaPct' in data) || data.taxaPct == null || (data.taxaPct >= 0 && data.taxaPct <= 100)) &&
         isOptNumber(data, 'pedidosCount') &&
@@ -986,7 +994,17 @@ service cloud.firestore {
         isOptNumber(data, 'taxaCents') &&
         isOptNumber(data, 'freteCents') &&
         isOptNumber(data, 'repasseCents') &&
-        isOptNumber(data, 'meuTotalCents');
+        isOptNumber(data, 'meuTotalCents') &&
+        (!('pagamentos' in data) || data.pagamentos == null || (
+          data.pagamentos is list &&
+          data.pagamentos.size() <= 100 &&
+          (data.pagamentos.size() == 0 || data.pagamentos[0] is map)
+        )) &&
+        (!('paidPedidoIds' in data) || data.paidPedidoIds == null || (
+          data.paidPedidoIds is list &&
+          data.paidPedidoIds.size() <= 500 &&
+          (data.paidPedidoIds.size() == 0 || data.paidPedidoIds[0] is int)
+        ));
     }
 
     function isValidSignatureReview(data) {

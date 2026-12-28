@@ -443,7 +443,12 @@
         "taxaCents": { "type": "integer" },
         "freteCents": { "type": "integer" },
         "repasseCents": { "type": "integer" },
-        "meuTotalCents": { "type": "integer" }
+        "meuTotalCents": { "type": "integer" },
+        "pagamentos": { "type": "array", "description": "Lista de liquidações/pagamentos parciais realizados no mês (máx. 100)." },
+        "paidPedidoIds": { "type": "array", "description": "IDs numéricos de pedidos já incluídos em repasses pagos deste mês (máx. 500)." },
+        "paidUpToAt": { "type": "string", "maxLength": 64 },
+        "caixaMovId": { "type": "string", "maxLength": 160 },
+        "formaPagamento": { "type": "string", "maxLength": 40 }
       },
       "required": ["lojaId", "year", "month", "periodKey", "status", "updatedAt"]
     }

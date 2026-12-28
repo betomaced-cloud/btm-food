@@ -7,13 +7,11 @@ import {
   FileText,
   Printer,
   RefreshCw,
-  Wallet,
 } from 'lucide-react';
 import {
   DEFAULT_TAXA_LOJA_APP_PCT,
   Pedido,
   formatBRL,
-  toCents,
 } from '../types/btm.ts';
 import {
   RepasseMensalMap,
@@ -27,6 +25,7 @@ import {
 import {
   fetchStoreFinanceiroPedidos,
   fetchStoreRepasses,
+  subscribeStoreRepasses,
 } from '../lib/financeiro-repasses-db.ts';
 
 export interface LojaFinanceiroMensalCardProps {
@@ -85,7 +84,21 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
     setDirectPedidos(null);
     setRepassesMap({});
     void loadStoreFinanceiroData();
-  }, [loadStoreFinanceiroData]);
+    if (!Number.isInteger(safeLojaId) || safeLojaId <= 0) return;
+    const unsubscribe = subscribeStoreRepasses(
+      safeLojaId,
+      (liveRepasses) => {
+        setRepassesMap(liveRepasses);
+        setLoadingStatus(false);
+      },
+      () => {
+        // Mantém os dados já carregados em caso de erro temporário
+      }
+    );
+    return () => {
+      unsubscribe();
+    };
+  }, [loadStoreFinanceiroData, safeLojaId]);
 
   // Mescla a busca direta com os pedidos recebidos via props (preferindo a busca direta),
   // garantindo que nunca apague pedidos já carregados com uma lista vazia.
@@ -119,7 +132,6 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
 
   const currentMonthRow = history[0];
   const previousMonths = history.slice(1);
-  const devedorCents = Math.max(0, toCents(saldoCaixaDevedor));
   const currentTaxaLabel = currentMonthRow
     ? formatFinanceiroTaxaPct(currentMonthRow.taxaPct)
     : formatFinanceiroTaxaPct(activeTaxaPct);
@@ -127,35 +139,7 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
 
   return (
     <div className="space-y-4">
-      {/* BLOCO 1: Saldo do Caixa (atual) — separado do fechamento mensal */}
-      <div className="bg-white border border-neutral-200 rounded-3xl p-4 sm:p-5 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-2xl bg-neutral-900 text-[#FF8533] flex items-center justify-center shrink-0">
-            <Wallet className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-[11px] font-extrabold uppercase tracking-wide text-neutral-500">
-              Saldo do Caixa (atual)
-            </p>
-            <p className="text-xl sm:text-2xl font-black font-mono-num tabular-nums text-neutral-900 leading-tight mt-0.5">
-              {formatBRL(saldoCaixaReceber)}
-            </p>
-            <p className="text-[11px] text-neutral-500 mt-1">
-              Saldo acumulado de entregas já finalizadas e liquidadas no Caixa. É separado do fechamento mensal abaixo.
-            </p>
-            {devedorCents > 0 && (
-              <p className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-extrabold text-amber-800 font-mono-num">
-                Taxa a descontar no Caixa: -{formatBRL(saldoCaixaDevedor)}
-              </p>
-            )}
-          </div>
-        </div>
-        <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-neutral-100 text-neutral-600 border border-neutral-200 text-[11px] font-bold">
-          Somente leitura
-        </span>
-      </div>
-
-      {/* BLOCO 2: Fechamento Mensal (pedidos pagos do mês, taxa dinâmica sobre subtotal, repasse e status do Pix) */}
+      {/* Fechamento Mensal (pedidos pagos do mês, taxa dinâmica sobre subtotal, repasse e status do Pix) */}
       <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl overflow-hidden shadow-xs">
         <div className="bg-[#FFF4EC] border-b border-[#FFD6BA] px-4 sm:px-5 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -184,6 +168,11 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-extrabold">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Pix pago em {formatIsoDateBR(currentMonthRow.dataPix)}
+              </span>
+            ) : currentMonthRow?.hasPartialPayout ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-100 text-amber-800 border border-amber-200 text-xs font-extrabold">
+                <Clock className="w-3.5 h-3.5" />
+                Novo pendente · Último pago em {formatIsoDateBR(currentMonthRow.paidDataPix)}
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-100 text-amber-800 border border-amber-200 text-xs font-extrabold">
@@ -267,6 +256,21 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
 
         {currentMonthRow && (
           <div className="p-4 sm:p-5 space-y-4">
+            {currentMonthRow.hasPartialPayout && (currentMonthRow.paidRepasseCents ?? 0) > 0 && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-emerald-900 font-bold">
+                  Já pago neste mês:{' '}
+                  <strong className="font-mono-num">
+                    {formatBRL((currentMonthRow.paidRepasseCents ?? 0) / 100)}
+                  </strong>{' '}
+                  em {formatIsoDateBR(currentMonthRow.paidDataPix)} ({currentMonthRow.paidPedidosCount ?? 0} pedido(s))
+                </span>
+                <span className="text-amber-800 font-extrabold font-mono-num">
+                  Novo pendente: {formatBRL((currentMonthRow.pendingRepasseCents ?? 0) / 100)} ({currentMonthRow.pendingPedidosCount ?? 0} ped.)
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs">
               <div className="rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] p-3">
                 <span className="text-[10px] font-bold uppercase text-neutral-500 block">
@@ -312,7 +316,11 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
                       : 'text-amber-700'
                   }`}
                 >
-                  {currentMonthRow.status === 'PAGO' ? 'Pago' : 'Pendente'}
+                  {currentMonthRow.status === 'PAGO'
+                    ? 'Pago'
+                    : currentMonthRow.hasPartialPayout
+                      ? 'Novo pendente'
+                      : 'Pendente'}
                 </strong>
               </div>
               <div className="rounded-xl border border-neutral-200 bg-white p-3">
@@ -320,7 +328,7 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
                   Data do Pix
                 </span>
                 <strong className="text-sm font-extrabold font-mono-num text-neutral-900 mt-0.5 block">
-                  {currentMonthRow.status === 'PAGO'
+                  {currentMonthRow.dataPix
                     ? formatIsoDateBR(currentMonthRow.dataPix)
                     : '—'}
                 </strong>

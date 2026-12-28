@@ -7,7 +7,6 @@ import {
   FileText,
   Landmark,
   RefreshCw,
-  RotateCcw,
 } from 'lucide-react';
 import {
   BootstrapData,
@@ -32,7 +31,7 @@ import {
 import {
   fetchAdmFinanceiroPedidosAndLojas,
   fetchMonthRepassesForStores,
-  saveStoreRepasseStatus,
+  payStoreRepasseUnified,
 } from '../lib/financeiro-repasses-db.ts';
 
 export interface AdmFinanceiroTabProps {
@@ -40,6 +39,8 @@ export interface AdmFinanceiroTabProps {
   admNome: string;
   isMainAdmin: boolean;
   taxaPct?: number;
+  repasseSyncTick?: number;
+  onRepasseChanged?: () => void;
   onNotify: (type: 'ok' | 'err', text: string) => void;
 }
 
@@ -48,6 +49,8 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
   admNome,
   isMainAdmin,
   taxaPct,
+  repasseSyncTick = 0,
+  onRepasseChanged,
   onNotify,
 }) => {
   const now = useMemo(() => new Date(), []);
@@ -131,14 +134,19 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
     [effectiveLojas, effectivePedidos, selectedYear, selectedMonth, configuredTaxaPct]
   );
 
-  const storeIdsSignature = useMemo(
-    () =>
-      baseReport.rows
-        .map((r) => r.lojaId)
-        .sort((a, b) => a - b)
-        .join(','),
-    [baseReport.rows]
-  );
+  const storeIdsSignature = useMemo(() => {
+    const idSet = new Set<number>();
+    for (const r of baseReport.rows) {
+      if (Number(r.lojaId) > 0) idSet.add(Number(r.lojaId));
+    }
+    for (const l of effectiveLojas) {
+      const id = Number(l.id);
+      if (Number.isInteger(id) && id > 0) idSet.add(id);
+    }
+    return Array.from(idSet)
+      .sort((a, b) => a - b)
+      .join(',');
+  }, [baseReport.rows, effectiveLojas]);
 
   useEffect(() => {
     if (!isMainAdmin) return;
@@ -172,7 +180,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isMainAdmin, selectedYear, selectedMonth, storeIdsSignature]);
+  }, [isMainAdmin, selectedYear, selectedMonth, storeIdsSignature, repasseSyncTick]);
 
   const report = useMemo(
     () =>
@@ -187,52 +195,46 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
     [effectiveLojas, effectivePedidos, repassesMap, selectedYear, selectedMonth, configuredTaxaPct]
   );
 
-  const handleUpdateRepasseStatus = async (
-    row: FinanceiroLojaRow,
-    nextStatus: 'PAGO' | 'PENDENTE'
-  ) => {
+  const handlePayRepasse = async (row: FinanceiroLojaRow) => {
     const key = buildRepasseRecordKey(selectedYear, selectedMonth, row.lojaId);
+    if (savingKey === key) return;
+    const pendingCents = row.pendingRepasseCents ?? (row.status === 'PAGO' ? 0 : row.repasseCents);
+    if (pendingCents <= 0) {
+      onNotifyRef.current('err', `O repasse de ${row.lojaNome} já está pago e não há novo saldo pendente.`);
+      return;
+    }
     setSavingKey(key);
     try {
       const todayIso = getTodayIsoDateLocal();
-      const saved = await saveStoreRepasseStatus({
+      const result = await payStoreRepasseUnified({
         lojaId: row.lojaId,
+        lojaNome: row.lojaNome,
+        cidade: row.cidade,
         year: selectedYear,
         month: selectedMonth,
-        status: nextStatus,
-        dataPix: nextStatus === 'PAGO' ? todayIso : null,
-        updatedBy: admNome || 'ADM',
-        ...(nextStatus === 'PAGO'
-          ? {
-              snapshot: {
-                taxaPct: row.taxaPct,
-                pedidosCount: row.pedidosCount,
-                subtotalCents: row.subtotalCents,
-                vendidoCents: row.vendidoCents,
-                taxaCents: row.taxaCents,
-                freteCents: row.freteCents,
-                repasseCents: row.repasseCents,
-                meuTotalCents: row.meuTotalCents,
-              },
-            }
-          : {}),
+        dataPix: todayIso,
+        formaPagamento: 'Pix',
+        admNome: admNome || 'ADM',
+        taxaPct: configuredTaxaPct,
       });
-      setRepassesMap((prev) => ({
-        ...prev,
-        [key]: saved,
-      }));
+      setRepassesMap((prev) => {
+        const next = { ...prev };
+        for (const rec of result.savedRecords) {
+          next[buildRepasseRecordKey(rec.year, rec.month, rec.lojaId)] = rec;
+        }
+        return next;
+      });
+      onRepasseChanged?.();
       onNotifyRef.current(
         'ok',
-        nextStatus === 'PAGO'
-          ? `Repasse de ${row.lojaNome} (${report.label}) marcado como PAGO em ${formatIsoDateBR(todayIso)}.`
-          : `Repasse de ${row.lojaNome} (${report.label}) voltou para PENDENTE.`
+        `Repasse de ${formatBRL(result.totalPaidCents / 100)} para ${row.lojaNome} (${report.label}) pago em ${formatIsoDateBR(todayIso)} e sincronizado com Caixa e Loja.`
       );
     } catch (err: unknown) {
       onNotifyRef.current(
         'err',
         err instanceof Error
           ? err.message
-          : 'Não foi possível atualizar o status do repasse.'
+          : 'Não foi possível registrar o pagamento do repasse.'
       );
     } finally {
       setSavingKey(null);
@@ -480,29 +482,35 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-500 font-mono-num">
-                      Pix: {isPago ? formatIsoDateBR(row.dataPix) : '—'}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] text-slate-500 font-mono-num space-y-0.5">
+                      <p>
+                        Pix: {row.dataPix ? formatIsoDateBR(row.dataPix) : '—'}
+                      </p>
+                      {row.hasPartialPayout && (row.paidRepasseCents ?? 0) > 0 && (
+                        <p className="text-[10px] font-bold text-emerald-700">
+                          Já pago: {formatBRL((row.paidRepasseCents ?? 0) / 100)} · Novo pendente: {formatBRL((row.pendingRepasseCents ?? 0) / 100)}
+                        </p>
+                      )}
+                    </div>
                     {isPago ? (
-                      <button
-                        type="button"
-                        disabled={isBusy || loadingRepasses}
-                        onClick={() => void handleUpdateRepasseStatus(row, 'PENDENTE')}
-                        className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        {isBusy ? 'Salvando...' : 'Desfazer'}
-                      </button>
+                      <span className="h-8 px-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-extrabold inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Quitado
+                      </span>
                     ) : (
                       <button
                         type="button"
                         disabled={isBusy || loadingRepasses}
-                        onClick={() => void handleUpdateRepasseStatus(row, 'PAGO')}
+                        onClick={() => void handlePayRepasse(row)}
                         className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        {isBusy ? 'Salvando...' : 'Marcar como pago'}
+                        {isBusy
+                          ? 'Salvando...'
+                          : row.hasPartialPayout
+                            ? `Pagar ${formatBRL((row.pendingRepasseCents ?? 0) / 100)}`
+                            : 'Marcar como pago'}
                       </button>
                     )}
                   </div>
@@ -598,6 +606,11 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
                       </td>
                       <td className="py-3 px-3 text-right font-mono-num font-extrabold text-emerald-700">
                         {formatBRL(row.repasseCents / 100)}
+                        {row.hasPartialPayout && (row.paidRepasseCents ?? 0) > 0 && (
+                          <span className="block text-[10px] font-bold text-amber-700">
+                            Pend.: {formatBRL((row.pendingRepasseCents ?? 0) / 100)}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-center">
                         {isPago ? (
@@ -608,33 +621,37 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-extrabold">
                             <Clock className="w-3 h-3" />
-                            Pendente
+                            {row.hasPartialPayout ? 'Novo pend.' : 'Pendente'}
                           </span>
                         )}
                       </td>
                       <td className="py-3 px-3 text-center font-mono-num text-slate-700">
-                        {isPago ? formatIsoDateBR(row.dataPix) : '—'}
+                        {row.dataPix ? formatIsoDateBR(row.dataPix) : '—'}
+                        {row.hasPartialPayout && (row.paidRepasseCents ?? 0) > 0 && (
+                          <span className="block text-[10px] font-bold text-emerald-700">
+                            Pago: {formatBRL((row.paidRepasseCents ?? 0) / 100)}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-right">
                         {isPago ? (
-                          <button
-                            type="button"
-                            disabled={isBusy || loadingRepasses}
-                            onClick={() => void handleUpdateRepasseStatus(row, 'PENDENTE')}
-                            className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                          >
-                            <RotateCcw className="w-3 h-3" />
-                            {isBusy ? 'Salvando...' : 'Desfazer'}
-                          </button>
+                          <span className="h-8 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-extrabold inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Quitado
+                          </span>
                         ) : (
                           <button
                             type="button"
                             disabled={isBusy || loadingRepasses}
-                            onClick={() => void handleUpdateRepasseStatus(row, 'PAGO')}
+                            onClick={() => void handlePayRepasse(row)}
                             className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            {isBusy ? 'Salvando...' : 'Marcar como pago'}
+                            {isBusy
+                              ? 'Salvando...'
+                              : row.hasPartialPayout
+                                ? `Pagar ${formatBRL((row.pendingRepasseCents ?? 0) / 100)}`
+                                : 'Marcar como pago'}
                           </button>
                         )}
                       </td>

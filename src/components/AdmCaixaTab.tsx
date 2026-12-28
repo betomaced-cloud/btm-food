@@ -74,6 +74,18 @@ import {
   AdmOrderConversationsPanel,
   extractPedidoIdFromText,
 } from './AdmOrderConversationsPanel.tsx';
+import {
+  RepasseMensalMap,
+  StoreUnifiedRepasseSummary,
+  buildRepasseRecordKey,
+  buildSyncedStoreRepasseMovimentacoes,
+  computeStoreUnifiedRepasseSummary,
+  formatIsoDateBR,
+} from '../lib/financeiro-mensal.ts';
+import {
+  fetchAllRepassesForStores,
+  payStoreRepasseUnified,
+} from '../lib/financeiro-repasses-db.ts';
 
 type CaixaSubTab =
   | 'RESUMO'
@@ -111,6 +123,8 @@ export interface AdmCaixaTabProps {
   parsedTaxaLojaPreview: number;
   admPlatformRules: GfoodPlatformRules;
   mercadoPagoAndSecuritySlot: React.ReactNode;
+  repasseSyncTick?: number;
+  onRepasseChanged?: () => void;
   onLockCaixa: () => void;
 }
 
@@ -248,6 +262,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   parsedTaxaLojaPreview,
   admPlatformRules,
   mercadoPagoAndSecuritySlot,
+  repasseSyncTick = 0,
+  onRepasseChanged,
   onLockCaixa,
 }) => {
   const [subTab, setSubTab] = useState<CaixaSubTab>('RESUMO');
@@ -580,10 +596,86 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     setAjusteForm(savedAjuste);
   }, [savedAjuste]);
 
-  const movimentacoes = useMemo(
+  const rawMovimentacoes = useMemo(
     () => parseCaixaMovimentacoes(data.configuracoes),
     [data.configuracoes]
   );
+
+  // Repasses unificados (mesma fonte do Fechamento Mensal ADM e da tela da Loja)
+  const [repassesMap, setRepassesMap] = useState<RepasseMensalMap>({});
+  const lojasIdsSignature = useMemo(
+    () =>
+      data.lojas
+        .map((l) => Number(l.id))
+        .filter((n) => Number.isInteger(n) && n > 0)
+        .sort((a, b) => a - b)
+        .join(','),
+    [data.lojas]
+  );
+
+  useEffect(() => {
+    if (!isMainAdmin) return;
+    const ids = lojasIdsSignature
+      ? lojasIdsSignature.split(',').map((s) => Number(s)).filter((n) => n > 0)
+      : [];
+    if (ids.length === 0) {
+      setRepassesMap({});
+      return;
+    }
+    let cancelled = false;
+    fetchAllRepassesForStores(ids)
+      .then((loaded) => {
+        if (!cancelled) setRepassesMap(loaded);
+      })
+      .catch(() => {
+        // Mantém estado atual em caso de oscilação de rede
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isMainAdmin, lojasIdsSignature, repasseSyncTick]);
+
+  // Inclui saídas determinísticas de repasses já pagos (ex.: Filial R$ 161,50 em 28/12/2026)
+  // sem duplicar pagamentos já registrados em caixa_movimentacoes.
+  const movimentacoes = useMemo(() => {
+    const synced = buildSyncedStoreRepasseMovimentacoes({
+      lojas: data.lojas,
+      repassesMap,
+      existingMovs: rawMovimentacoes,
+    });
+    if (synced.length === 0) return rawMovimentacoes;
+    return [...rawMovimentacoes, ...synced].sort(
+      (a, b) => (Date.parse(b.dataHora || '') || 0) - (Date.parse(a.dataHora || '') || 0)
+    );
+  }, [rawMovimentacoes, data.lojas, repassesMap]);
+
+  // Resumo unificado por loja (mesmo valor, status e data do Fechamento Mensal ADM)
+  const lojaRepasseSummaryMap = useMemo(() => {
+    const map = new Map<number, StoreUnifiedRepasseSummary>();
+    const activeTaxaPct = admPlatformRules.taxaLojaAppPct;
+    for (const l of data.lojas) {
+      const safeId = Number(l.id);
+      if (!Number.isInteger(safeId) || safeId <= 0) continue;
+      map.set(
+        safeId,
+        computeStoreUnifiedRepasseSummary({
+          lojaId: safeId,
+          pedidos: data.pedidos,
+          repassesMap,
+          taxaPct: activeTaxaPct,
+        })
+      );
+    }
+    return map;
+  }, [data.lojas, data.pedidos, repassesMap, admPlatformRules.taxaLojaAppPct]);
+
+  const unifiedTotalPagarLojistasCents = useMemo(() => {
+    let sum = 0;
+    for (const s of lojaRepasseSummaryMap.values()) {
+      sum += s.pendingCents;
+    }
+    return sum;
+  }, [lojaRepasseSummaryMap]);
 
   const caixaResetAtIso = useMemo(
     () => parseCaixaResetAtIso(data.configuracoes),
@@ -698,6 +790,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       totalVendidoBrutoCents += getPedidoEffectiveTotalCents(p);
     }
 
+    const lojasDeltaCents =
+      snap.totalPagarLojistasCents - unifiedTotalPagarLojistasCents;
+
     return {
       lucroHojeCents: snap.lucroHojeCents,
       lucroSemanaCents: snap.lucroSemanaCents,
@@ -706,7 +801,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       totalVendidoBrutoCents,
       totalTaxaAppCents: snap.totalTaxaAppCents,
       custoBonificacoesSaldosCents: -snap.ajusteLucroManualCents,
-      totalPagarLojistasCents: snap.totalPagarLojistasCents,
+      totalPagarLojistasCents: unifiedTotalPagarLojistasCents,
       totalPagarEntregadoresCents: snap.totalPagarEntregadoresCents,
       totalSaldoDevedorLojasCents: snap.totalSaldoDevedorLojasCents,
       totalSaldoDevedorEntregadoresCents: snap.totalSaldoDevedorEntregadoresCents,
@@ -714,9 +809,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       reservadoPedidosEmAndamentoCents: snap.reservadoPedidosEmAndamentoCents,
       reservadoDevolucoesPendentesCents: snap.reservadoDevolucoesPendentesCents,
       totalPagoSociosCents: snap.totalPagoSociosCents,
-      saldoLiquidoLivreCaixaCents: snap.saldoLiquidoLivreCaixaCents,
+      saldoLiquidoLivreCaixaCents: snap.saldoLiquidoLivreCaixaCents + lojasDeltaCents,
       patrimonioLiquidoEsperadoCents: snap.patrimonioLiquidoEsperadoCents,
-      reconciliacaoDiferencaCents: snap.reconciliacaoDiferencaCents,
+      reconciliacaoDiferencaCents: snap.reconciliacaoDiferencaCents + lojasDeltaCents,
       totalDevolucoesCents: snap.devolucoesCents,
       entradasCents: snap.entradasCents,
       aReceberEntregadorCents: snap.aReceberEntregadorCents,
@@ -730,6 +825,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     data.entregadores,
     movimentacoes,
     caixaResetAtMs,
+    unifiedTotalPagarLojistasCents,
   ]);
 
   // Resumo de pagamento do cliente por Loja e por Entregador (para exibir + travar pagamento)
@@ -855,32 +951,42 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     const nowMs = caixaNowMs;
     return data.lojas
       .filter((l) => {
-        const aReceberCents = Math.max(0, toCents(l.saldoReceber));
-        const pagoCents = Math.max(0, toCents(l.totalPago));
+        const rep = lojaRepasseSummaryMap.get(Number(l.id));
+        const aReceberCents = rep ? rep.pendingCents : 0;
+        const pagoCents = rep ? rep.paidTotalCents : 0;
+        const hasLastPay = Boolean(rep?.lastPaid || lastPayByLojaId.has(Number(l.id)));
         if (lojaStatusFilter === 'A_PAGAR' && aReceberCents <= 0) return false;
-        if (lojaStatusFilter === 'PAGOS' && pagoCents <= 0 && !lastPayByLojaId.has(l.id)) {
+        if (lojaStatusFilter === 'PAGOS' && pagoCents <= 0 && !hasLastPay) {
           return false;
         }
         if (lojaCityFilter !== 'TODAS' && normStr(l.cidade) !== normStr(lojaCityFilter)) {
           return false;
         }
         if (q) {
-          const hay = normStr(`${l.nome} ${l.cidade} ${l.email} ${l.chavePix}`);
+          const hay = normStr(`${l.nome} #${l.id} ${l.cidade} ${l.email} ${l.chavePix}`);
           if (!hay.includes(q)) return false;
         }
         if (lojaPeriodFilter !== 'TODOS') {
-          const lastPay = lastPayByLojaId.get(l.id);
+          const lastPay = lastPayByLojaId.get(Number(l.id));
           const hasPedidoInPeriod = activeCaixaPedidos.some(
-            (p) => p.lojaId === l.id && isInPeriod(p.createdAt, lojaPeriodFilter, nowMs)
+            (p) => Number(p.lojaId) === Number(l.id) && isInPeriod(p.createdAt, lojaPeriodFilter, nowMs)
           );
           const hasPayInPeriod = Boolean(
-            lastPay && isInPeriod(lastPay.dataHora, lojaPeriodFilter, nowMs)
+            (lastPay && isInPeriod(lastPay.dataHora, lojaPeriodFilter, nowMs)) ||
+              (rep?.lastPaid?.paidAt && isInPeriod(rep.lastPaid.paidAt, lojaPeriodFilter, nowMs))
           );
           if (!hasPedidoInPeriod && !hasPayInPeriod) return false;
         }
         return true;
       })
-      .sort((a, b) => toCents(b.saldoReceber) - toCents(a.saldoReceber));
+      .sort((a, b) => {
+        const sa = lojaRepasseSummaryMap.get(Number(a.id))?.pendingCents ?? 0;
+        const sb = lojaRepasseSummaryMap.get(Number(b.id))?.pendingCents ?? 0;
+        if (sb !== sa) return sb - sa;
+        const pa = lojaRepasseSummaryMap.get(Number(a.id))?.paidTotalCents ?? 0;
+        const pb = lojaRepasseSummaryMap.get(Number(b.id))?.paidTotalCents ?? 0;
+        return pb - pa;
+      });
   }, [
     data.lojas,
     activeCaixaPedidos,
@@ -889,6 +995,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     lojaCityFilter,
     lojaPeriodFilter,
     lastPayByLojaId,
+    lojaRepasseSummaryMap,
     caixaNowMs,
   ]);
 
@@ -1255,7 +1362,12 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       chavePix: normalizeValidPixKey(target.chavePix ?? target.pix ?? ''),
       saldoReceberCents: saldoCents,
     });
-    const suggested = maxPayableCents > 0 ? maxPayableCents : saldoCents;
+    const suggested =
+      tipo === 'LOJA'
+        ? saldoCents
+        : maxPayableCents > 0
+          ? maxPayableCents
+          : saldoCents;
     setPayValorInput((suggested / 100).toFixed(2).replace('.', ','));
     setPayForma('Pix');
     setPayMotivo(
@@ -1341,14 +1453,59 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const handleConfirmPay = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payModal || payInFlightRef.current) return;
-    const parsedValor = Number(payValorInput.replace(/\./g, '').replace(',', '.').trim());
-    if (!Number.isFinite(parsedValor) || parsedValor <= 0) {
-      onNotify('err', 'Informe um valor válido maior que zero.');
-      return;
-    }
     const cleanPin = payPinInput.replace(/\D/g, '');
     if (cleanPin.length !== 4) {
       onNotify('err', 'Digite o PIN de 4 dígitos para confirmar o pagamento.');
+      return;
+    }
+
+    if (payModal.tipo === 'LOJA') {
+      if (payModal.saldoReceberCents <= 0) {
+        onNotify('err', 'Este repasse já foi pago e não há novo saldo pendente.');
+        setPayModal(null);
+        return;
+      }
+      payInFlightRef.current = true;
+      try {
+        const result = await runAdmCall(
+          () =>
+            payStoreRepasseUnified({
+              lojaId: payModal.id,
+              lojaNome: payModal.nome,
+              cidade: payModal.cidade,
+              formaPagamento: payForma,
+              motivo: payMotivo.trim(),
+              admNome,
+              taxaPct: admPlatformRules.taxaLojaAppPct,
+              pin: cleanPin,
+              requirePin: true,
+            })
+        );
+        if (result) {
+          setRepassesMap((prev) => {
+            const next = { ...prev };
+            for (const rec of result.savedRecords) {
+              next[buildRepasseRecordKey(rec.year, rec.month, rec.lojaId)] = rec;
+            }
+            return next;
+          });
+          onRepasseChanged?.();
+          onNotify(
+            'ok',
+            `Repasse de ${formatBRL(result.totalPaidCents / 100)} para ${payModal.nome} via ${payForma} registrado como PAGO e sincronizado com Fechamento Mensal e Loja!`
+          );
+          setPayPinInput('');
+          setPayModal(null);
+        }
+      } finally {
+        payInFlightRef.current = false;
+      }
+      return;
+    }
+
+    const parsedValor = Number(payValorInput.replace(/\./g, '').replace(',', '.').trim());
+    if (!Number.isFinite(parsedValor) || parsedValor <= 0) {
+      onNotify('err', 'Informe um valor válido maior que zero.');
       return;
     }
     payInFlightRef.current = true;
@@ -3873,22 +4030,16 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           {/* Lista vertical no celular (Pagar Lojista) */}
           <div className="md:hidden bg-white border border-slate-200 rounded-xl shadow-xs divide-y divide-slate-200 overflow-hidden">
             {filteredLojistas.map((l) => {
-              const saldoCents = Math.max(0, toCents(l.saldoReceber));
-              const lastPay = lastPayByLojaId.get(l.id);
-              const custInfo = lojaCustomerPayMap.get(l.id);
+              const rep = lojaRepasseSummaryMap.get(Number(l.id));
+              const saldoCents = rep ? rep.pendingCents : 0;
+              const pagoTotalCents = rep ? rep.paidTotalCents : 0;
+              const lastPaidRep = rep?.lastPaid ?? null;
+              const lastPay = lastPayByLojaId.get(Number(l.id));
+              const custInfo = lojaCustomerPayMap.get(Number(l.id));
               const hasOrders = Boolean(
                 custInfo && (custInfo.confirmedCount > 0 || custInfo.unconfirmedCount > 0)
               );
-              const hasManualBonus = movimentacoes.some(
-                (m) =>
-                  m.tipo === 'BONUS_SALDO_LOJA' &&
-                  m.alvoTipo === 'LOJA' &&
-                  m.alvoId === l.id
-              );
-              const paymentConfirmed =
-                !hasOrders || Boolean(custInfo && custInfo.confirmedCount > 0) || hasManualBonus;
-              const caixaHasSaldo = metrics.saldoEmCaixaCents > 0;
-              const canPay = saldoCents > 0 && paymentConfirmed && caixaHasSaldo;
+              const canPay = saldoCents > 0;
               const latestOrder = custInfo?.recentOrders[0];
               const pixKey = normalizeValidPixKey(l.chavePix);
               const copyId = `loja-mob-${l.id}`;
@@ -3896,8 +4047,18 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 <div key={l.id} className="p-3.5 space-y-2.5 text-xs">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="font-extrabold text-sm text-slate-900 break-words">{l.nome}</p>
-                      <p className="text-[11px] text-slate-500">{l.cidade || '-'}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-extrabold text-sm text-slate-900 break-words">{l.nome}</p>
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-extrabold font-mono-num text-slate-700">
+                          #{l.id}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        {l.cidade || '-'}
+                        {rep && rep.pendingPedidosCount > 0
+                          ? ` · ${rep.pendingPedidosCount} pedido(s) pendente(s)`
+                          : ''}
+                      </p>
                     </div>
                     <div className="text-right shrink-0">
                       <p className="text-[10px] font-bold uppercase text-slate-500">A receber</p>
@@ -3916,10 +4077,14 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                     <span className="text-slate-600">
                       Já pago:{' '}
                       <strong className="font-mono-num text-emerald-700">
-                        {formatBRL(l.totalPago)}
+                        {formatBRL(pagoTotalCents / 100)}
                       </strong>
                     </span>
-                    {lastPay ? (
+                    {lastPaidRep ? (
+                      <span className="text-slate-600">
+                        Último: <strong className="text-emerald-700">Pago</strong> · {formatIsoDateBR(lastPaidRep.dataPix)} ({formatBRL(lastPaidRep.valorCents / 100)})
+                      </span>
+                    ) : lastPay ? (
                       <span className="text-slate-600">
                         Último: <strong className="text-emerald-700">Pago</strong> · {formatDateTime(lastPay.dataHora)}
                       </span>
@@ -4015,23 +4180,18 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                       disabled={isWorking || !canPay}
                       title={
                         saldoCents <= 0
-                          ? 'Sem saldo pendente'
-                          : !paymentConfirmed
-                          ? 'Travado: pagamento do cliente ainda não entrou no Caixa'
-                          : !caixaHasSaldo
-                          ? 'Travado: saldo confirmado em Caixa insuficiente'
-                          : 'Pagar lojista (exige PIN de 4 dígitos)'
+                          ? 'Repasse já quitado — sem novo saldo pendente'
+                          : 'Pagar repasse pendente da loja (exige PIN de 4 dígitos)'
                       }
-                      onClick={() => openPayModal('LOJA', l)}
+                      onClick={() =>
+                        openPayModal('LOJA', {
+                          ...l,
+                          saldoReceber: (saldoCents / 100).toFixed(2),
+                        })
+                      }
                       className="flex-1 h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      {saldoCents <= 0
-                        ? 'Quitado'
-                        : !paymentConfirmed
-                        ? 'Aguard. Cliente'
-                        : !caixaHasSaldo
-                        ? 'Sem Saldo'
-                        : 'Pagar'}
+                      {saldoCents <= 0 ? 'Quitado' : `Pagar ${formatBRL(saldoCents / 100)}`}
                     </button>
                   </div>
                 </div>
@@ -4060,28 +4220,32 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredLojistas.map((l) => {
-                  const saldoCents = Math.max(0, toCents(l.saldoReceber));
-                  const lastPay = lastPayByLojaId.get(l.id);
-                  const custInfo = lojaCustomerPayMap.get(l.id);
+                  const rep = lojaRepasseSummaryMap.get(Number(l.id));
+                  const saldoCents = rep ? rep.pendingCents : 0;
+                  const pagoTotalCents = rep ? rep.paidTotalCents : 0;
+                  const lastPaidRep = rep?.lastPaid ?? null;
+                  const lastPay = lastPayByLojaId.get(Number(l.id));
+                  const custInfo = lojaCustomerPayMap.get(Number(l.id));
                   const hasOrders = Boolean(
                     custInfo && (custInfo.confirmedCount > 0 || custInfo.unconfirmedCount > 0)
                   );
-                  const hasManualBonus = movimentacoes.some(
-                    (m) =>
-                      m.tipo === 'BONUS_SALDO_LOJA' &&
-                      m.alvoTipo === 'LOJA' &&
-                      m.alvoId === l.id
-                  );
-                  const paymentConfirmed =
-                    !hasOrders || Boolean(custInfo && custInfo.confirmedCount > 0) || hasManualBonus;
-                  const caixaHasSaldo = metrics.saldoEmCaixaCents > 0;
-                  const canPay = saldoCents > 0 && paymentConfirmed && caixaHasSaldo;
+                  const canPay = saldoCents > 0;
                   const latestOrder = custInfo?.recentOrders[0];
                   return (
                     <tr key={l.id} className="hover:bg-orange-50/30">
                       <td className="py-2.5 px-3">
-                        <p className="font-extrabold text-slate-900">{l.nome}</p>
-                        <p className="text-[11px] text-slate-500">{l.cidade || '-'}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-extrabold text-slate-900">{l.nome}</p>
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-extrabold font-mono-num text-slate-700">
+                            #{l.id}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {l.cidade || '-'}
+                          {rep && rep.pendingPedidosCount > 0
+                            ? ` · ${rep.pendingPedidosCount} ped. pendente(s)`
+                            : ''}
+                        </p>
                       </td>
                       <td className="py-2.5 px-3 text-[11px]">
                         {custInfo && custInfo.totalClientePagoCents > 0 ? (
@@ -4177,25 +4341,28 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                         )}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-num tabular-nums font-bold text-emerald-700">
-                        {formatBRL(l.totalPago)}
+                        {formatBRL(pagoTotalCents / 100)}
                       </td>
                       <td className="py-2.5 px-3 text-[11px] text-slate-600">
-                        {lastPay ? (
+                        {lastPaidRep ? (
+                          <div className="space-y-0.5">
+                            <p>
+                              <strong className="text-emerald-700">Pago</strong> ·{' '}
+                              {lastPaidRep.formaPagamento || 'Pix'} · {formatIsoDateBR(lastPaidRep.dataPix)}
+                            </p>
+                            <p className="text-[11px] font-bold text-emerald-700 font-mono-num">
+                              {formatBRL(lastPaidRep.valorCents / 100)}
+                            </p>
+                          </div>
+                        ) : lastPay ? (
                           <div className="space-y-0.5">
                             <p>
                               <strong className="text-emerald-700">Pago</strong> ·{' '}
                               {lastPay.formaPagamento} · {formatDateTime(lastPay.dataHora)}
                             </p>
-                            {(lastPay.clienteNome && lastPay.valorClientePago) ? (
-                              <p className="text-[11px] font-bold text-slate-700">
-                                Cliente {lastPay.clienteNome} pagou {formatBRL(lastPay.valorClientePago)}
-                              </p>
-                            ) : latestOrder ? (
-                              <p className="text-[11px] font-bold text-slate-700">
-                                Cliente {latestOrder.clienteNome} pagou{' '}
-                                {formatBRL(latestOrder.valorTotalCents / 100)}
-                              </p>
-                            ) : null}
+                            <p className="text-[11px] font-bold text-emerald-700 font-mono-num">
+                              {formatBRL(lastPay.valor)}
+                            </p>
                           </div>
                         ) : (
                           <span className="text-slate-400">Nenhum registrado</span>
@@ -4218,23 +4385,18 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                             disabled={isWorking || !canPay}
                             title={
                               saldoCents <= 0
-                                ? 'Sem saldo pendente'
-                                : !paymentConfirmed
-                                ? 'Travado: pagamento do cliente ainda não entrou no Caixa'
-                                : !caixaHasSaldo
-                                ? 'Travado: saldo confirmado em Caixa insuficiente'
-                                : 'Pagar lojista (exige PIN de 4 dígitos)'
+                                ? 'Repasse já quitado — sem novo saldo pendente'
+                                : 'Pagar repasse pendente da loja (exige PIN de 4 dígitos)'
                             }
-                            onClick={() => openPayModal('LOJA', l)}
+                            onClick={() =>
+                              openPayModal('LOJA', {
+                                ...l,
+                                saldoReceber: (saldoCents / 100).toFixed(2),
+                              })
+                            }
                             className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                           >
-                            {saldoCents <= 0
-                              ? 'Quitado'
-                              : !paymentConfirmed
-                              ? 'Aguard. Cliente'
-                              : !caixaHasSaldo
-                              ? 'Sem Saldo'
-                              : 'Pagar'}
+                            {saldoCents <= 0 ? 'Quitado' : 'Pagar'}
                           </button>
                         </div>
                       </td>
@@ -5880,10 +6042,21 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                     type="text"
                     inputMode="decimal"
                     required
+                    readOnly={payModal.tipo === 'LOJA'}
                     value={payValorInput}
-                    onChange={(e) => setPayValorInput(e.target.value.replace(/[^0-9.,]/g, ''))}
-                    className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
+                    onChange={(e) => {
+                      if (payModal.tipo === 'LOJA') return;
+                      setPayValorInput(e.target.value.replace(/[^0-9.,]/g, ''));
+                    }}
+                    className={`w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00] ${
+                      payModal.tipo === 'LOJA' ? 'bg-slate-50 text-slate-800 cursor-not-allowed' : ''
+                    }`}
                   />
+                  {payModal.tipo === 'LOJA' && (
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      Fecha exatamente o repasse pendente acumulado (mesmo valor do Fechamento Mensal). Novos pedidos após o pagamento formam um novo pendente.
+                    </p>
+                  )}
                 </div>
 
                 <div>

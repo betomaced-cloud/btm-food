@@ -1,4 +1,6 @@
 import {
+  CaixaFormaPagamento,
+  CaixaMovimentacao,
   DEFAULT_TAXA_LOJA_APP_PCT,
   Loja,
   Pedido,
@@ -41,6 +43,24 @@ export const MONTH_LABELS_PT = [
 
 export type RepasseMensalStatus = 'PENDENTE' | 'PAGO';
 
+export interface RepassePagamentoEntry {
+  id: string;
+  valorCents: number;
+  subtotalCents: number;
+  taxaCents: number;
+  freteCents: number;
+  vendidoCents: number;
+  meuTotalCents: number;
+  pedidosCount: number;
+  taxaPct: number;
+  dataPix: string; // YYYY-MM-DD
+  paidAt: string; // ISO timestamp
+  formaPagamento?: string;
+  updatedBy?: string;
+  caixaMovId?: string;
+  pedidoIds?: number[];
+}
+
 export interface RepasseMensalRecord {
   lojaId: number;
   year: number;
@@ -60,6 +80,12 @@ export interface RepasseMensalRecord {
   freteCents?: number;
   repasseCents?: number;
   meuTotalCents?: number;
+  // Campos opcionais de ciclo unificado (compatíveis com documentos antigos sem estes campos)
+  pagamentos?: RepassePagamentoEntry[];
+  paidPedidoIds?: number[];
+  paidUpToAt?: string;
+  caixaMovId?: string;
+  formaPagamento?: string;
 }
 
 export type RepasseMensalMap = Record<string, RepasseMensalRecord>;
@@ -74,11 +100,25 @@ export interface FinanceiroLojaRow {
   vendidoCents: number; // Total que entrou (pedidos pagos, inclui frete)
   taxaCents: number; // Taxa (%) SOMENTE sobre subtotalCents
   freteCents: number; // Frete separado (não entra na conta da loja)
-  repasseCents: number; // Subtotal - Taxa (% do subtotal)
+  repasseCents: number; // Total do mês (já pago + novo pendente)
   meuTotalCents: number; // Taxa + Frete
   status: RepasseMensalStatus;
   dataPix: string | null;
   snapshotSalvo?: boolean;
+  // Detalhamento de ciclos (suporte a pagamento no meio do mês)
+  paidRepasseCents?: number;
+  paidPedidosCount?: number;
+  paidDataPix?: string | null;
+  pendingRepasseCents?: number;
+  pendingSubtotalCents?: number;
+  pendingTaxaCents?: number;
+  pendingFreteCents?: number;
+  pendingVendidoCents?: number;
+  pendingMeuTotalCents?: number;
+  pendingPedidosCount?: number;
+  pendingPedidoIds?: number[];
+  hasPartialPayout?: boolean;
+  settlements?: RepassePagamentoEntry[];
 }
 
 export interface FinanceiroMensalTotals {
@@ -91,6 +131,8 @@ export interface FinanceiroMensalTotals {
   meuTotalCents: number;
   pagoCount: number;
   pendenteCount: number;
+  paidRepasseCents?: number;
+  pendingRepasseCents?: number;
 }
 
 export interface FinanceiroMensalReport {
@@ -118,6 +160,60 @@ export interface LojaFinanceiroHistoricoRow {
   status: RepasseMensalStatus;
   dataPix: string | null;
   snapshotSalvo?: boolean;
+  paidRepasseCents?: number;
+  paidPedidosCount?: number;
+  paidDataPix?: string | null;
+  pendingRepasseCents?: number;
+  pendingSubtotalCents?: number;
+  pendingTaxaCents?: number;
+  pendingPedidosCount?: number;
+  hasPartialPayout?: boolean;
+  settlements?: RepassePagamentoEntry[];
+}
+
+export interface StoreUnifiedPendingPeriod {
+  year: number;
+  month: number;
+  periodKey: string;
+  label: string;
+  taxaPct: number;
+  pendingCents: number;
+  subtotalCents: number;
+  taxaCents: number;
+  freteCents: number;
+  vendidoCents: number;
+  meuTotalCents: number;
+  pedidosCount: number;
+  pedidoIds: number[];
+}
+
+export interface StoreUnifiedLastPaid {
+  id: string;
+  valorCents: number;
+  dataPix: string | null;
+  paidAt: string;
+  periodKey: string;
+  pedidosCount: number;
+  formaPagamento?: string;
+  caixaMovId?: string;
+}
+
+export interface StoreUnifiedRepasseSummary {
+  lojaId: number;
+  pendingCents: number;
+  pendingSubtotalCents: number;
+  pendingTaxaCents: number;
+  pendingFreteCents: number;
+  pendingVendidoCents: number;
+  pendingMeuTotalCents: number;
+  pendingPedidosCount: number;
+  pendingPedidoIds: number[];
+  pendingPeriods: StoreUnifiedPendingPeriod[];
+  paidTotalCents: number;
+  paidPedidosCount: number;
+  lastPaid: StoreUnifiedLastPaid | null;
+  settlements: Array<RepassePagamentoEntry & { periodKey: string }>;
+  status: RepasseMensalStatus;
 }
 
 export function buildFinanceiroPeriodKey(year: number, month: number): string {
@@ -129,7 +225,33 @@ export function buildRepasseRecordKey(
   month: number,
   lojaId: number
 ): string {
-  return `${buildFinanceiroPeriodKey(year, month)}__${lojaId}`;
+  return `${buildFinanceiroPeriodKey(year, month)}__${Number(lojaId)}`;
+}
+
+export function buildRepasseCaixaMovId(
+  lojaId: number,
+  periodKey: string,
+  settlementId: string
+): string {
+  const safeSettlement = String(settlementId || 'legacy')
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
+    .slice(0, 64);
+  return `cx-repasse-loja-${Number(lojaId)}-${periodKey}-${safeSettlement}`;
+}
+
+function getLocalEndOfDayMs(isoDate: string): number {
+  const m = String(isoDate || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return 0;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999).getTime();
+}
+
+function getDateIsoDay(raw: unknown): string {
+  const d = parseFinanceiroDate(raw);
+  if (!d) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 export function formatFinanceiroMonthLabel(year: number, month: number): string {
@@ -347,6 +469,72 @@ export function normalizeRepasseDoc(
   const repasseCents = optCents(rec.repasseCents);
   const meuTotalCents = optCents(rec.meuTotalCents);
 
+  const pagamentos: RepassePagamentoEntry[] = [];
+  if (Array.isArray(rec.pagamentos)) {
+    for (const item of rec.pagamentos) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const obj = item as Record<string, unknown>;
+      const valCents = optCents(obj.valorCents);
+      if (valCents === undefined) continue;
+      const itemPixRaw = typeof obj.dataPix === 'string' ? obj.dataPix.trim().slice(0, 10) : '';
+      const itemPix = /^\d{4}-\d{2}-\d{2}$/.test(itemPixRaw) ? itemPixRaw : dataPix || getTodayIsoDateLocal();
+      const itemTaxaPctRaw = optNum(obj.taxaPct);
+      const itemSubtotal = optCents(obj.subtotalCents) ?? valCents;
+      const itemTaxa = optCents(obj.taxaCents) ?? 0;
+      const itemFrete = optCents(obj.freteCents) ?? 0;
+      const itemVendido = optCents(obj.vendidoCents) ?? itemSubtotal + itemFrete;
+      const itemMeuTotal = optCents(obj.meuTotalCents) ?? itemTaxa + itemFrete;
+      const itemPedidoIds = Array.isArray(obj.pedidoIds)
+        ? obj.pedidoIds
+            .map((x) => Number(x))
+            .filter((n) => Number.isInteger(n) && n > 0)
+            .slice(0, 500)
+        : undefined;
+      pagamentos.push({
+        id:
+          typeof obj.id === 'string' && obj.id.trim()
+            ? obj.id.trim().slice(0, 80)
+            : `pg-${periodKey}-${pagamentos.length + 1}`,
+        valorCents: valCents,
+        subtotalCents: itemSubtotal,
+        taxaCents: itemTaxa,
+        freteCents: itemFrete,
+        vendidoCents: itemVendido,
+        meuTotalCents: itemMeuTotal,
+        pedidosCount: optCents(obj.pedidosCount) ?? (itemPedidoIds ? itemPedidoIds.length : 0),
+        taxaPct:
+          itemTaxaPctRaw !== undefined && itemTaxaPctRaw >= 0 && itemTaxaPctRaw <= 100
+            ? Math.round(itemTaxaPctRaw * 100) / 100
+            : taxaPct ?? DEFAULT_TAXA_LOJA_APP_PCT,
+        dataPix: itemPix,
+        paidAt:
+          typeof obj.paidAt === 'string' && obj.paidAt.trim()
+            ? obj.paidAt.trim().slice(0, 64)
+            : `${itemPix}T12:00:00.000Z`,
+        ...(typeof obj.formaPagamento === 'string' && obj.formaPagamento.trim()
+          ? { formaPagamento: obj.formaPagamento.trim().slice(0, 40) }
+          : {}),
+        ...(typeof obj.updatedBy === 'string' && obj.updatedBy.trim()
+          ? { updatedBy: obj.updatedBy.trim().slice(0, 120) }
+          : {}),
+        ...(typeof obj.caixaMovId === 'string' && obj.caixaMovId.trim()
+          ? { caixaMovId: obj.caixaMovId.trim().slice(0, 160) }
+          : {}),
+        ...(itemPedidoIds ? { pedidoIds: itemPedidoIds } : {}),
+      });
+    }
+  }
+
+  const paidPedidoIds = Array.isArray(rec.paidPedidoIds)
+    ? Array.from(
+        new Set(
+          rec.paidPedidoIds
+            .map((x) => Number(x))
+            .filter((n) => Number.isInteger(n) && n > 0)
+        )
+      ).slice(0, 500)
+    : undefined;
+
   return {
     lojaId,
     year,
@@ -366,6 +554,17 @@ export function normalizeRepasseDoc(
     ...(freteCents !== undefined ? { freteCents } : {}),
     ...(repasseCents !== undefined ? { repasseCents } : {}),
     ...(meuTotalCents !== undefined ? { meuTotalCents } : {}),
+    ...(pagamentos.length > 0 ? { pagamentos } : {}),
+    ...(paidPedidoIds && paidPedidoIds.length > 0 ? { paidPedidoIds } : {}),
+    ...(typeof rec.paidUpToAt === 'string' && rec.paidUpToAt.trim()
+      ? { paidUpToAt: rec.paidUpToAt.trim().slice(0, 64) }
+      : {}),
+    ...(typeof rec.caixaMovId === 'string' && rec.caixaMovId.trim()
+      ? { caixaMovId: rec.caixaMovId.trim().slice(0, 160) }
+      : {}),
+    ...(typeof rec.formaPagamento === 'string' && rec.formaPagamento.trim()
+      ? { formaPagamento: rec.formaPagamento.trim().slice(0, 40) }
+      : {}),
   };
 }
 
@@ -384,6 +583,279 @@ export function getAvailableFinanceiroYears(
   return Array.from(years).sort((a, b) => b - a);
 }
 
+export function extractRecordSettlements(
+  rec: RepasseMensalRecord | undefined,
+  fallbackSums?: {
+    pedidosCount: number;
+    subtotalCents: number;
+    vendidoCents: number;
+    taxaCents: number;
+    freteCents: number;
+    repasseCents: number;
+    meuTotalCents: number;
+    taxaPct: number;
+  }
+): RepassePagamentoEntry[] {
+  if (!rec) return [];
+  if (Array.isArray(rec.pagamentos) && rec.pagamentos.length > 0) {
+    return [...rec.pagamentos].sort((a, b) => {
+      const am = Date.parse(a.paidAt || '') || getLocalEndOfDayMs(a.dataPix);
+      const bm = Date.parse(b.paidAt || '') || getLocalEndOfDayMs(b.dataPix);
+      return bm - am;
+    });
+  }
+  if (rec.status !== 'PAGO') return [];
+  const hasSnap = hasRepasseSnapshot(rec);
+  const subtotalCents = hasSnap ? rec.subtotalCents : fallbackSums?.subtotalCents ?? 0;
+  const taxaCents = hasSnap ? rec.taxaCents : fallbackSums?.taxaCents ?? 0;
+  const freteCents = rec.freteCents ?? fallbackSums?.freteCents ?? 0;
+  const vendidoCents = rec.vendidoCents ?? (subtotalCents + freteCents);
+  const repasseCents = hasSnap ? rec.repasseCents : fallbackSums?.repasseCents ?? 0;
+  const meuTotalCents = rec.meuTotalCents ?? (taxaCents + freteCents);
+  const taxaPct =
+    rec.taxaPct !== undefined
+      ? normalizeFinanceiroTaxaPct(rec.taxaPct, fallbackSums?.taxaPct ?? DEFAULT_TAXA_LOJA_APP_PCT)
+      : subtotalCents > 0
+        ? Math.round((taxaCents / subtotalCents) * 10000) / 100
+        : fallbackSums?.taxaPct ?? DEFAULT_TAXA_LOJA_APP_PCT;
+  const dataPix = rec.dataPix || getDateIsoDay(rec.updatedAt) || getTodayIsoDateLocal();
+  const paidAt = rec.paidUpToAt || rec.updatedAt || `${dataPix}T12:00:00.000Z`;
+  const id = `legacy-${rec.lojaId}-${rec.periodKey}`;
+  return [
+    {
+      id,
+      valorCents: repasseCents,
+      subtotalCents,
+      taxaCents,
+      freteCents,
+      vendidoCents,
+      meuTotalCents,
+      pedidosCount: rec.pedidosCount ?? fallbackSums?.pedidosCount ?? 0,
+      taxaPct,
+      dataPix,
+      paidAt,
+      formaPagamento: rec.formaPagamento || 'Pix',
+      ...(rec.updatedBy ? { updatedBy: rec.updatedBy } : {}),
+      caixaMovId: rec.caixaMovId || buildRepasseCaixaMovId(rec.lojaId, rec.periodKey, id),
+    },
+  ];
+}
+
+function getLegacyCutoffMs(rec: RepasseMensalRecord): number {
+  const paidUpToDate = parseFinanceiroDate(rec.paidUpToAt);
+  if (paidUpToDate) return paidUpToDate.getTime();
+  const updatedDate = parseFinanceiroDate(rec.updatedAt);
+  if (updatedDate) return updatedDate.getTime();
+  if (rec.dataPix) return getLocalEndOfDayMs(rec.dataPix);
+  return 0;
+}
+
+export interface PeriodUnifiedState {
+  year: number;
+  month: number;
+  periodKey: string;
+  taxaPct: number;
+  status: RepasseMensalStatus;
+  dataPix: string | null;
+  snapshotSalvo: boolean;
+  // Totals combining frozen paid settlements + new pending orders
+  pedidosCount: number;
+  subtotalCents: number;
+  vendidoCents: number;
+  taxaCents: number;
+  freteCents: number;
+  repasseCents: number;
+  meuTotalCents: number;
+  // Breakdown between already-paid cycles and new pending orders
+  paidRepasseCents: number;
+  paidSubtotalCents: number;
+  paidTaxaCents: number;
+  paidFreteCents: number;
+  paidVendidoCents: number;
+  paidMeuTotalCents: number;
+  paidPedidosCount: number;
+  paidDataPix: string | null;
+  pendingRepasseCents: number;
+  pendingSubtotalCents: number;
+  pendingTaxaCents: number;
+  pendingFreteCents: number;
+  pendingVendidoCents: number;
+  pendingMeuTotalCents: number;
+  pendingPedidosCount: number;
+  pendingPedidoIds: number[];
+  hasPartialPayout: boolean;
+  settlements: RepassePagamentoEntry[];
+}
+
+export function computePeriodUnifiedState(params: {
+  year: number;
+  month: number;
+  orders: Pedido[];
+  rec: RepasseMensalRecord | undefined;
+  activeTaxaPct: number;
+}): PeriodUnifiedState {
+  const { year, month, orders, rec, activeTaxaPct } = params;
+  const periodKey = buildFinanceiroPeriodKey(year, month);
+
+  // Sum all orders in the month once (used as fallback for legacy records without snapshot)
+  let allSubtotalCents = 0;
+  let allVendidoCents = 0;
+  let allFreteCents = 0;
+  for (const p of orders) {
+    const s = computeFinanceiroOrderSplit(p, activeTaxaPct);
+    allSubtotalCents += s.subtotalCents;
+    allVendidoCents += s.vendidoCents;
+    allFreteCents += s.freteCents;
+  }
+  const allTaxaCents = Math.round((allSubtotalCents * activeTaxaPct) / 100);
+  const allRepasseCents = Math.max(0, allSubtotalCents - allTaxaCents);
+  const allMeuTotalCents = allTaxaCents + allFreteCents;
+
+  const hasExplicitPaidIds = Boolean(
+    rec && Array.isArray(rec.paidPedidoIds) && rec.paidPedidoIds.length > 0
+  );
+  const explicitPaidSet = new Set<number>(
+    hasExplicitPaidIds && rec?.paidPedidoIds
+      ? rec.paidPedidoIds.map((id) => Number(id)).filter((n) => Number.isInteger(n) && n > 0)
+      : []
+  );
+  const hasPagamentos = Boolean(
+    rec && Array.isArray(rec.pagamentos) && rec.pagamentos.length > 0
+  );
+  if (hasPagamentos && rec?.pagamentos) {
+    for (const pg of rec.pagamentos) {
+      if (Array.isArray(pg.pedidoIds)) {
+        for (const id of pg.pedidoIds) {
+          const n = Number(id);
+          if (Number.isInteger(n) && n > 0) explicitPaidSet.add(n);
+        }
+      }
+    }
+  }
+
+  const isLegacyPaid = Boolean(rec && rec.status === 'PAGO' && !hasExplicitPaidIds && !hasPagamentos);
+  const legacyCutoffMs = isLegacyPaid && rec ? getLegacyCutoffMs(rec) : 0;
+
+  const pendingOrders: Pedido[] = [];
+  for (const p of orders) {
+    const pid = Number(p.id);
+    if (explicitPaidSet.size > 0) {
+      if (explicitPaidSet.has(pid)) continue;
+      // Also guard against legacy cutoff if a record had paidUpToAt before explicit IDs existed
+      pendingOrders.push(p);
+    } else if (isLegacyPaid && rec) {
+      const orderDate = getFinanceiroOrderDate(p);
+      const orderMs = orderDate ? orderDate.getTime() : 0;
+      const orderDay = orderDate ? getDateIsoDay(orderDate) : '';
+      const paidDay = rec.dataPix || '';
+      // Any order created strictly before the payout date or at/before the payout timestamp
+      // belongs to the already-paid settlement and MUST NEVER return as pending!
+      if (
+        (paidDay && orderDay && orderDay < paidDay) ||
+        (legacyCutoffMs > 0 && orderMs > 0 && orderMs <= legacyCutoffMs) ||
+        (legacyCutoffMs === 0 && !hasRepasseSnapshot(rec))
+      ) {
+        continue;
+      }
+      pendingOrders.push(p);
+    } else {
+      pendingOrders.push(p);
+    }
+  }
+
+  const settlements = extractRecordSettlements(rec, {
+    pedidosCount: orders.length,
+    subtotalCents: allSubtotalCents,
+    vendidoCents: allVendidoCents,
+    taxaCents: allTaxaCents,
+    freteCents: allFreteCents,
+    repasseCents: allRepasseCents,
+    meuTotalCents: allMeuTotalCents,
+    taxaPct: activeTaxaPct,
+  });
+
+  let paidRepasseCents = 0;
+  let paidSubtotalCents = 0;
+  let paidTaxaCents = 0;
+  let paidFreteCents = 0;
+  let paidVendidoCents = 0;
+  let paidMeuTotalCents = 0;
+  let paidPedidosCount = 0;
+  for (const s of settlements) {
+    paidRepasseCents += s.valorCents;
+    paidSubtotalCents += s.subtotalCents;
+    paidTaxaCents += s.taxaCents;
+    paidFreteCents += s.freteCents;
+    paidVendidoCents += s.vendidoCents;
+    paidMeuTotalCents += s.meuTotalCents;
+    paidPedidosCount += s.pedidosCount;
+  }
+  const latestSettlement = settlements[0] ?? null;
+
+  // Pending calculation uses current dynamic activeTaxaPct ONLY on unsettled orders
+  let pendingSubtotalCents = 0;
+  let pendingVendidoCents = 0;
+  let pendingFreteCents = 0;
+  const pendingPedidoIds: number[] = [];
+  for (const p of pendingOrders) {
+    const split = computeFinanceiroOrderSplit(p, activeTaxaPct);
+    pendingSubtotalCents += split.subtotalCents;
+    pendingVendidoCents += split.vendidoCents;
+    pendingFreteCents += split.freteCents;
+    const pid = Number(p.id);
+    if (Number.isInteger(pid) && pid > 0) pendingPedidoIds.push(pid);
+  }
+  const pendingTaxaCents = Math.round((pendingSubtotalCents * activeTaxaPct) / 100);
+  const pendingRepasseCents = Math.max(0, pendingSubtotalCents - pendingTaxaCents);
+  const pendingMeuTotalCents = pendingTaxaCents + pendingFreteCents;
+
+  const hasPaid = settlements.length > 0;
+  const hasPending = pendingOrders.length > 0 && (pendingSubtotalCents > 0 || pendingRepasseCents > 0);
+  const hasPartialPayout = hasPaid && hasPending;
+  const status: RepasseMensalStatus = hasPaid && !hasPending ? 'PAGO' : 'PENDENTE';
+
+  // Display taxaPct: if fully paid (frozen), preserve paid taxaPct; if pending or partial, show activeTaxaPct
+  const effectiveTaxaPct =
+    status === 'PAGO' && latestSettlement
+      ? normalizeFinanceiroTaxaPct(latestSettlement.taxaPct, activeTaxaPct)
+      : activeTaxaPct;
+
+  return {
+    year,
+    month,
+    periodKey,
+    taxaPct: effectiveTaxaPct,
+    status,
+    dataPix: latestSettlement?.dataPix ?? (status === 'PAGO' ? rec?.dataPix ?? null : null),
+    snapshotSalvo: hasPaid && !hasPending,
+    pedidosCount: paidPedidosCount + pendingOrders.length,
+    subtotalCents: paidSubtotalCents + pendingSubtotalCents,
+    vendidoCents: paidVendidoCents + pendingVendidoCents,
+    taxaCents: paidTaxaCents + pendingTaxaCents,
+    freteCents: paidFreteCents + pendingFreteCents,
+    repasseCents: paidRepasseCents + pendingRepasseCents,
+    meuTotalCents: paidMeuTotalCents + pendingMeuTotalCents,
+    paidRepasseCents,
+    paidSubtotalCents,
+    paidTaxaCents,
+    paidFreteCents,
+    paidVendidoCents,
+    paidMeuTotalCents,
+    paidPedidosCount,
+    paidDataPix: latestSettlement?.dataPix ?? null,
+    pendingRepasseCents,
+    pendingSubtotalCents,
+    pendingTaxaCents,
+    pendingFreteCents,
+    pendingVendidoCents,
+    pendingMeuTotalCents,
+    pendingPedidosCount: pendingOrders.length,
+    pendingPedidoIds,
+    hasPartialPayout,
+    settlements,
+  };
+}
+
 export function buildFinanceiroMensalReport(params: {
   lojas: Loja[];
   pedidos: Pedido[];
@@ -394,99 +866,81 @@ export function buildFinanceiroMensalReport(params: {
 }): FinanceiroMensalReport {
   const { lojas, pedidos, repassesMap, year, month } = params;
   const activeTaxaPct = normalizeFinanceiroTaxaPct(params.taxaPct);
+  const periodKey = buildFinanceiroPeriodKey(year, month);
   const lojaMap = new Map<number, Loja>();
   for (const l of lojas) {
     lojaMap.set(Number(l.id), l);
   }
 
-  const acc = new Map<
-    number,
-    {
-      pedidosCount: number;
-      subtotalCents: number;
-      vendidoCents: number;
-      freteCents: number;
-    }
-  >();
-
+  const ordersByLoja = new Map<number, Pedido[]>();
   for (const p of pedidos) {
     if (!isFinanceiroPaidOrder(p)) continue;
     const d = getFinanceiroOrderDate(p);
     if (!d) continue;
     if (d.getFullYear() !== year || d.getMonth() + 1 !== month) continue;
-
     const orderLojaId = Number(p.lojaId);
     if (!Number.isInteger(orderLojaId) || orderLojaId <= 0) continue;
-    const split = computeFinanceiroOrderSplit(p, activeTaxaPct);
-    const cur = acc.get(orderLojaId) ?? {
-      pedidosCount: 0,
-      subtotalCents: 0,
-      vendidoCents: 0,
-      freteCents: 0,
-    };
-    cur.pedidosCount += 1;
-    cur.subtotalCents += split.subtotalCents;
-    cur.vendidoCents += split.vendidoCents;
-    cur.freteCents += split.freteCents;
-    acc.set(orderLojaId, cur);
+    const list = ordersByLoja.get(orderLojaId) ?? [];
+    list.push(p);
+    ordersByLoja.set(orderLojaId, list);
+  }
+
+  // Also include any store that already has a PAGO record for this month (e.g., Filial #46126422477)
+  const storeIds = new Set<number>(ordersByLoja.keys());
+  for (const rec of Object.values(repassesMap)) {
+    if (
+      rec &&
+      rec.year === year &&
+      rec.month === month &&
+      (rec.status === 'PAGO' || (Array.isArray(rec.pagamentos) && rec.pagamentos.length > 0))
+    ) {
+      storeIds.add(Number(rec.lojaId));
+    }
   }
 
   const rows: FinanceiroLojaRow[] = [];
-  for (const [lojaId, sums] of acc.entries()) {
+  for (const lojaId of storeIds) {
     const loja = lojaMap.get(lojaId);
     const rec = repassesMap[buildRepasseRecordKey(year, month, lojaId)];
-    const status: RepasseMensalStatus =
-      rec?.status === 'PAGO' ? 'PAGO' : 'PENDENTE';
-    if (hasRepasseSnapshot(rec)) {
-      const snapFrete = rec.freteCents ?? sums.freteCents;
-      const snapTaxa = rec.taxaCents;
-      const snapSubtotal = rec.subtotalCents;
-      const snapVendido = rec.vendidoCents ?? (snapSubtotal + snapFrete);
-      const snapRepasse = rec.repasseCents;
-      const snapMeuTotal = rec.meuTotalCents ?? (snapTaxa + snapFrete);
-      const snapTaxaPct =
-        rec.taxaPct !== undefined
-          ? normalizeFinanceiroTaxaPct(rec.taxaPct, activeTaxaPct)
-          : snapSubtotal > 0
-            ? Math.round((snapTaxa / snapSubtotal) * 10000) / 100
-            : activeTaxaPct;
-      rows.push({
-        lojaId,
-        lojaNome: loja?.nome || `Loja #${lojaId}`,
-        cidade: loja?.cidade || '',
-        taxaPct: snapTaxaPct,
-        pedidosCount: rec.pedidosCount ?? sums.pedidosCount,
-        subtotalCents: snapSubtotal,
-        vendidoCents: snapVendido,
-        taxaCents: snapTaxa,
-        freteCents: snapFrete,
-        repasseCents: snapRepasse,
-        meuTotalCents: snapMeuTotal,
-        status,
-        dataPix: rec.dataPix ?? null,
-        snapshotSalvo: true,
-      });
-    } else {
-      const taxaCents = Math.round((sums.subtotalCents * activeTaxaPct) / 100);
-      const repasseCents = Math.max(0, sums.subtotalCents - taxaCents);
-      const meuTotalCents = taxaCents + sums.freteCents;
-      rows.push({
-        lojaId,
-        lojaNome: loja?.nome || `Loja #${lojaId}`,
-        cidade: loja?.cidade || '',
-        taxaPct: activeTaxaPct,
-        pedidosCount: sums.pedidosCount,
-        subtotalCents: sums.subtotalCents,
-        vendidoCents: sums.vendidoCents,
-        taxaCents,
-        freteCents: sums.freteCents,
-        repasseCents,
-        meuTotalCents,
-        status,
-        dataPix: status === 'PAGO' ? rec?.dataPix ?? null : null,
-        snapshotSalvo: false,
-      });
+    const state = computePeriodUnifiedState({
+      year,
+      month,
+      orders: ordersByLoja.get(lojaId) ?? [],
+      rec,
+      activeTaxaPct,
+    });
+    if (state.pedidosCount === 0 && state.repasseCents === 0 && state.paidRepasseCents === 0) {
+      continue;
     }
+    rows.push({
+      lojaId,
+      lojaNome: loja?.nome || `Loja #${lojaId}`,
+      cidade: loja?.cidade || '',
+      taxaPct: state.taxaPct,
+      pedidosCount: state.pedidosCount,
+      subtotalCents: state.subtotalCents,
+      vendidoCents: state.vendidoCents,
+      taxaCents: state.taxaCents,
+      freteCents: state.freteCents,
+      repasseCents: state.repasseCents,
+      meuTotalCents: state.meuTotalCents,
+      status: state.status,
+      dataPix: state.dataPix,
+      snapshotSalvo: state.snapshotSalvo,
+      paidRepasseCents: state.paidRepasseCents,
+      paidPedidosCount: state.paidPedidosCount,
+      paidDataPix: state.paidDataPix,
+      pendingRepasseCents: state.pendingRepasseCents,
+      pendingSubtotalCents: state.pendingSubtotalCents,
+      pendingTaxaCents: state.pendingTaxaCents,
+      pendingFreteCents: state.pendingFreteCents,
+      pendingVendidoCents: state.pendingVendidoCents,
+      pendingMeuTotalCents: state.pendingMeuTotalCents,
+      pendingPedidosCount: state.pendingPedidosCount,
+      pendingPedidoIds: state.pendingPedidoIds,
+      hasPartialPayout: state.hasPartialPayout,
+      settlements: state.settlements,
+    });
   }
 
   rows.sort((a, b) => {
@@ -505,6 +959,8 @@ export function buildFinanceiroMensalReport(params: {
       meuTotalCents: sum.meuTotalCents + r.meuTotalCents,
       pagoCount: sum.pagoCount + (r.status === 'PAGO' ? 1 : 0),
       pendenteCount: sum.pendenteCount + (r.status === 'PENDENTE' ? 1 : 0),
+      paidRepasseCents: (sum.paidRepasseCents ?? 0) + (r.paidRepasseCents ?? 0),
+      pendingRepasseCents: (sum.pendingRepasseCents ?? 0) + (r.pendingRepasseCents ?? 0),
     }),
     {
       pedidosCount: 0,
@@ -516,13 +972,15 @@ export function buildFinanceiroMensalReport(params: {
       meuTotalCents: 0,
       pagoCount: 0,
       pendenteCount: 0,
+      paidRepasseCents: 0,
+      pendingRepasseCents: 0,
     }
   );
 
   return {
     year,
     month,
-    periodKey: buildFinanceiroPeriodKey(year, month),
+    periodKey,
     label: formatFinanceiroMonthLabel(year, month),
     taxaPct: activeTaxaPct,
     rows,
@@ -545,26 +1003,13 @@ export function buildLojaFinanceiroMensalHistory(params: {
   const curY = params.currentYear ?? now.getFullYear();
   const curM = params.currentMonth ?? now.getMonth() + 1;
 
-  const byPeriod = new Map<
-    string,
-    {
-      year: number;
-      month: number;
-      pedidosCount: number;
-      subtotalCents: number;
-      vendidoCents: number;
-      freteCents: number;
-    }
-  >();
+  const byPeriod = new Map<string, { year: number; month: number; orders: Pedido[] }>();
 
   // Always include current month even if 0 sales yet
   byPeriod.set(buildFinanceiroPeriodKey(curY, curM), {
     year: curY,
     month: curM,
-    pedidosCount: 0,
-    subtotalCents: 0,
-    vendidoCents: 0,
-    freteCents: 0,
+    orders: [],
   });
 
   for (const p of pedidos) {
@@ -575,76 +1020,262 @@ export function buildLojaFinanceiroMensalHistory(params: {
     const y = d.getFullYear();
     const m = d.getMonth() + 1;
     const key = buildFinanceiroPeriodKey(y, m);
-    const split = computeFinanceiroOrderSplit(p, activeTaxaPct);
-    const cur = byPeriod.get(key) ?? {
-      year: y,
-      month: m,
-      pedidosCount: 0,
-      subtotalCents: 0,
-      vendidoCents: 0,
-      freteCents: 0,
-    };
-    cur.pedidosCount += 1;
-    cur.subtotalCents += split.subtotalCents;
-    cur.vendidoCents += split.vendidoCents;
-    cur.freteCents += split.freteCents;
+    const cur = byPeriod.get(key) ?? { year: y, month: m, orders: [] };
+    cur.orders.push(p);
     byPeriod.set(key, cur);
+  }
+
+  // Also include months present in repassesMap for this store (e.g., paid snapshot)
+  for (const rec of Object.values(repassesMap)) {
+    if (!rec || Number(rec.lojaId) !== safeLojaId) continue;
+    if (rec.status !== 'PAGO' && !(Array.isArray(rec.pagamentos) && rec.pagamentos.length > 0)) {
+      continue;
+    }
+    const key = buildFinanceiroPeriodKey(rec.year, rec.month);
+    if (!byPeriod.has(key)) {
+      byPeriod.set(key, { year: rec.year, month: rec.month, orders: [] });
+    }
   }
 
   return Array.from(byPeriod.entries())
     .sort((a, b) => b[0].localeCompare(a[0]))
     .map(([periodKey, item]) => {
       const rec = repassesMap[buildRepasseRecordKey(item.year, item.month, safeLojaId)];
-      const status: RepasseMensalStatus =
-        rec?.status === 'PAGO' ? 'PAGO' : 'PENDENTE';
-      if (hasRepasseSnapshot(rec)) {
-        const snapFrete = rec.freteCents ?? item.freteCents;
-        const snapSubtotal = rec.subtotalCents;
-        const snapTaxa = rec.taxaCents;
-        const snapVendido = rec.vendidoCents ?? (snapSubtotal + snapFrete);
-        const snapRepasse = rec.repasseCents;
-        const snapTaxaPct =
-          rec.taxaPct !== undefined
-            ? normalizeFinanceiroTaxaPct(rec.taxaPct, activeTaxaPct)
-            : snapSubtotal > 0
-              ? Math.round((snapTaxa / snapSubtotal) * 10000) / 100
-              : activeTaxaPct;
-        return {
-          year: item.year,
-          month: item.month,
-          periodKey,
-          label: formatFinanceiroMonthLabel(item.year, item.month),
-          taxaPct: snapTaxaPct,
-          pedidosCount: rec.pedidosCount ?? item.pedidosCount,
-          subtotalCents: snapSubtotal,
-          vendidoCents: snapVendido,
-          taxaCents: snapTaxa,
-          freteCents: snapFrete,
-          repasseCents: snapRepasse,
-          status,
-          dataPix: rec.dataPix ?? null,
-          snapshotSalvo: true,
-        };
-      }
-      const taxaCents = Math.round((item.subtotalCents * activeTaxaPct) / 100);
-      const repasseCents = Math.max(0, item.subtotalCents - taxaCents);
+      const state = computePeriodUnifiedState({
+        year: item.year,
+        month: item.month,
+        orders: item.orders,
+        rec,
+        activeTaxaPct,
+      });
       return {
         year: item.year,
         month: item.month,
         periodKey,
         label: formatFinanceiroMonthLabel(item.year, item.month),
-        taxaPct: activeTaxaPct,
-        pedidosCount: item.pedidosCount,
-        subtotalCents: item.subtotalCents,
-        vendidoCents: item.vendidoCents,
-        taxaCents,
-        freteCents: item.freteCents,
-        repasseCents,
-        status,
-        dataPix: status === 'PAGO' ? rec?.dataPix ?? null : null,
-        snapshotSalvo: false,
+        taxaPct: state.taxaPct,
+        pedidosCount: state.pedidosCount,
+        subtotalCents: state.subtotalCents,
+        vendidoCents: state.vendidoCents,
+        taxaCents: state.taxaCents,
+        freteCents: state.freteCents,
+        repasseCents: state.repasseCents,
+        status: state.status,
+        dataPix: state.dataPix,
+        snapshotSalvo: state.snapshotSalvo,
+        paidRepasseCents: state.paidRepasseCents,
+        paidPedidosCount: state.paidPedidosCount,
+        paidDataPix: state.paidDataPix,
+        pendingRepasseCents: state.pendingRepasseCents,
+        pendingSubtotalCents: state.pendingSubtotalCents,
+        pendingTaxaCents: state.pendingTaxaCents,
+        pendingPedidosCount: state.pendingPedidosCount,
+        hasPartialPayout: state.hasPartialPayout,
+        settlements: state.settlements,
       };
     });
+}
+
+/**
+ * Fonte única da verdade para o repasse do lojista em TODOS os lugares:
+ * Fechamento Mensal ADM, Caixa ADM (Pagar Lojista / Resumo), Fechamento Mensal da Loja
+ * e card "A RECEBER" da tela inicial da Loja.
+ */
+export function computeStoreUnifiedRepasseSummary(params: {
+  lojaId: number;
+  pedidos: Pedido[];
+  repassesMap: RepasseMensalMap;
+  taxaPct?: number;
+}): StoreUnifiedRepasseSummary {
+  const safeLojaId = Number(params.lojaId);
+  const { repassesMap } = params;
+  const activeTaxaPct = normalizeFinanceiroTaxaPct(params.taxaPct);
+
+  const byPeriod = new Map<string, { year: number; month: number; orders: Pedido[] }>();
+  for (const p of params.pedidos) {
+    if (Number(p.lojaId) !== safeLojaId) continue;
+    if (!isFinanceiroPaidOrder(p)) continue;
+    const d = getFinanceiroOrderDate(p);
+    if (!d) continue;
+    const y = d.getFullYear();
+    const m = d.getMonth() + 1;
+    const key = buildFinanceiroPeriodKey(y, m);
+    const cur = byPeriod.get(key) ?? { year: y, month: m, orders: [] };
+    cur.orders.push(p);
+    byPeriod.set(key, cur);
+  }
+  for (const rec of Object.values(repassesMap)) {
+    if (!rec || Number(rec.lojaId) !== safeLojaId) continue;
+    const key = buildFinanceiroPeriodKey(rec.year, rec.month);
+    if (!byPeriod.has(key)) {
+      byPeriod.set(key, { year: rec.year, month: rec.month, orders: [] });
+    }
+  }
+
+  let pendingCents = 0;
+  let pendingSubtotalCents = 0;
+  let pendingTaxaCents = 0;
+  let pendingFreteCents = 0;
+  let pendingVendidoCents = 0;
+  let pendingMeuTotalCents = 0;
+  let pendingPedidosCount = 0;
+  const pendingPedidoIds: number[] = [];
+  const pendingPeriods: StoreUnifiedPendingPeriod[] = [];
+  let paidTotalCents = 0;
+  let paidPedidosCount = 0;
+  const allSettlements: Array<RepassePagamentoEntry & { periodKey: string }> = [];
+
+  for (const [, item] of Array.from(byPeriod.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
+    const rec = repassesMap[buildRepasseRecordKey(item.year, item.month, safeLojaId)];
+    const state = computePeriodUnifiedState({
+      year: item.year,
+      month: item.month,
+      orders: item.orders,
+      rec,
+      activeTaxaPct,
+    });
+    paidTotalCents += state.paidRepasseCents;
+    paidPedidosCount += state.paidPedidosCount;
+    for (const s of state.settlements) {
+      allSettlements.push({ ...s, periodKey: state.periodKey });
+    }
+    if (state.pendingPedidosCount > 0 && (state.pendingRepasseCents > 0 || state.pendingSubtotalCents > 0)) {
+      pendingCents += state.pendingRepasseCents;
+      pendingSubtotalCents += state.pendingSubtotalCents;
+      pendingTaxaCents += state.pendingTaxaCents;
+      pendingFreteCents += state.pendingFreteCents;
+      pendingVendidoCents += state.pendingVendidoCents;
+      pendingMeuTotalCents += state.pendingMeuTotalCents;
+      pendingPedidosCount += state.pendingPedidosCount;
+      pendingPedidoIds.push(...state.pendingPedidoIds);
+      pendingPeriods.push({
+        year: state.year,
+        month: state.month,
+        periodKey: state.periodKey,
+        label: formatFinanceiroMonthLabel(state.year, state.month),
+        taxaPct: activeTaxaPct,
+        pendingCents: state.pendingRepasseCents,
+        subtotalCents: state.pendingSubtotalCents,
+        taxaCents: state.pendingTaxaCents,
+        freteCents: state.pendingFreteCents,
+        vendidoCents: state.pendingVendidoCents,
+        meuTotalCents: state.pendingMeuTotalCents,
+        pedidosCount: state.pendingPedidosCount,
+        pedidoIds: state.pendingPedidoIds,
+      });
+    }
+  }
+
+  allSettlements.sort((a, b) => {
+    const am = Date.parse(a.paidAt || '') || getLocalEndOfDayMs(a.dataPix);
+    const bm = Date.parse(b.paidAt || '') || getLocalEndOfDayMs(b.dataPix);
+    return bm - am;
+  });
+
+  const latest = allSettlements[0] ?? null;
+  const lastPaid: StoreUnifiedLastPaid | null = latest
+    ? {
+        id: latest.id,
+        valorCents: latest.valorCents,
+        dataPix: latest.dataPix,
+        paidAt: latest.paidAt,
+        periodKey: latest.periodKey,
+        pedidosCount: latest.pedidosCount,
+        formaPagamento: latest.formaPagamento,
+        caixaMovId: latest.caixaMovId,
+      }
+    : null;
+
+  return {
+    lojaId: safeLojaId,
+    pendingCents,
+    pendingSubtotalCents,
+    pendingTaxaCents,
+    pendingFreteCents,
+    pendingVendidoCents,
+    pendingMeuTotalCents,
+    pendingPedidosCount,
+    pendingPedidoIds,
+    pendingPeriods,
+    paidTotalCents,
+    paidPedidosCount,
+    lastPaid,
+    settlements: allSettlements,
+    status: pendingCents > 0 ? 'PENDENTE' : lastPaid ? 'PAGO' : 'PENDENTE',
+  };
+}
+
+/**
+ * Gera entradas determinísticas de PAGAMENTO_LOJA para qualquer repasse já marcado
+ * como PAGO em financeiroRepasses que ainda não esteja registrado em caixa_movimentacoes
+ * (ex.: Filial #46126422477 paga em 28/12/2026 — R$ 161,50), evitando duplicidade e
+ * mantendo Extrato e Resumo do Caixa 100% sincronizados.
+ */
+export function buildSyncedStoreRepasseMovimentacoes(params: {
+  lojas: Loja[];
+  repassesMap: RepasseMensalMap;
+  existingMovs: CaixaMovimentacao[];
+}): CaixaMovimentacao[] {
+  const { lojas, repassesMap, existingMovs } = params;
+  const lojaMap = new Map<number, Loja>();
+  for (const l of lojas) {
+    lojaMap.set(Number(l.id), l);
+  }
+
+  const existingIds = new Set<string>(existingMovs.map((m) => String(m.id || '')));
+  const synthetic: CaixaMovimentacao[] = [];
+
+  for (const rec of Object.values(repassesMap)) {
+    if (!rec) continue;
+    const safeLojaId = Number(rec.lojaId);
+    const loja = lojaMap.get(safeLojaId);
+    const lojaNome = loja?.nome || `Loja #${safeLojaId}`;
+    const periodLabel = formatFinanceiroMonthLabel(rec.year, rec.month);
+    const settlements = extractRecordSettlements(rec);
+
+    for (const s of settlements) {
+      if (s.valorCents <= 0) continue;
+      const deterministicId =
+        s.caixaMovId || buildRepasseCaixaMovId(safeLojaId, rec.periodKey, s.id);
+      if (existingIds.has(deterministicId)) continue;
+
+      // Deduplica também por (loja + valor + data) contra pagamentos já lançados pelo Caixa
+      const alreadyRecorded = existingMovs.some(
+        (m) =>
+          m.tipo === 'PAGAMENTO_LOJA' &&
+          Number(m.alvoId ?? m.lojaId) === safeLojaId &&
+          toCents(m.valor) === s.valorCents &&
+          getDateIsoDay(m.dataHora) === s.dataPix
+      );
+      if (alreadyRecorded) continue;
+
+      existingIds.add(deterministicId);
+      const valorStr = (s.valorCents / 100).toFixed(2);
+      const valorBr = valorStr.replace('.', ',');
+      const formaRaw = String(s.formaPagamento || 'Pix').trim();
+      const formaPagamento: CaixaFormaPagamento =
+        formaRaw === 'Dinheiro' || formaRaw === 'Transferência' ? formaRaw : 'Pix';
+
+      synthetic.push({
+        id: deterministicId,
+        tipo: 'PAGAMENTO_LOJA',
+        direcao: 'SAIDA',
+        valor: valorStr,
+        dataHora: s.paidAt || `${s.dataPix}T12:00:00.000Z`,
+        quemFez: s.updatedBy || 'ADM',
+        paraQuem: lojaNome,
+        motivo: `Saída - Repasse Lojista (${periodLabel}) - R$ ${valorBr}`,
+        formaPagamento,
+        status: 'PAGO',
+        alvoId: safeLojaId,
+        alvoTipo: 'LOJA',
+        lojaId: safeLojaId,
+        cidade: loja?.cidade || '',
+      });
+    }
+  }
+
+  return synthetic;
 }
 
 function csvCell(v: string | number): string {

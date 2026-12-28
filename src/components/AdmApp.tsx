@@ -518,6 +518,11 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     null
   );
   const [financeUnlocked, setFinanceUnlocked] = useState(false);
+  const [repasseSyncTick, setRepasseSyncTick] = useState(0);
+  const handleRepasseChanged = useCallback(() => {
+    setRepasseSyncTick((n) => n + 1);
+    void onRefresh();
+  }, [onRefresh]);
   const [financeUnlockPassword, setFinanceUnlockPassword] = useState('');
   const [newAdmMasterPassword, setNewAdmMasterPassword] = useState('');
   const [confirmAdmMasterPassword, setConfirmAdmMasterPassword] = useState('');
@@ -4969,6 +4974,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             admNome={admNome}
             isMainAdmin={isMainAdmin}
             taxaPct={admPlatformRules.taxaLojaAppPct}
+            repasseSyncTick={repasseSyncTick}
+            onRepasseChanged={handleRepasseChanged}
             onNotify={onNotify}
           />
         )}
@@ -5088,6 +5095,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               parsedPisoMinimoEntregadorPreview={parsedPisoMinimoEntregadorPreview}
               parsedTaxaLojaPreview={parsedTaxaLojaPreview}
               admPlatformRules={admPlatformRules}
+              repasseSyncTick={repasseSyncTick}
+              onRepasseChanged={handleRepasseChanged}
               onLockCaixa={() => setFinanceUnlocked(false)}
               mercadoPagoAndSecuritySlot={
                 <div className="space-y-5">

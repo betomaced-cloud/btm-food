@@ -82,6 +82,15 @@ import {
 import { StoreLogoCropModal } from './StoreLogoCropModal.tsx';
 import { MenuCategoryPicker } from './MenuCategoryPicker.tsx';
 import { LojaFinanceiroMensalCard } from './LojaFinanceiroMensalCard.tsx';
+import {
+  RepasseMensalMap,
+  computeStoreUnifiedRepasseSummary,
+  formatIsoDateBR,
+} from '../lib/financeiro-mensal.ts';
+import {
+  fetchStoreFinanceiroPedidos,
+  subscribeStoreRepasses,
+} from '../lib/financeiro-repasses-db.ts';
 import { useMobileFullscreenOverlay } from '../lib/use-mobile-fullscreen.ts';
 import {
   cleanMenuCategoryName,
@@ -2974,6 +2983,66 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   );
   const activeCommissionPct = platformRules.taxaLojaAppPct;
 
+  // Repasse unificado em tempo real da loja ativa (mesma fonte do Fechamento Mensal e do Caixa ADM)
+  const [storeRepassesMap, setStoreRepassesMap] = useState<RepasseMensalMap>({});
+  const [directStoreFinanceiroPedidos, setDirectStoreFinanceiroPedidos] = useState<Pedido[]>([]);
+  const activeLojaNumericId = loja ? Number(loja.id) : 0;
+
+  useEffect(() => {
+    if (!Number.isInteger(activeLojaNumericId) || activeLojaNumericId <= 0) {
+      setStoreRepassesMap({});
+      setDirectStoreFinanceiroPedidos([]);
+      return;
+    }
+    let cancelled = false;
+    fetchStoreFinanceiroPedidos(activeLojaNumericId)
+      .then((rows) => {
+        if (!cancelled) setDirectStoreFinanceiroPedidos(rows);
+      })
+      .catch(() => {
+        // Mantém pedidos já carregados em memória se oscilar a conexão
+      });
+    const unsubscribe = subscribeStoreRepasses(
+      activeLojaNumericId,
+      (liveRepasses) => {
+        if (!cancelled) setStoreRepassesMap(liveRepasses);
+      },
+      () => {
+        // Ignora erro transitório sem limpar o estado já exibido
+      }
+    );
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [activeLojaNumericId, lojaPedidos.length]);
+
+  const lojaRepasseSummary = useMemo(() => {
+    if (!Number.isInteger(activeLojaNumericId) || activeLojaNumericId <= 0) {
+      return null;
+    }
+    const byId = new Map<string, Pedido>();
+    for (const p of lojaPedidos) {
+      if (Number(p.lojaId) === activeLojaNumericId) {
+        byId.set(String(p.id), p);
+      }
+    }
+    for (const p of directStoreFinanceiroPedidos) {
+      if (Number(p.lojaId) === activeLojaNumericId) {
+        byId.set(String(p.id), p);
+      }
+    }
+    return computeStoreUnifiedRepasseSummary({
+      lojaId: activeLojaNumericId,
+      pedidos: Array.from(byId.values()),
+      repassesMap: storeRepassesMap,
+      taxaPct: activeCommissionPct,
+    });
+  }, [activeLojaNumericId, lojaPedidos, directStoreFinanceiroPedidos, storeRepassesMap, activeCommissionPct]);
+
+  const lojaPendingRepasseCents = lojaRepasseSummary?.pendingCents ?? 0;
+  const lojaLastPaidRepasse = lojaRepasseSummary?.lastPaid ?? null;
+
   const configSaveInFlightRef = useRef(false);
 
   const handleSaveLojaPesoConfig = async (e: React.FormEvent) => {
@@ -3706,7 +3775,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     },
     taxas: {
       title: 'Financeiro',
-      subtitle: `A receber ${formatBRL(loja.saldoReceber)} · Extrato e repasses`,
+      subtitle: `A receber ${formatBRL(lojaPendingRepasseCents / 100)} · Fechamento mensal`,
     },
     clima: {
       title: 'Clima Sincronizado',
@@ -3898,11 +3967,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                     <div className="relative z-10 mt-2">
                       <p className="text-lg sm:text-2xl font-black text-white font-mono-num tabular-nums tracking-tight drop-shadow-xs truncate leading-tight">
-                        {formatBRL(loja.saldoReceber)}
+                        {formatBRL(lojaPendingRepasseCents / 100)}
                       </p>
-                      {toCents(loja.saldoDevedor) > 0 && (
-                        <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-black/45 border border-amber-300/60 px-2 py-0.5 text-[10px] font-extrabold text-amber-200 font-mono-num">
-                          Taxa a descontar: -{formatBRL(loja.saldoDevedor)}
+                      {lojaLastPaidRepasse && (
+                        <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-black/40 border border-white/25 px-2 py-0.5 text-[10px] font-extrabold text-emerald-100 font-mono-num max-w-full truncate">
+                          Último pago: {formatBRL(lojaLastPaidRepasse.valorCents / 100)} · {formatIsoDateBR(lojaLastPaidRepasse.dataPix)}
                         </p>
                       )}
                       <div className="mt-2 flex items-center justify-between gap-2">
@@ -7146,257 +7215,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 saldoCaixaDevedor={loja.saldoDevedor}
               />
             )}
-            {/* Extrato Financeiro da Loja */}
-            {(() => {
-              const validPedidos = lojaPedidos.filter(
-                (p) =>
-                  p.status !== 'CANCELADO' &&
-                  p.status !== 'REEMBOLSADO' &&
-                  p.status !== 'DEVOLVIDO' &&
-                  p.status !== 'NAO_DEVOLVIDO' &&
-                  isPedidoConfirmedPaid(p)
-              );
-              const totalValorCents = validPedidos.reduce(
-                (acc, p) => acc + Math.max(0, toCents(p.valorLoja) + toCents(p.taxaLoja)),
-                0
-              );
-              const totalTaxaAppCents = validPedidos.reduce(
-                (acc, p) => acc + toCents(p.taxaLoja),
-                0
-              );
-              const saldoAReceberCaixaCents = Math.max(0, toCents(loja?.saldoReceber));
-              const saldoDevedorCaixaCents = Math.max(0, toCents(loja?.saldoDevedor));
-              const totalJaPagoCaixaCents = Math.max(0, toCents(loja?.totalPago));
-              const totalReceberLojaCents = validPedidos.reduce(
-                (acc, p) => acc + toCents(p.valorLoja),
-                0
-              );
-              const pctLabel = String(activeCommissionPct).replace('.', ',');
-              const exAppCents = Math.round((10000 * activeCommissionPct) / 100);
-              const exLojaCents = Math.max(0, 10000 - exAppCents);
-              const lojaAtdMovs = loja
-                ? parseAtendimentoSaldoMovs(data.configuracoes).filter(
-                    (m) => m.alvoTipo === 'LOJA' && m.alvoId === loja.id
-                  )
-                : [];
-              const lojaCaixaMovs = loja
-                ? parseCaixaMovimentacoes(data.configuracoes).filter(
-                    (m) =>
-                      (m.tipo === 'PAGAMENTO_LOJA' || m.tipo === 'RECEBIMENTO_LOJA') &&
-                      (m.lojaId === loja.id || (m.alvoTipo === 'LOJA' && m.alvoId === loja.id))
-                  )
-                : [];
-
-              type StoreStatementEntry = {
-                id: string;
-                dataHora: string;
-                titulo: string;
-                subtitulo: string;
-                detalheDireita: React.ReactNode;
-              };
-
-              const statementEntries: StoreStatementEntry[] = [
-                ...lojaAtdMovs.map((m) => {
-                  const deltaCents = toCents(m.valorDelta);
-                  const isPositive = deltaCents >= 0;
-                  return {
-                    id: `atd-${m.id}`,
-                    dataHora: m.dataHora,
-                    titulo:
-                      m.operacao === 'DAR'
-                        ? 'Saldo adicionado pelo ADM'
-                        : m.operacao === 'ZERAR'
-                        ? 'Saldo zerado pelo ADM'
-                        : 'Ajuste de saldo pelo ADM',
-                    subtitulo: `${formatDateTime(m.dataHora)} · ${m.motivo} · Antes: ${formatBRL(
-                      m.saldoAntes
-                    )} → Agora: ${formatBRL(m.saldoDepois)}`,
-                    detalheDireita: (
-                      <strong
-                        className={`font-mono-num text-xs ${
-                          isPositive ? 'text-emerald-700' : 'text-red-600'
-                        }`}
-                      >
-                        {isPositive ? '+ ' : '− '}
-                        {formatCentsBRL(Math.abs(deltaCents))}
-                      </strong>
-                    ),
-                  };
-                }),
-                ...lojaCaixaMovs.map((cm) => {
-                  const isPay = cm.tipo === 'PAGAMENTO_LOJA';
-                  return {
-                    id: `cx-${cm.id}`,
-                    dataHora: cm.dataHora,
-                    titulo: isPay ? 'Repasse Pix pago à loja' : 'Acerto de débito com o Caixa',
-                    subtitulo: `${formatDateTime(cm.dataHora)} · ${cm.motivo} · Forma: ${cm.formaPagamento}`,
-                    detalheDireita: (
-                      <strong
-                        className={`font-mono-num text-xs ${
-                          isPay ? 'text-neutral-900' : 'text-emerald-700'
-                        }`}
-                      >
-                        {isPay ? '− ' : '+ '}
-                        {formatBRL(cm.valor)}
-                      </strong>
-                    ),
-                  };
-                }),
-                ...validPedidos.map((p) => {
-                  return {
-                    id: `ext-loja-${p.id}`,
-                    dataHora: p.createdAt,
-                    titulo: `Pedido #${p.id} · ${p.clienteNome}`,
-                    subtitulo: `${formatDateTime(p.createdAt)} · ${formatOrderStatusLabel(p.status, p)} · Pago${
-                      p.tipoEntrega === 'RETIRADA' ? ' (Retirada)' : ''
-                    }`,
-                    detalheDireita: (
-                      <div className="flex flex-wrap items-center gap-2 font-mono-num text-[11px]">
-                        <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md">
-                          Pago
-                        </span>
-                        <span>
-                          Você recebe:{' '}
-                          <strong className="text-emerald-700">
-                            {formatBRL(p.valorLoja)}
-                          </strong>
-                        </span>
-                      </div>
-                    ),
-                  };
-                }),
-              ].sort((a, b) => Date.parse(b.dataHora || '') - Date.parse(a.dataHora || ''));
-
-              return (
-                <div className="space-y-4">
-                  <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl overflow-hidden shadow-xs">
-                    <div className="bg-[#FF6A00] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <ShieldCheck className="w-5 h-5 shrink-0" />
-                        <div>
-                          <h2 className="text-base font-extrabold">
-                            Extrato Financeiro da Loja
-                          </h2>
-                          <p className="text-xs text-white/90">
-                            Pedidos pagos, créditos/ajustes do ADM e repasses sincronizados com o Caixa.
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="p-3.5 sm:p-5 space-y-3.5">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 text-xs">
-                        <div className="rounded-xl sm:rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] px-2.5 py-2 sm:p-3 min-w-0">
-                          <span className="text-[10px] sm:text-[11px] text-neutral-500 font-bold block truncate">
-                            Vendas pagas
-                          </span>
-                          <strong className="text-sm sm:text-lg font-extrabold font-mono-num tabular-nums text-neutral-900 mt-0.5 block truncate">
-                            {formatCentsBRL(totalValorCents)}
-                          </strong>
-                        </div>
-                        <div className="rounded-xl sm:rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] px-2.5 py-2 sm:p-3 min-w-0">
-                          <span className="text-[10px] sm:text-[11px] text-neutral-500 font-bold block truncate">
-                            Taxa app
-                          </span>
-                          <strong className="text-sm sm:text-lg font-extrabold font-mono-num tabular-nums text-[#FF6A00] mt-0.5 block truncate">
-                            - {formatCentsBRL(totalTaxaAppCents)}
-                          </strong>
-                        </div>
-                        <div className="rounded-xl sm:rounded-2xl border border-emerald-200 bg-emerald-50 px-2.5 py-2 sm:p-3 min-w-0">
-                          <span className="text-[10px] sm:text-[11px] text-emerald-800 font-bold block truncate">
-                            A receber (Caixa)
-                          </span>
-                          <strong className="text-sm sm:text-lg font-extrabold font-mono-num tabular-nums text-emerald-700 mt-0.5 block truncate">
-                            {formatCentsBRL(saldoAReceberCaixaCents)}
-                          </strong>
-                        </div>
-                        <div className="rounded-xl sm:rounded-2xl border border-neutral-200 bg-neutral-50 px-2.5 py-2 sm:p-3 min-w-0">
-                          <span className="text-[10px] sm:text-[11px] text-neutral-600 font-bold block truncate">
-                            Já pago · Total líq.
-                          </span>
-                          <strong className="text-sm sm:text-lg font-extrabold font-mono-num tabular-nums text-neutral-900 mt-0.5 block truncate">
-                            {formatCentsBRL(totalJaPagoCaixaCents)}
-                          </strong>
-                          <span className="text-[10px] text-neutral-500 font-mono-num block truncate">
-                            Pedidos: {formatCentsBRL(totalReceberLojaCents)}
-                          </span>
-                        </div>
-                      </div>
-
-                      {saldoDevedorCaixaCents > 0 && (
-                        <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="flex items-center gap-2 text-amber-950">
-                            <AlertTriangle className="w-4 h-4 text-[#FF6A00] shrink-0" />
-                            <span>
-                              <strong>Taxa pendente de pedidos em dinheiro:</strong>{' '}
-                              será descontada automaticamente dos próximos pedidos pagos no app.
-                            </span>
-                          </div>
-                          <strong className="font-mono-num text-sm font-black text-red-700">
-                            - {formatCentsBRL(saldoDevedorCaixaCents)}
-                          </strong>
-                        </div>
-                      )}
-
-                      {statementEntries.length > 0 ? (
-                        <div className="divide-y divide-[#FFE5D4] border border-[#FFD6BA] rounded-2xl overflow-hidden">
-                          {statementEntries.slice(0, 25).map((entry) => (
-                            <div
-                              key={entry.id}
-                              className="p-3 bg-white hover:bg-[#FFF8F3] flex flex-wrap items-center justify-between gap-2 text-xs"
-                            >
-                              <div className="min-w-0">
-                                <p className="font-extrabold text-neutral-900">{entry.titulo}</p>
-                                <p className="text-[11px] text-neutral-500">{entry.subtitulo}</p>
-                              </div>
-                              <div>{entry.detalheDireita}</div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-xs text-neutral-500 text-center py-3">
-                          Assim que novos pedidos, créditos ou repasses chegarem, o extrato completo aparecerá aqui.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Detalhes de taxas e comissões (recolhido por padrão) */}
-                  <div className="bg-white border border-[#FFD6BA] rounded-2xl overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setShowAppFeesDetails((v) => !v)}
-                      className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left text-xs font-extrabold text-neutral-700 hover:bg-[#FFF8F3] transition-colors cursor-pointer"
-                    >
-                      <span>Detalhes de taxas e comissões do aplicativo</span>
-                      <ChevronDown
-                        className={`w-4 h-4 text-neutral-500 transition-transform ${
-                          showAppFeesDetails ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
-                    {showAppFeesDetails && (
-                      <div className="px-4 pb-4 pt-1 border-t border-[#FFF0E6] text-xs text-neutral-700 space-y-2">
-                        <p className="font-bold text-neutral-900">
-                          {`Taxa vigente do aplicativo: ${pctLabel}% sobre o pedido`}
-                        </p>
-                        <p className="text-neutral-600 leading-relaxed">
-                          Simulação em um pedido de R$ 100,00: taxa do app{' '}
-                          <strong className="font-mono-num text-[#FF6A00]">
-                            {formatCentsBRL(exAppCents)}
-                          </strong>{' '}
-                          · sua loja recebe{' '}
-                          <strong className="font-mono-num text-emerald-700">
-                            {formatCentsBRL(exLojaCents)}
-                          </strong>
-                          .
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
           </div>
         ) : (
           <>

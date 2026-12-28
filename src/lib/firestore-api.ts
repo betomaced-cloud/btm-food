@@ -1172,7 +1172,7 @@ async function listPedidosScoped(
   }
 }
 
-async function findDocById<T extends { id: number | string }>(
+export async function findDocById<T extends { id: number | string }>(
   colName: string,
   id: number | string
 ): Promise<{ docId: string; data: T } | null> {
@@ -1373,7 +1373,7 @@ async function removeDoc(colName: string, docId: string): Promise<void> {
   }
 }
 
-async function appendRegistro(
+export async function appendRegistro(
   tipo: string,
   descricao: string,
   valor: string | null = null
@@ -1623,7 +1623,7 @@ async function getStoredCaixaPinHashFirestore(): Promise<string> {
   return cfgs.find((c) => c.chave === CAIXA_PIN_CONFIG_KEY)?.valor?.trim() || '';
 }
 
-async function verifyCaixaPinFirestore(rawPin: unknown): Promise<boolean> {
+export async function verifyCaixaPinFirestore(rawPin: unknown): Promise<boolean> {
   const pin = String(rawPin ?? '').trim();
   if (!/^\d{4}$/.test(pin)) return false;
   const stored = await getStoredCaixaPinHashFirestore();

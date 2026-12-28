@@ -4,21 +4,51 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
+  runTransaction,
   setDoc,
   where,
 } from 'firebase/firestore';
 import { OperationType, auth, db, handleFirestoreError } from './firebase.ts';
-import type { Loja, Pedido } from '../types/btm.ts';
+import {
+  CAIXA_MOVIMENTACOES_CONFIG_KEY,
+  CaixaFormaPagamento,
+  CaixaMovimentacao,
+  DEFAULT_TAXA_LOJA_APP_PCT,
+  Loja,
+  Pedido,
+  fromCents,
+  getPedidoEffectiveTotalCents,
+  parseCaixaMovimentacoes,
+  parseGfoodPlatformRules,
+} from '../types/btm.ts';
 import {
   FINANCEIRO_REPASSES_SUBCOLLECTION,
   RepasseMensalMap,
   RepasseMensalRecord,
   RepasseMensalStatus,
+  RepassePagamentoEntry,
   buildFinanceiroPeriodKey,
+  buildRepasseCaixaMovId,
   buildRepasseRecordKey,
+  computePeriodUnifiedState,
+  computeStoreUnifiedRepasseSummary,
+  extractRecordSettlements,
+  formatFinanceiroMonthLabel,
+  getFinanceiroOrderDate,
+  getTodayIsoDateLocal,
+  isFinanceiroPaidOrder,
+  normalizeFinanceiroTaxaPct,
   normalizeRepasseDoc,
 } from './financeiro-mensal.ts';
+import {
+  appendRegistro,
+  findDocById,
+  getConfiguracoesFirestore,
+  upsertConfiguracoesFirestore,
+  verifyCaixaPinFirestore,
+} from './firestore-api.ts';
 
 function buildRepasseDocPath(lojaId: number, periodKey: string): string {
   return `lojas/${lojaId}/${FINANCEIRO_REPASSES_SUBCOLLECTION}/${periodKey}`;
@@ -179,6 +209,82 @@ export async function fetchStoreRepasses(
 }
 
 /**
+ * Escuta em tempo real os repasses mensais da própria loja, para atualizar
+ * instantaneamente o card "A RECEBER" e o "Fechamento Mensal" quando o ADM pagar.
+ */
+export function subscribeStoreRepasses(
+  lojaId: number,
+  onUpdate: (repassesMap: RepasseMensalMap) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safeLojaId = Number(lojaId);
+  if (!Number.isInteger(safeLojaId) || safeLojaId <= 0) {
+    onUpdate({});
+    return () => {};
+  }
+  const colRef = collection(db, 'lojas', String(safeLojaId), FINANCEIRO_REPASSES_SUBCOLLECTION);
+  return onSnapshot(
+    colRef,
+    (snap) => {
+      const out: RepasseMensalMap = {};
+      snap.forEach((docSnap) => {
+        const normalized = normalizeRepasseDoc(docSnap.data(), safeLojaId, docSnap.id);
+        if (normalized) {
+          out[buildRepasseRecordKey(normalized.year, normalized.month, normalized.lojaId)] =
+            normalized;
+        }
+      });
+      onUpdate(out);
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}
+
+/**
+ * Busca (como ADM) TODOS os repasses mensais de uma lista de lojas.
+ * Usado pelo Caixa ADM ("Pagar Lojista", "Extrato" e "Resumo") para manter
+ * sincronização exata com o Fechamento Mensal.
+ */
+export async function fetchAllRepassesForStores(
+  lojaIds: number[]
+): Promise<RepasseMensalMap> {
+  const uniqueIds = Array.from(
+    new Set(
+      lojaIds
+        .map((id) => Number(id))
+        .filter((id) => Number.isInteger(id) && id > 0)
+    )
+  );
+  if (uniqueIds.length === 0) return {};
+
+  const out: RepasseMensalMap = {};
+  await Promise.all(
+    uniqueIds.map(async (lojaId) => {
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, 'lojas', String(lojaId), FINANCEIRO_REPASSES_SUBCOLLECTION),
+            limit(120)
+          )
+        );
+        snap.forEach((docSnap) => {
+          const normalized = normalizeRepasseDoc(docSnap.data(), lojaId, docSnap.id);
+          if (normalized) {
+            out[buildRepasseRecordKey(normalized.year, normalized.month, normalized.lojaId)] =
+              normalized;
+          }
+        });
+      } catch {
+        // Ignora erro isolado de uma loja sem bloquear as demais
+      }
+    })
+  );
+  return out;
+}
+
+/**
  * Busca (como ADM) o status de repasse do mês selecionado apenas para as lojas listadas no relatório.
  * Evita collectionGroup e mantém leituras mínimas.
  */
@@ -220,10 +326,8 @@ export async function fetchMonthRepassesForStores(
 }
 
 /**
- * Atualiza (exclusivo ADM) o status de repasse de uma loja em um mês específico
- * na subcoleção isolada /lojas/{lojaId}/financeiroRepasses/{YYYY-MM}.
- * Quando marcado como PAGO, salva o snapshot dos valores e da taxa aplicada
- * para nunca recalcular repasses já pagos se a taxa configurada mudar depois.
+ * Atualiza (exclusivo ADM) o status de repasse de uma loja em um mês específico.
+ * Mantida para compatibilidade; novos pagamentos usam `payStoreRepasseUnified`.
  */
 export async function saveStoreRepasseStatus(params: {
   lojaId: number;
@@ -286,4 +390,327 @@ export async function saveStoreRepasseStatus(params: {
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, docPath);
   }
+}
+
+export interface PayStoreRepasseUnifiedParams {
+  lojaId: number;
+  lojaNome?: string;
+  cidade?: string;
+  year?: number; // Se informado, fecha somente o pendente desse mês; se omitido, fecha todos os meses pendentes
+  month?: number;
+  dataPix?: string; // YYYY-MM-DD (default: hoje local)
+  formaPagamento?: CaixaFormaPagamento;
+  motivo?: string;
+  admNome?: string;
+  taxaPct?: number;
+  pin?: string; // Opcional (exigido quando pago pela aba Caixa)
+  requirePin?: boolean;
+}
+
+export interface PayStoreRepasseUnifiedResult {
+  savedRecords: RepasseMensalRecord[];
+  movimentacoes: CaixaMovimentacao[];
+  totalPaidCents: number;
+  remainingPendingCents: number;
+  paidTotalAfterCents: number;
+  dataPix: string;
+}
+
+/**
+ * Pagamento unificado do lojista — fonte única usada TANTO pelo Fechamento Mensal ADM
+ * quanto pela aba Pagar Lojista do Caixa ADM.
+ *
+ * Em uma única operação protegida contra pagamento duplicado:
+ * 1. Lê pedidos e repasses frescos no Firestore;
+ * 2. Fecha apenas o saldo pendente acumulado até agora (suporta pagamento no meio do mês);
+ * 3. Grava o novo ciclo pago em /lojas/{lojaId}/financeiroRepasses/{YYYY-MM};
+ * 4. Lança a saída PAGAMENTO_LOJA determinística em configuracoes/btm_caixa_movimentacoes_v1;
+ * 5. Atualiza lojas/{lojaId}.saldoReceber e totalPago;
+ * 6. Registra no histórico de auditoria (registros).
+ */
+export async function payStoreRepasseUnified(
+  params: PayStoreRepasseUnifiedParams
+): Promise<PayStoreRepasseUnifiedResult> {
+  const safeLojaId = Number(params.lojaId);
+  if (!Number.isInteger(safeLojaId) || safeLojaId <= 0) {
+    throw new Error('Loja inválida para pagamento do repasse.');
+  }
+
+  if (params.requirePin) {
+    const pinOk = await verifyCaixaPinFirestore(params.pin);
+    if (!pinOk) {
+      throw new Error('PIN de pagamento (4 dígitos) incorreto.');
+    }
+  }
+
+  const todayIso =
+    typeof params.dataPix === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(params.dataPix.trim())
+      ? params.dataPix.trim()
+      : getTodayIsoDateLocal();
+  const formaRaw = String(params.formaPagamento ?? 'Pix').trim();
+  const formaPagamento: CaixaFormaPagamento =
+    formaRaw === 'Dinheiro' || formaRaw === 'Transferência' ? formaRaw : 'Pix';
+  const admNome = String(
+    params.admNome || auth.currentUser?.displayName || auth.currentUser?.email || 'ADM'
+  )
+    .trim()
+    .slice(0, 120);
+  const nowIso = new Date().toISOString();
+
+  // Busca dados frescos diretamente do Firestore (nunca confia apenas em cache da tela)
+  const [foundLoja, allStorePedidos, existingRepasses, cfgs] = await Promise.all([
+    findDocById<{
+      id: number;
+      nome: string;
+      cidade?: string;
+      saldoReceber?: string;
+      totalPago?: string;
+    }>('lojas', safeLojaId),
+    fetchStoreFinanceiroPedidos(safeLojaId),
+    fetchStoreRepasses(safeLojaId),
+    getConfiguracoesFirestore(),
+  ]);
+
+  const activeTaxaPct =
+    typeof params.taxaPct === 'number' && Number.isFinite(params.taxaPct) && params.taxaPct >= 0
+      ? normalizeFinanceiroTaxaPct(params.taxaPct)
+      : normalizeFinanceiroTaxaPct(
+          parseGfoodPlatformRules(cfgs).taxaLojaAppPct ?? DEFAULT_TAXA_LOJA_APP_PCT
+        );
+
+  const lojaNome = (foundLoja?.data.nome || params.lojaNome || `Loja #${safeLojaId}`).trim();
+  const cidade = (foundLoja?.data.cidade || params.cidade || '').trim();
+
+  // Agrupa os pedidos pagos por mês
+  const ordersByPeriod = new Map<string, { year: number; month: number; orders: Pedido[] }>();
+  for (const p of allStorePedidos) {
+    if (Number(p.lojaId) !== safeLojaId) continue;
+    if (!isFinanceiroPaidOrder(p)) continue;
+    const d = getFinanceiroOrderDate(p);
+    if (!d) continue;
+    const y = d.getFullYear();
+    const m = d.getMonth() + 1;
+    const key = buildFinanceiroPeriodKey(y, m);
+    const cur = ordersByPeriod.get(key) ?? { year: y, month: m, orders: [] };
+    cur.orders.push(p);
+    ordersByPeriod.set(key, cur);
+  }
+
+  // Se foi passado ano/mês específico (Fechamento Mensal ADM), fecha somente aquele mês
+  let targetPeriodKeys: string[];
+  if (
+    typeof params.year === 'number' &&
+    Number.isInteger(params.year) &&
+    typeof params.month === 'number' &&
+    Number.isInteger(params.month)
+  ) {
+    targetPeriodKeys = [buildFinanceiroPeriodKey(params.year, params.month)];
+  } else {
+    targetPeriodKeys = Array.from(ordersByPeriod.keys()).sort((a, b) => a.localeCompare(b));
+  }
+
+  const savedRecords: RepasseMensalRecord[] = [];
+  const createdMovs: CaixaMovimentacao[] = [];
+  let totalPaidCents = 0;
+
+  for (const periodKey of targetPeriodKeys) {
+    const bucket = ordersByPeriod.get(periodKey);
+    if (!bucket || bucket.orders.length === 0) continue;
+    const { year, month, orders } = bucket;
+    const repasseRef = doc(
+      db,
+      'lojas',
+      String(safeLojaId),
+      FINANCEIRO_REPASSES_SUBCOLLECTION,
+      periodKey
+    );
+
+    const txOutcome = await runTransaction(db, async (tx) => {
+      const freshSnap = await tx.get(repasseRef);
+      const freshRec = freshSnap.exists()
+        ? normalizeRepasseDoc(freshSnap.data(), safeLojaId, periodKey) ?? undefined
+        : undefined;
+
+      const state = computePeriodUnifiedState({
+        year,
+        month,
+        orders,
+        rec: freshRec,
+        activeTaxaPct,
+      });
+
+      if (state.pendingPedidosCount <= 0 || state.pendingRepasseCents <= 0) {
+        return null;
+      }
+
+      const settlementId = `pg-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
+      const caixaMovId = buildRepasseCaixaMovId(safeLojaId, periodKey, settlementId);
+
+      // Preserva liquidações anteriores (inclusive documento legado como o da Filial em 28/12/2026)
+      const prevSettlements = extractRecordSettlements(freshRec);
+      const newEntry: RepassePagamentoEntry = {
+        id: settlementId,
+        valorCents: state.pendingRepasseCents,
+        subtotalCents: state.pendingSubtotalCents,
+        taxaCents: state.pendingTaxaCents,
+        freteCents: state.pendingFreteCents,
+        vendidoCents: state.pendingVendidoCents,
+        meuTotalCents: state.pendingMeuTotalCents,
+        pedidosCount: state.pendingPedidosCount,
+        taxaPct: activeTaxaPct,
+        dataPix: todayIso,
+        paidAt: nowIso,
+        formaPagamento,
+        updatedBy: admNome,
+        caixaMovId,
+        pedidoIds: state.pendingPedidoIds.slice(0, 500),
+      };
+
+      const mergedSettlements = [newEntry, ...prevSettlements].slice(0, 100);
+      const prevPaidIds = Array.isArray(freshRec?.paidPedidoIds) ? freshRec.paidPedidoIds : [];
+      const mergedPaidIds = Array.from(
+        new Set([...prevPaidIds, ...state.pendingPedidoIds].map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0))
+      ).slice(0, 500);
+
+      let sumSubtotal = 0;
+      let sumVendido = 0;
+      let sumTaxa = 0;
+      let sumFrete = 0;
+      let sumRepasse = 0;
+      let sumMeuTotal = 0;
+      let sumPedidos = 0;
+      for (const s of mergedSettlements) {
+        sumSubtotal += s.subtotalCents;
+        sumVendido += s.vendidoCents;
+        sumTaxa += s.taxaCents;
+        sumFrete += s.freteCents;
+        sumRepasse += s.valorCents;
+        sumMeuTotal += s.meuTotalCents;
+        sumPedidos += s.pedidosCount;
+      }
+
+      const payload: RepasseMensalRecord = {
+        lojaId: safeLojaId,
+        year,
+        month,
+        periodKey,
+        status: 'PAGO',
+        dataPix: todayIso,
+        updatedAt: nowIso,
+        updatedBy: admNome,
+        taxaPct: activeTaxaPct,
+        pedidosCount: sumPedidos,
+        subtotalCents: sumSubtotal,
+        vendidoCents: sumVendido,
+        taxaCents: sumTaxa,
+        freteCents: sumFrete,
+        repasseCents: sumRepasse,
+        meuTotalCents: sumMeuTotal,
+        pagamentos: mergedSettlements,
+        paidPedidoIds: mergedPaidIds,
+        paidUpToAt: nowIso,
+        caixaMovId,
+        formaPagamento,
+      };
+
+      tx.set(repasseRef, payload);
+      return { payload, newEntry };
+    });
+
+    if (!txOutcome) continue;
+
+    savedRecords.push(txOutcome.payload);
+    totalPaidCents += txOutcome.newEntry.valorCents;
+
+    const valorStr = fromCents(txOutcome.newEntry.valorCents).toFixed(2);
+    const valorBr = valorStr.replace('.', ',');
+    const periodLabel = formatFinanceiroMonthLabel(year, month);
+    const finalMotivo =
+      params.motivo && params.motivo.trim()
+        ? `${params.motivo.trim()} (${periodLabel})`
+        : `Saída - Repasse Lojista (${periodLabel}) - R$ ${valorBr}`;
+
+    createdMovs.push({
+      id: txOutcome.newEntry.caixaMovId || buildRepasseCaixaMovId(safeLojaId, periodKey, txOutcome.newEntry.id),
+      tipo: 'PAGAMENTO_LOJA',
+      direcao: 'SAIDA',
+      valor: valorStr,
+      dataHora: nowIso,
+      quemFez: admNome,
+      paraQuem: lojaNome,
+      motivo: finalMotivo,
+      formaPagamento,
+      status: 'PAGO',
+      alvoId: safeLojaId,
+      alvoTipo: 'LOJA',
+      lojaId: safeLojaId,
+      cidade,
+      pedidosRef: orders
+        .filter((o) => txOutcome.newEntry.pedidoIds?.includes(Number(o.id)))
+        .slice(0, 10)
+        .map((o) => ({
+          pedidoId: Number(o.id),
+          clienteNome: String(o.clienteNome || 'Cliente').trim() || 'Cliente',
+          valorTotal: fromCents(getPedidoEffectiveTotalCents(o)).toFixed(2),
+          formaPagamento: String(o.formaPagamento || formaPagamento),
+          entrouNoCaixa: true,
+        })),
+    });
+  }
+
+  if (savedRecords.length === 0 || totalPaidCents <= 0) {
+    throw new Error('Este repasse já foi pago e não há novo valor pendente.');
+  }
+
+  // Persiste a(s) saída(s) PAGAMENTO_LOJA no Extrato/Resumo do Caixa sem duplicar
+  const freshCfgs = await getConfiguracoesFirestore();
+  const existingMovs = parseCaixaMovimentacoes(freshCfgs);
+  const existingIds = new Set(existingMovs.map((m) => m.id));
+  const uniqueNewMovs = createdMovs.filter((m) => !existingIds.has(m.id));
+  if (uniqueNewMovs.length > 0) {
+    const nextList = [...uniqueNewMovs, ...existingMovs].slice(0, 1500);
+    await upsertConfiguracoesFirestore([
+      { chave: CAIXA_MOVIMENTACOES_CONFIG_KEY, valor: JSON.stringify(nextList) },
+    ]);
+  }
+
+  // Recalcula o resumo unificado da loja após o pagamento para sincronizar lojas/{id}
+  const updatedRepassesMap: RepasseMensalMap = { ...existingRepasses };
+  for (const rec of savedRecords) {
+    updatedRepassesMap[buildRepasseRecordKey(rec.year, rec.month, rec.lojaId)] = rec;
+  }
+  const afterSummary = computeStoreUnifiedRepasseSummary({
+    lojaId: safeLojaId,
+    pedidos: allStorePedidos,
+    repassesMap: updatedRepassesMap,
+    taxaPct: activeTaxaPct,
+  });
+
+  if (foundLoja) {
+    const lojaRef = doc(db, 'lojas', foundLoja.docId);
+    await setDoc(
+      lojaRef,
+      {
+        saldoReceber: fromCents(afterSummary.pendingCents).toFixed(2),
+        totalPago: fromCents(afterSummary.paidTotalCents).toFixed(2),
+      },
+      { merge: true }
+    );
+  }
+
+  const totalPaidStr = fromCents(totalPaidCents).toFixed(2);
+  await appendRegistro(
+    'CAIXA_PAGAMENTO_LOJA',
+    `${admNome} pagou repasse de R$ ${totalPaidStr} para ${lojaNome} (#${safeLojaId}) via ${formaPagamento} (sincronizado entre Fechamento Mensal, Caixa e Loja).`,
+    totalPaidStr
+  );
+
+  return {
+    savedRecords,
+    movimentacoes: createdMovs,
+    totalPaidCents,
+    remainingPendingCents: afterSummary.pendingCents,
+    paidTotalAfterCents: afterSummary.paidTotalCents,
+    dataPix: todayIso,
+  };
 }
