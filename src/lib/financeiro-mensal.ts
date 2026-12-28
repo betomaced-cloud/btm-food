@@ -234,11 +234,14 @@ export function normalizeRepasseDoc(
 ): RepasseMensalRecord | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
-  const lojaId = Number.isInteger(rec.lojaId)
-    ? Number(rec.lojaId)
-    : Number.isInteger(fallbackLojaId)
-      ? Number(fallbackLojaId)
-      : NaN;
+  const recLojaIdNum = Number(rec.lojaId);
+  const fallbackLojaIdNum = Number(fallbackLojaId);
+  const lojaId =
+    Number.isInteger(recLojaIdNum) && recLojaIdNum > 0
+      ? recLojaIdNum
+      : Number.isInteger(fallbackLojaIdNum) && fallbackLojaIdNum > 0
+        ? fallbackLojaIdNum
+        : NaN;
   const periodRaw =
     typeof rec.periodKey === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(rec.periodKey.trim())
       ? rec.periodKey.trim()
@@ -310,7 +313,7 @@ export function buildFinanceiroMensalReport(params: {
   const { lojas, pedidos, repassesMap, year, month } = params;
   const lojaMap = new Map<number, Loja>();
   for (const l of lojas) {
-    lojaMap.set(l.id, l);
+    lojaMap.set(Number(l.id), l);
   }
 
   const acc = new Map<
@@ -332,8 +335,10 @@ export function buildFinanceiroMensalReport(params: {
     if (!d) continue;
     if (d.getFullYear() !== year || d.getMonth() + 1 !== month) continue;
 
+    const orderLojaId = Number(p.lojaId);
+    if (!Number.isInteger(orderLojaId) || orderLojaId <= 0) continue;
     const split = computeFinanceiroOrderSplit(p);
-    const cur = acc.get(p.lojaId) ?? {
+    const cur = acc.get(orderLojaId) ?? {
       pedidosCount: 0,
       subtotalCents: 0,
       vendidoCents: 0,
@@ -349,7 +354,7 @@ export function buildFinanceiroMensalReport(params: {
     cur.freteCents += split.freteCents;
     cur.repasseCents += split.repasseCents;
     cur.meuTotalCents += split.meuTotalCents;
-    acc.set(p.lojaId, cur);
+    acc.set(orderLojaId, cur);
   }
 
   const rows: FinanceiroLojaRow[] = [];
@@ -423,6 +428,7 @@ export function buildLojaFinanceiroMensalHistory(params: {
   currentMonth?: number;
 }): LojaFinanceiroHistoricoRow[] {
   const { lojaId, pedidos, repassesMap } = params;
+  const safeLojaId = Number(lojaId);
   const now = new Date();
   const curY = params.currentYear ?? now.getFullYear();
   const curM = params.currentMonth ?? now.getMonth() + 1;
@@ -454,7 +460,7 @@ export function buildLojaFinanceiroMensalHistory(params: {
   });
 
   for (const p of pedidos) {
-    if (p.lojaId !== lojaId) continue;
+    if (Number(p.lojaId) !== safeLojaId) continue;
     if (!isFinanceiroPaidOrder(p)) continue;
     const d = getFinanceiroOrderDate(p);
     if (!d) continue;
@@ -484,7 +490,7 @@ export function buildLojaFinanceiroMensalHistory(params: {
   return Array.from(byPeriod.entries())
     .sort((a, b) => b[0].localeCompare(a[0]))
     .map(([periodKey, item]) => {
-      const rec = repassesMap[buildRepasseRecordKey(item.year, item.month, lojaId)];
+      const rec = repassesMap[buildRepasseRecordKey(item.year, item.month, safeLojaId)];
       const status: RepasseMensalStatus =
         rec?.status === 'PAGO' ? 'PAGO' : 'PENDENTE';
       return {

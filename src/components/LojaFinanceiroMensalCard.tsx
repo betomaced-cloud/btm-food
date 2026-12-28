@@ -24,13 +24,14 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
   saldoCaixaReceber = '0.00',
   saldoCaixaDevedor = '0.00',
 }) => {
+  const safeLojaId = Number(lojaId);
   const [repassesMap, setRepassesMap] = useState<RepasseMensalMap>({});
   const [loadingStatus, setLoadingStatus] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setLoadingStatus(true);
-    fetchStoreRepasses(lojaId)
+    fetchStoreRepasses(safeLojaId)
       .then((loaded) => {
         if (!cancelled) setRepassesMap(loaded);
       })
@@ -44,16 +45,16 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
     return () => {
       cancelled = true;
     };
-  }, [lojaId]);
+  }, [safeLojaId]);
 
   const history = useMemo(
     () =>
       buildLojaFinanceiroMensalHistory({
-        lojaId,
+        lojaId: safeLojaId,
         pedidos,
         repassesMap,
       }),
-    [lojaId, pedidos, repassesMap]
+    [safeLojaId, pedidos, repassesMap]
   );
 
   const currentMonthRow = history[0];

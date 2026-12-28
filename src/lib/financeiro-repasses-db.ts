@@ -126,7 +126,11 @@ export async function fetchMonthRepassesForStores(
 ): Promise<RepasseMensalMap> {
   const periodKey = buildFinanceiroPeriodKey(year, month);
   const uniqueIds = Array.from(
-    new Set(lojaIds.filter((id) => Number.isInteger(id) && id > 0))
+    new Set(
+      lojaIds
+        .map((id) => Number(id))
+        .filter((id) => Number.isInteger(id) && id > 0)
+    )
   );
   if (uniqueIds.length === 0) return {};
 

@@ -883,8 +883,14 @@ export async function loadBootstrapFromFirestore(
           docArrays.push(res.value.docs);
         }
       }
-      bootstrap.pedidos = mapCollectionDocs(
-        mergeDedupDocs(docArrays)
+      bootstrap.pedidos = mapCollectionDocs(mergeDedupDocs(docArrays)).map(
+        (raw) => {
+          const rawLojaId = Number(raw.lojaId);
+          return {
+            ...raw,
+            lojaId: Number.isFinite(rawLojaId) ? rawLojaId : raw.lojaId,
+          };
+        }
       ) as unknown as BootstrapData['pedidos'];
 
       // Carrega mensagens, notificações e chamados SOMENTE do próprio usuário (consultas isoladas por UID/targetId)
