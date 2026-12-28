@@ -33,6 +33,10 @@ import {
 } from './loja-presence.ts';
 import { isRegisteredAdmInFirestore } from './firestore-adm.ts';
 import { LAST_ACCESS_MIN_WRITE_INTERVAL_MS } from './last-access.ts';
+import {
+  mergeLojasByIdPreservingOwned,
+  normalizeLojaId,
+} from './loja-link-guard.ts';
 
 type BootstrapCollectionKey =
   | 'lojas'
@@ -749,6 +753,112 @@ export async function loadBootstrapFromFirestore(
         );
       }
       (bootstrap as unknown as Record<string, unknown>)[colName] = [];
+    }
+  }
+
+  // Para o portal LOJA: busca SEMPRE diretamente as lojas do próprio dono (por targetId, /users/{uid}.portals.LOJA, uid/authUid/id_dono/email/authEmail)
+  // e mescla com bootstrap.lojas. Isso evita perder lojas por falha transitória ou limite de 500 documentos.
+  if (portalHint === 'LOJA' && (curUid || curEmail || normalizeLojaId(targetId))) {
+    const ownedDocs: QueryDocumentSnapshot<DocumentData>[] = [];
+    const directLojaList: BootstrapData['lojas'] = [];
+    let directFetchSucceeded = false;
+
+    const candidateDirectIds = new Set<number>();
+    const passedId = normalizeLojaId(targetId);
+    if (passedId) candidateDirectIds.add(passedId);
+
+    if (curUid) {
+      try {
+        const uSnap = await getDoc(doc(db, 'users', curUid));
+        if (uSnap.exists()) {
+          const uData = uSnap.data() as Record<string, unknown>;
+          const portalsObj = uData.portals as Record<string, unknown> | undefined;
+          const cloudLojaId = normalizeLojaId(
+            portalsObj?.LOJA ?? (uData.portal === 'LOJA' ? uData.targetId : null)
+          );
+          if (cloudLojaId) candidateDirectIds.add(cloudLojaId);
+        }
+      } catch {
+        // segue com as demais consultas
+      }
+    }
+
+    if (candidateDirectIds.size > 0) {
+      const directSnaps = await Promise.allSettled(
+        Array.from(candidateDirectIds).map((idNum) =>
+          getDoc(doc(db, 'lojas', String(idNum)))
+        )
+      );
+      for (const ds of directSnaps) {
+        if (ds.status === 'fulfilled' && ds.value.exists() && ds.value.id !== SENTINEL_DOC_ID) {
+          const d = ds.value;
+          const raw = d.data() as Record<string, unknown>;
+          if (raw._initialized === true) continue;
+          const numericId = normalizeLojaId(raw.id) ?? normalizeLojaId(d.id);
+          if (!numericId) continue;
+          directFetchSucceeded = true;
+          directLojaList.push(
+            normalizeLojaOnlineStatus({
+              ...raw,
+              id: numericId,
+            } as unknown as BootstrapData['lojas'][number])
+          );
+        }
+      }
+    }
+
+    const ownerQueries: Query<DocumentData>[] = [];
+    if (curUid) {
+      ownerQueries.push(
+        query(collection(db, 'lojas'), where('uid', '==', curUid), limit(50)),
+        query(collection(db, 'lojas'), where('authUid', '==', curUid), limit(50)),
+        query(collection(db, 'lojas'), where('id_dono', '==', curUid), limit(50))
+      );
+    }
+    if (curEmail && !isScopedPortalAlias(curEmail)) {
+      ownerQueries.push(
+        query(collection(db, 'lojas'), where('email', '==', curEmail), limit(50)),
+        query(collection(db, 'lojas'), where('authEmail', '==', curEmail), limit(50)),
+        query(collection(db, 'lojas'), where('id_dono', '==', curEmail), limit(50))
+      );
+    }
+    if (ownerQueries.length > 0) {
+      const ownerSettled = await Promise.allSettled(
+        ownerQueries.map((q) => getDocs(q))
+      );
+      for (const res of ownerSettled) {
+        if (res.status === 'fulfilled') {
+          directFetchSucceeded = true;
+          ownedDocs.push(...res.value.docs);
+        }
+      }
+    }
+
+    if (ownedDocs.length > 0) {
+      const mappedOwned = mapCollectionDocs(
+        mergeDedupDocs([ownedDocs])
+      ) as unknown as BootstrapData['lojas'];
+      for (const l of mappedOwned) {
+        directLojaList.push(normalizeLojaOnlineStatus(l));
+      }
+    }
+
+    if (directLojaList.length > 0) {
+      persistExpiredLojasToFirestore(directLojaList);
+      bootstrap.lojas = mergeLojasByIdPreservingOwned(
+        bootstrap.lojas,
+        directLojaList,
+        {
+          targetId: passedId,
+          uid: curUid,
+          email: curEmail,
+        }
+      );
+      lastLojasLoadError = null;
+    } else if (directFetchSucceeded && lastLojasLoadError) {
+      // As consultas diretas responderam sem erro — apenas se a listagem principal também não trouxe nada
+      // preservamos o estado sem erro falso apenas se realmente não há loja
+      lastLojasLoadError = null;
     }
   }
 

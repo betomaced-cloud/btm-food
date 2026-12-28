@@ -62,6 +62,10 @@ import {
   isNativeCameraAvailable,
 } from '../lib/native-camera.ts';
 import {
+  normalizeLojaId,
+  shouldShowLinkStoreScreen,
+} from '../lib/loja-link-guard.ts';
+import {
   getLojaNotificationPermission,
   requestLojaNotificationPermission,
   stopLojaOrderBellAlert,
@@ -272,6 +276,7 @@ interface LojaAppProps {
   }) => Promise<boolean>;
   onOpenSupport: (lojaNome: string) => void;
   loadError?: string | null;
+  storesResolved?: boolean;
   onSignOut?: () => void | Promise<void>;
   onStartStoreSignup?: () => void | Promise<void>;
   onRefreshSession?: () => Promise<void>;
@@ -382,6 +387,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   onResendEmailCode,
   onOpenSupport,
   loadError,
+  storesResolved = false,
   onSignOut,
   onStartStoreSignup,
   onRefreshSession,
@@ -396,13 +402,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     );
   }, [data.lojas, userEmail]);
 
+  const normalizedTargetId = normalizeLojaId(customSessionTargetId);
+
   const loja = useMemo(() => {
-    if (customSessionTargetId) {
-      const byTarget = data.lojas.find((l) => l.id === customSessionTargetId);
+    if (normalizedTargetId) {
+      const byTarget =
+        data.lojas.find((l) => normalizeLojaId(l.id) === normalizedTargetId) ??
+        ownerLojas?.find((l) => normalizeLojaId(l.id) === normalizedTargetId);
       if (byTarget) return byTarget;
     }
     return emailMatchedLoja ?? ownerLojas?.[0] ?? null;
-  }, [data.lojas, customSessionTargetId, emailMatchedLoja, ownerLojas]);
+  }, [data.lojas, normalizedTargetId, emailMatchedLoja, ownerLojas]);
 
   const myOwnerLojas = useMemo(() => {
     if (ownerLojas && ownerLojas.length > 0) return ownerLojas;
@@ -422,6 +432,45 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     text: string;
   } | null>(null);
   const [retryingLoad, setRetryingLoad] = useState(false);
+  const [autoRetriedKey, setAutoRetriedKey] = useState<string | null>(null);
+  const autoRetryKey = normalizedTargetId
+    ? `target:${normalizedTargetId}`
+    : userEmail
+    ? `email:${userEmail.trim().toLowerCase()}`
+    : null;
+
+  // Se o usuário já tem uma loja vinculada (targetId conhecido) ou a busca inicial ainda não achou,
+  // tenta recarregar automaticamente uma vez em vez de cair na tela de vincular loja.
+  useEffect(() => {
+    if (loja) {
+      if (autoRetriedKey !== null) setAutoRetriedKey(null);
+      return;
+    }
+    if (busy || retryingLoad || loadError || !autoRetryKey) return;
+    if (!normalizedTargetId && storesResolved) return;
+    if (autoRetriedKey === autoRetryKey) return;
+    setAutoRetriedKey(autoRetryKey);
+    let active = true;
+    setRetryingLoad(true);
+    const runner = onRefreshSession ? onRefreshSession() : onRefresh();
+    void Promise.resolve(runner).finally(() => {
+      if (active) setRetryingLoad(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    loja,
+    busy,
+    retryingLoad,
+    loadError,
+    autoRetryKey,
+    autoRetriedKey,
+    normalizedTargetId,
+    storesResolved,
+    onRefreshSession,
+    onRefresh,
+  ]);
 
   const isProtectedAdminEmail = useMemo(() => {
     const candidateEmail = (loja?.email || userEmail || auth.currentUser?.email || '')
@@ -3372,7 +3421,19 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       }
     };
 
-    const isLoadingInitial = !loadError && (busy || retryingLoad);
+    const canShowLinkScreen = shouldShowLinkStoreScreen({
+      busy,
+      retryingLoad,
+      loadError,
+      storesResolved,
+      customSessionTargetId: normalizedTargetId,
+      ownerLojasCount: ownerLojas?.length ?? 0,
+      hasLoja: Boolean(loja),
+    });
+    const hasKnownLinkWaiting =
+      !loadError && normalizedTargetId !== null && !canShowLinkScreen;
+    const isLoadingInitial =
+      !loadError && (busy || retryingLoad || !storesResolved);
 
     return (
       <div className="min-h-[82vh] pb-8 bg-[#FFF7F1]">
@@ -3419,7 +3480,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 Estamos buscando seus dados com segurança.
               </p>
             </div>
-          ) : loadError ? (
+          ) : loadError || hasKnownLinkWaiting ? (
             <div className="bg-white rounded-3xl border-2 border-amber-200 shadow-sm p-6 text-center space-y-5">
               <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center mx-auto">
                 <WifiOff className="w-7 h-7" />
@@ -3429,8 +3490,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   Não consegui carregar sua loja, tenta de novo
                 </h1>
                 <p className="text-xs text-neutral-600 leading-relaxed">
-                  Pode ser falha momentânea de internet. Sua loja e seus dados
-                  não foram apagados.
+                  {normalizedTargetId
+                    ? `Sua loja #${normalizedTargetId} continua vinculada à esta conta. Pode ser falha momentânea de internet.`
+                    : 'Pode ser falha momentânea de internet. Sua loja e seus dados não foram apagados.'}
                 </p>
               </div>
               <div className="space-y-2.5">

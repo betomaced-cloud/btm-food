@@ -83,6 +83,13 @@ import {
   verifyRestoredSingleDeviceSession,
   writeLocalSingleSessionToken,
 } from '../lib/single-device-session.ts';
+import {
+  clearLastLojaHint,
+  isRetryableAuthOrNetworkError,
+  readLastLojaHint,
+  saveLastLojaHint,
+  shouldRestoreLojaSessionOnAuthChange,
+} from '../lib/loja-link-guard.ts';
 
 async function authenticateWithGoogleInApp(
   portal: string = 'CLIENTE'
@@ -684,6 +691,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [user, setUser] = useState<User | null>(null);
   const [customSession, setCustomSession] =
     useState<CustomPortalSessionInfo | null>(null);
+  const customSessionRef = useRef<CustomPortalSessionInfo | null>(null);
+  useEffect(() => {
+    customSessionRef.current = customSession;
+  }, [customSession]);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [sessionKickedMessage, setSessionKickedMessage] = useState<
@@ -763,6 +774,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       writeLastFirebasePortal(session.portal);
       if (session.portal === 'CLIENTE' || session.portal === 'LOJA') {
         writePersistedPortalSession(session.portal, fbUser.uid, session);
+      }
+      if (session.portal === 'LOJA' && session.targetId) {
+        saveLastLojaHint({
+          targetId: session.targetId,
+          uid: fbUser.uid,
+          email: session.email || fbUser.email || '',
+        });
       }
       if (
         (session.portal === 'CLIENTE' ||
@@ -873,7 +891,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         let overrides: Partial<CustomPortalSessionInfo> | undefined;
 
         if (portal === 'CLIENTE' || portal === 'LOJA' || portal === 'ENTREGADOR') {
-          const resolved = await findPortalTargetByEmail(portal, emailNorm);
+          const prevSession = customSessionRef.current;
+          const hint =
+            portal === 'LOJA'
+              ? readLastLojaHint({ uid: fbUser.uid, email: emailNorm })
+              : null;
+          const preferredLojaId =
+            portal === 'LOJA'
+              ? (prevSession?.portal === 'LOJA' ? prevSession.targetId : null) ??
+                hint?.targetId ??
+                null
+              : null;
+          let resolved: Awaited<ReturnType<typeof findPortalTargetByEmail>> = null;
+          let lookupFailed = false;
+          try {
+            resolved = await findPortalTargetByEmail(portal, emailNorm, {
+              preferredId: preferredLojaId,
+              throwOnError: portal === 'LOJA',
+            });
+          } catch (lookupErr) {
+            lookupFailed = true;
+            if (isRetryableAuthOrNetworkError(lookupErr)) {
+              try {
+                await fbUser.getIdToken(true);
+                resolved = await findPortalTargetByEmail(portal, emailNorm, {
+                  preferredId: preferredLojaId,
+                  throwOnError: portal === 'LOJA',
+                });
+                lookupFailed = false;
+              } catch {
+                lookupFailed = true;
+              }
+            }
+          }
           if (resolved) {
             if (resolved.emailVerificado === false) {
               void markPortalEmailVerifiedInFirestore(portal, resolved.id);
@@ -884,6 +934,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               nome: resolved.nome || undefined,
               emailVerificado: emailVerificadoReal,
             };
+          } else if (portal === 'LOJA' && (lookupFailed || preferredLojaId)) {
+            overrides = {
+              targetId: preferredLojaId ?? null,
+              email:
+                (prevSession?.portal === 'LOJA' ? prevSession.email : '') ||
+                hint?.email ||
+                emailNorm,
+              nome:
+                (prevSession?.portal === 'LOJA' ? prevSession.nome : '') ||
+                undefined,
+              emailVerificado: emailVerificadoReal,
+            };
           } else {
             overrides = {
               emailVerificado: emailVerificadoReal,
@@ -891,6 +953,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           }
         }
         const fbSession = buildFirebasePortalSession(fbUser, portal, overrides);
+        if (portal === 'LOJA' && fbSession.targetId) {
+          saveLastLojaHint({
+            targetId: fbSession.targetId,
+            uid: fbUser.uid,
+            email: fbSession.email || emailNorm,
+          });
+          writePersistedPortalSession('LOJA', fbUser.uid, fbSession);
+        }
         const status: AuthVerificationStatus = {
           uid: fbUser.uid,
           email: fbSession.email,
@@ -955,12 +1025,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               targetPortal,
               freshUser.uid
             );
-            if (
-              !emailNorm ||
-              (lastPortal &&
-                lastPortal !== targetPortal &&
-                !persistedSnapshot)
-            ) {
+            const lastLojaHint =
+              targetPortal === 'LOJA'
+                ? readLastLojaHint({ uid: freshUser.uid, email: emailNorm })
+                : null;
+            const preferredLojaId =
+              targetPortal === 'LOJA'
+                ? persistedSnapshot?.targetId ?? lastLojaHint?.targetId ?? null
+                : null;
+
+            const isScopedOtherPortalAlias =
+              isPortalScopedAuthEmail(emailNorm) &&
+              targetPortal === 'LOJA' &&
+              !emailNorm.endsWith('.loja@portal.btmfood.app');
+
+            if (targetPortal !== 'LOJA') {
+              if (
+                !emailNorm ||
+                (lastPortal &&
+                  lastPortal !== targetPortal &&
+                  !persistedSnapshot)
+              ) {
+                activePortalRef.current = null;
+                setUser(null);
+                setCustomSession(null);
+                setVerificationStatus(null);
+                setLoading(false);
+                return;
+              }
+            } else if (!emailNorm || isScopedOtherPortalAlias) {
               activePortalRef.current = null;
               setUser(null);
               setCustomSession(null);
@@ -969,17 +1062,63 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               return;
             }
 
-            const resolved = await findPortalTargetByEmail(
-              targetPortal,
-              emailNorm
-            ).catch(() => null);
+            let resolved: Awaited<ReturnType<typeof findPortalTargetByEmail>> =
+              null;
+            let lookupHadError = false;
+            try {
+              resolved = await findPortalTargetByEmail(targetPortal, emailNorm, {
+                preferredId: preferredLojaId,
+                throwOnError: targetPortal === 'LOJA',
+              });
+            } catch (lookupErr) {
+              lookupHadError = true;
+              if (
+                targetPortal === 'LOJA' &&
+                isRetryableAuthOrNetworkError(lookupErr)
+              ) {
+                try {
+                  await freshUser.getIdToken(true);
+                  if (!active) return;
+                  resolved = await findPortalTargetByEmail(
+                    targetPortal,
+                    emailNorm,
+                    {
+                      preferredId: preferredLojaId,
+                      throwOnError: true,
+                    }
+                  );
+                  lookupHadError = false;
+                } catch {
+                  lookupHadError = true;
+                }
+              }
+            }
             if (!active) return;
-            // Se não havia portal salvo ou for alias de OUTRO portal, só restaura se o cadastro existir neste portal (ou snapshot salvo neste aparelho)
-            if (
+
+            if (targetPortal === 'LOJA') {
+              const allowRestore = shouldRestoreLojaSessionOnAuthChange({
+                emailNorm,
+                isScopedAliasOfOtherPortal: isScopedOtherPortalAlias,
+                lastPortal,
+                hasPersistedSnapshot: Boolean(persistedSnapshot),
+                hasResolvedFromFirestore: Boolean(resolved),
+                hasFirestoreError: lookupHadError,
+                hasMatchingHint: Boolean(lastLojaHint),
+              });
+              if (!allowRestore) {
+                activePortalRef.current = null;
+                setUser(null);
+                setCustomSession(null);
+                setVerificationStatus(null);
+                setLoading(false);
+                return;
+              }
+            } else if (
               (!lastPortal || isPortalScopedAuthEmail(emailNorm)) &&
               !resolved &&
               !persistedSnapshot
             ) {
+              // Se não havia portal salvo ou for alias de OUTRO portal, só restaura se o cadastro existir neste portal (ou snapshot salvo neste aparelho)
               activePortalRef.current = null;
               setUser(null);
               setCustomSession(null);
@@ -999,9 +1138,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               ? emailNorm
               : '';
             const displayEmail =
-              realAuthEmail || resolved?.email || persistedSnapshot?.email || emailNorm;
+              realAuthEmail ||
+              resolved?.email ||
+              persistedSnapshot?.email ||
+              lastLojaHint?.email ||
+              emailNorm;
             const fbSession = buildFirebasePortalSession(freshUser, targetPortal, {
-              targetId: resolved?.id ?? persistedSnapshot?.targetId ?? null,
+              targetId:
+                resolved?.id ??
+                persistedSnapshot?.targetId ??
+                lastLojaHint?.targetId ??
+                null,
               email: displayEmail,
               nome:
                 resolved?.nome ||
@@ -1311,11 +1458,53 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         };
 
         if (scopedPortalForLogin) {
+          const hint =
+            scopedPortalForLogin === 'LOJA'
+              ? readLastLojaHint({ uid: fbUser.uid, email: cleanEmail })
+              : null;
+          const persistedLoja =
+            scopedPortalForLogin === 'LOJA'
+              ? readPersistedPortalSession('LOJA', fbUser.uid)
+              : null;
+          const preferredLojaId =
+            scopedPortalForLogin === 'LOJA'
+              ? persistedLoja?.targetId ?? hint?.targetId ?? null
+              : null;
           // Carrega metadados do perfil neste portal (usando sempre o e-mail real na sessão)
-          const profile = await findPortalTargetByEmail(
-            scopedPortalForLogin,
-            cleanEmail
-          ).catch(() => null);
+          let profile: Awaited<ReturnType<typeof findPortalTargetByEmail>> =
+            null;
+          let lookupFailed = false;
+          try {
+            profile = await findPortalTargetByEmail(
+              scopedPortalForLogin,
+              cleanEmail,
+              {
+                preferredId: preferredLojaId,
+                throwOnError: scopedPortalForLogin === 'LOJA',
+              }
+            );
+          } catch (lookupErr) {
+            lookupFailed = true;
+            if (
+              scopedPortalForLogin === 'LOJA' &&
+              isRetryableAuthOrNetworkError(lookupErr)
+            ) {
+              try {
+                await fbUser.getIdToken(true);
+                profile = await findPortalTargetByEmail(
+                  scopedPortalForLogin,
+                  cleanEmail,
+                  {
+                    preferredId: preferredLojaId,
+                    throwOnError: true,
+                  }
+                );
+                lookupFailed = false;
+              } catch {
+                lookupFailed = true;
+              }
+            }
+          }
           if (profile) {
             if (profile.emailVerificado === false) {
               void markPortalEmailVerifiedInFirestore(
@@ -1328,6 +1517,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               email: profile.email || cleanEmail,
               nome:
                 profile.nome ||
+                fbUser.displayName ||
+                cleanEmail.split('@')[0],
+              emailVerificado: true,
+            };
+          } else if (
+            scopedPortalForLogin === 'LOJA' &&
+            lookupFailed &&
+            preferredLojaId
+          ) {
+            sessionOverrides = {
+              targetId: preferredLojaId,
+              email: persistedLoja?.email || hint?.email || cleanEmail,
+              nome:
+                persistedLoja?.nome ||
                 fbUser.displayName ||
                 cleanEmail.split('@')[0],
               emailVerificado: true,
@@ -1505,12 +1708,73 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         let sessionOverrides: Partial<CustomPortalSessionInfo> = {};
 
         if (scopedPortal) {
+          const hint =
+            scopedPortal === 'LOJA'
+              ? readLastLojaHint({ uid: fbUser.uid, email: googleEmail })
+              : null;
+          const persistedLoja =
+            scopedPortal === 'LOJA'
+              ? readPersistedPortalSession('LOJA', fbUser.uid)
+              : null;
+          const preferredLojaId =
+            scopedPortal === 'LOJA'
+              ? persistedLoja?.targetId ?? hint?.targetId ?? null
+              : null;
+
           // Regra: verifica se o e-mail já existe cadastrado no banco de dados.
           // NUNCA cria conta automática vazia pelo Google.
-          const resolvedTarget = await findPortalTargetByEmail(
-            scopedPortal,
-            googleEmail
-          );
+          let resolvedTarget: Awaited<
+            ReturnType<typeof findPortalTargetByEmail>
+          > = null;
+          let googleLookupError: unknown = null;
+          try {
+            resolvedTarget = await findPortalTargetByEmail(
+              scopedPortal,
+              googleEmail,
+              {
+                preferredId: preferredLojaId,
+                throwOnError: scopedPortal === 'LOJA',
+              }
+            );
+          } catch (lookupErr) {
+            googleLookupError = lookupErr;
+            if (
+              scopedPortal === 'LOJA' &&
+              isRetryableAuthOrNetworkError(lookupErr)
+            ) {
+              try {
+                await fbUser.getIdToken(true);
+                resolvedTarget = await findPortalTargetByEmail(
+                  scopedPortal,
+                  googleEmail,
+                  {
+                    preferredId: preferredLojaId,
+                    throwOnError: true,
+                  }
+                );
+                googleLookupError = null;
+              } catch (retryErr) {
+                googleLookupError = retryErr;
+              }
+            }
+          }
+
+          if (!resolvedTarget && scopedPortal === 'LOJA' && googleLookupError) {
+            if (preferredLojaId) {
+              resolvedTarget = {
+                id: preferredLojaId,
+                nome: persistedLoja?.nome || displayName,
+                email: persistedLoja?.email || hint?.email || googleEmail,
+                emailVerificado: true,
+              };
+            } else {
+              const msg =
+                'Falha momentânea ao carregar sua loja. Tente entrar novamente.';
+              setAuthError(msg);
+              return { session: null, message: msg };
+            }
+          }
+
           if (!resolvedTarget) {
             if (isNewAuthUser) {
               // Remove usuário recém-criado automaticamente pelo provedor Google no Firebase Auth
@@ -3077,6 +3341,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     persistSessionToken(null, currentPortal);
     clearAllLocalSingleSessionTokens();
     clearPersistedPortalSession();
+    clearLastLojaHint();
     writeLastFirebasePortal(null);
     writeCachedVerificationStatus(null);
     await purgeAllBrowserCachesAndStorage();

@@ -140,6 +140,12 @@ import {
   tryLinkStoreByOwnerContact,
 } from './lib/firestore-api.ts';
 import { isValidNonZeroCoords } from './lib/geo-validation.ts';
+import {
+  clearLastLojaHint,
+  isRetryableAuthOrNetworkError,
+  mergeLojasByIdPreservingOwned,
+  normalizeLojaId,
+} from './lib/loja-link-guard.ts';
 import { validateStoreLogoImage } from './lib/logo-moderation.ts';
 import {
   enableClientPushNotifications,
@@ -601,6 +607,7 @@ const BtmfoodWorkspace: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [lojasLoadError, setLojasLoadError] = useState<string | null>(null);
+  const [lojasLoadResolved, setLojasLoadResolved] = useState(false);
   const [usingFallbackData, setUsingFallbackData] = useState(false);
 
   const activeRoutePortal: AppMode = dedicatedApp ?? 'CLIENTE';
@@ -1593,18 +1600,43 @@ const BtmfoodWorkspace: React.FC = () => {
     const reqSeq = ++bootstrapSeqRef.current;
     setFetching(true);
     try {
-      const payload = await loadBootstrapFromFirestore(
-        enteredPortal ?? resolvedBootstrapPortal,
-        customSession?.targetId ?? null
-      );
+      const targetPortalForLoad = enteredPortal ?? resolvedBootstrapPortal;
+      let payload: BootstrapData;
+      try {
+        payload = await loadBootstrapFromFirestore(
+          targetPortalForLoad,
+          customSession?.targetId ?? null
+        );
+      } catch (firstErr) {
+        if (auth.currentUser && isRetryableAuthOrNetworkError(firstErr)) {
+          await auth.currentUser.getIdToken(true).catch(() => {});
+          payload = await loadBootstrapFromFirestore(
+            targetPortalForLoad,
+            customSession?.targetId ?? null
+          );
+        } else {
+          throw firstErr;
+        }
+      }
       if (reqSeq < bootstrapSeqRef.current) return;
       const normalizedBase =
         normalizeBootstrapData(payload) ?? EMPTY_BOOTSTRAP_FALLBACK;
       const liveSlices = latestRealtimeSlicesRef.current;
+      const mergedLojas = liveSlices.lojas
+        ? mergeLojasByIdPreservingOwned(
+            normalizedBase.lojas,
+            liveSlices.lojas,
+            {
+              targetId: customSession?.targetId ?? null,
+              uid: firebaseUid,
+              email: customSession?.email || user?.email || null,
+            }
+          )
+        : normalizedBase.lojas;
       const normalized: BootstrapData = {
         ...normalizedBase,
         ...(liveSlices.pedidos ? { pedidos: liveSlices.pedidos } : {}),
-        ...(liveSlices.lojas ? { lojas: liveSlices.lojas } : {}),
+        lojas: mergedLojas,
         ...(liveSlices.entregadores
           ? { entregadores: liveSlices.entregadores }
           : {}),
@@ -1624,9 +1656,10 @@ const BtmfoodWorkspace: React.FC = () => {
       const loadErr = getLastLojasLoadError();
       setData(merged);
       setBootstrapError(null);
-      setLojasLoadError(
-        loadErr && merged.lojas.length === 0 ? loadErr : null
-      );
+      const effectiveLoadErr =
+        loadErr && merged.lojas.length === 0 ? loadErr : null;
+      setLojasLoadError(effectiveLoadErr);
+      setLojasLoadResolved(!effectiveLoadErr);
       setUsingFallbackData(false);
       writePersistentBootstrapCache(merged);
     } catch {
@@ -1642,6 +1675,7 @@ const BtmfoodWorkspace: React.FC = () => {
       );
       setBootstrapError(null);
       setLojasLoadError('Não consegui carregar sua loja, tenta de novo');
+      setLojasLoadResolved(false);
       setUsingFallbackData(false);
     } finally {
       setFetching(false);
@@ -1653,6 +1687,9 @@ const BtmfoodWorkspace: React.FC = () => {
     enteredPortal,
     resolvedBootstrapPortal,
     customSession?.targetId,
+    customSession?.email,
+    firebaseUid,
+    user?.email,
   ]);
 
   const reloadDataWithFreshToken = useCallback(async () => {
@@ -1899,6 +1936,8 @@ const BtmfoodWorkspace: React.FC = () => {
       selfRegisteredEntregadorRef.current = null;
       setData(null);
       setBootstrapError(null);
+      setLojasLoadError(null);
+      setLojasLoadResolved(false);
       setUsingFallbackData(false);
       writePersistentBootstrapCache(null);
       setSimulatingGpsForId(null);
@@ -3263,9 +3302,18 @@ const BtmfoodWorkspace: React.FC = () => {
         latestRealtimeSlicesRef.current.lojas = liveLojas;
         setData((prev) => {
           if (!prev) return prev;
+          const preservedLojas = mergeLojasByIdPreservingOwned(
+            prev.lojas,
+            liveLojas,
+            {
+              targetId: customSession?.targetId ?? null,
+              uid: firebaseUid,
+              email: customSession?.email || user?.email || null,
+            }
+          );
           const nextRaw: BootstrapData = scopeForActivePortal({
             ...prev,
-            lojas: liveLojas,
+            lojas: preservedLojas,
           });
           const merged = applyOfflineQueueToBootstrap(
             nextRaw,
@@ -3437,10 +3485,12 @@ const BtmfoodWorkspace: React.FC = () => {
   }, [enteredPortal, customSession?.portal, customSession?.targetId]);
 
   const handleSelectOwnerLoja = useCallback((lojaId: number) => {
-    setSelectedLojaId(lojaId);
+    const cleanId = normalizeLojaId(lojaId);
+    if (!cleanId) return;
+    setSelectedLojaId(cleanId);
     if (typeof window !== 'undefined') {
       try {
-        window.localStorage.setItem('btm_selected_loja_id_v1', String(lojaId));
+        window.localStorage.setItem('btm_selected_loja_id_v1', String(cleanId));
       } catch {
         // ignora erro de storage
       }
@@ -3452,14 +3502,15 @@ const BtmfoodWorkspace: React.FC = () => {
       return [] as Loja[];
     }
     const lojasList = data?.lojas ?? [];
+    const sessionTargetId = normalizeLojaId(customSession.targetId);
     const emailNorm = String(
       activeUserEmail || customSession.email || ''
     )
       .trim()
       .toLowerCase();
     const uidNorm = String(auth.currentUser?.uid || '').trim();
-    const primary = customSession.targetId
-      ? lojasList.find((l) => l.id === customSession.targetId) ?? null
+    const primary = sessionTargetId
+      ? lojasList.find((l) => normalizeLojaId(l.id) === sessionTargetId) ?? null
       : null;
     const ownerKeys = new Set<string>();
     if (uidNorm) ownerKeys.add(uidNorm);
@@ -3468,7 +3519,7 @@ const BtmfoodWorkspace: React.FC = () => {
     if (primary?.email) ownerKeys.add(primary.email.trim().toLowerCase());
 
     const matched = lojasList.filter((l) => {
-      if (customSession.targetId && l.id === customSession.targetId) return true;
+      if (sessionTargetId && normalizeLojaId(l.id) === sessionTargetId) return true;
       const rawL = l as unknown as { uid?: string; authUid?: string; authEmail?: string };
       const lEmail = (l.email || '').trim().toLowerCase();
       const lAuthEmail = (rawL.authEmail || '').trim().toLowerCase();
@@ -3489,9 +3540,12 @@ const BtmfoodWorkspace: React.FC = () => {
 
     const uniqueById = new Map<number, Loja>();
     for (const item of matched) {
-      uniqueById.set(item.id, item);
+      const id = normalizeLojaId(item.id);
+      if (id !== null) uniqueById.set(id, item);
     }
-    return Array.from(uniqueById.values()).sort((a, b) => a.id - b.id);
+    return Array.from(uniqueById.values()).sort(
+      (a, b) => (normalizeLojaId(a.id) ?? 0) - (normalizeLojaId(b.id) ?? 0)
+    );
   }, [enteredPortal, customSession, data?.lojas, activeUserEmail]);
 
   // App Loja: permanece aberta inclusive em segundo plano enquanto estiver logada;
@@ -3500,12 +3554,14 @@ const BtmfoodWorkspace: React.FC = () => {
     if (enteredPortal !== 'LOJA' || customSession?.portal !== 'LOJA') {
       return null;
     }
-    if (selectedLojaId) {
-      const bySelected = ownerLojas.find((l) => l.id === selectedLojaId);
+    const selId = normalizeLojaId(selectedLojaId);
+    if (selId) {
+      const bySelected = ownerLojas.find((l) => normalizeLojaId(l.id) === selId);
       if (bySelected) return bySelected;
     }
-    if (customSession.targetId) {
-      const byId = ownerLojas.find((l) => l.id === customSession.targetId);
+    const targetId = normalizeLojaId(customSession.targetId);
+    if (targetId) {
+      const byId = ownerLojas.find((l) => normalizeLojaId(l.id) === targetId);
       if (byId) return byId;
     }
     return ownerLojas[0] ?? null;
@@ -5049,6 +5105,9 @@ const BtmfoodWorkspace: React.FC = () => {
     setData(null);
     latestDataRef.current = null;
     setSelectedLojaId(null);
+    setLojasLoadError(null);
+    setLojasLoadResolved(false);
+    clearLastLojaHint();
     if (typeof window !== 'undefined') {
       try {
         window.localStorage.removeItem('btm_selected_loja_id_v1');
@@ -9344,6 +9403,7 @@ const BtmfoodWorkspace: React.FC = () => {
                   setSupportModal({ open: true, origem: 'LOJA', nome })
                 }
                 loadError={lojasLoadError}
+                storesResolved={lojasLoadResolved}
                 onSignOut={handleSignOutAll}
                 onStartStoreSignup={async () => {
                   const prefillEmail =

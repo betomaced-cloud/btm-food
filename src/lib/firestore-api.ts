@@ -20,6 +20,7 @@ import {
   where,
   writeBatch,
   type DocumentData,
+  type Query,
 } from 'firebase/firestore';
 import {
   auth,
@@ -58,6 +59,11 @@ import {
   isDriverHeartbeatFresh,
   isValidNonZeroCoords,
 } from './geo-validation.ts';
+import {
+  isRetryableAuthOrNetworkError,
+  normalizeLojaId,
+  pickPreferredLojaId,
+} from './loja-link-guard.ts';
 import {
   DELIVERY_PIN_ERROR_MSG,
   generateDeliveryPin4,
@@ -397,7 +403,8 @@ async function tryAutoRelinkLojaDoc(
   lojaId: number,
   raw: Record<string, unknown>,
   curUid: string,
-  emailNorm: string
+  emailNorm: string,
+  options?: { allowUserPortalLinkWithoutDocWrite?: boolean }
 ): Promise<boolean> {
   if (!curUid && !emailNorm) return false;
   const realEmail =
@@ -425,16 +432,291 @@ async function tryAutoRelinkLojaDoc(
       docUpdated = false;
     }
   }
-  if (docUpdated) {
+  if (docUpdated || options?.allowUserPortalLinkWithoutDocWrite) {
     void ensureUserPortalLink('LOJA', lojaId);
   }
   return docUpdated;
 }
 
+export interface ResolvedLojaCandidate {
+  docId: string;
+  id: number;
+  nome: string;
+  email: string;
+  authEmail?: string;
+  emailVerificado?: boolean;
+  raw: Record<string, unknown>;
+}
+
+export interface FindOwnedLojasResult {
+  stores: ResolvedLojaCandidate[];
+  linkedLojaId: number | null;
+  hadError: boolean;
+  firstError: unknown;
+  confirmedEmpty: boolean;
+}
+
+function lojaDocMatchesOwner(
+  raw: Record<string, unknown>,
+  curUid: string,
+  candidateEmails: Set<string>,
+  curAuthEmail: string
+): boolean {
+  const docEmail = String(raw?.email ?? '').trim().toLowerCase();
+  const docAuthEmail = String(raw?.authEmail ?? '').trim().toLowerCase();
+  const docUid = String(raw?.uid ?? '').trim();
+  const docAuthUid = String(raw?.authUid ?? '').trim();
+  const docDono = String(raw?.id_dono ?? '').trim();
+  const scopedForDoc = docEmail
+    ? buildPortalScopedAuthEmail(docEmail, 'LOJA').toLowerCase()
+    : '';
+  if (
+    curUid &&
+    (docUid === curUid || docAuthUid === curUid || docDono === curUid)
+  ) {
+    return true;
+  }
+  if (
+    (docEmail && candidateEmails.has(docEmail)) ||
+    (docAuthEmail && candidateEmails.has(docAuthEmail)) ||
+    (docDono && candidateEmails.has(docDono.toLowerCase())) ||
+    (scopedForDoc &&
+      (candidateEmails.has(scopedForDoc) ||
+        (curAuthEmail && scopedForDoc === curAuthEmail)))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+async function runWithTokenRefreshRetry<T>(
+  fn: () => Promise<T>,
+  allowRefresh = true
+): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (allowRefresh && auth.currentUser && isRetryableAuthOrNetworkError(err)) {
+      try {
+        await auth.currentUser.getIdToken(true);
+      } catch {
+        // segue para tentar novamente mesmo assim ou propagar erro original
+      }
+      return fn();
+    }
+    throw err;
+  }
+}
+
+export async function findOwnedLojasFromFirestore(
+  email: string,
+  options?: { phone?: string | null; preferredId?: number | null }
+): Promise<FindOwnedLojasResult> {
+  const emailNorm = String(email ?? '').trim().toLowerCase();
+  const curUid = auth.currentUser?.uid?.trim() || '';
+  const curAuthEmail = String(auth.currentUser?.email ?? '').trim().toLowerCase();
+  let phoneDigits = normalizeOwnerPhoneDigits(options?.phone);
+  const preferredId = normalizeLojaId(options?.preferredId);
+
+  const candidateEmails = new Set<string>();
+  if (emailNorm) candidateEmails.add(emailNorm);
+  if (curAuthEmail) candidateEmails.add(curAuthEmail);
+  const nonScopedEmails = Array.from(candidateEmails).filter(
+    (e) => e.includes('@') && !isPortalScopedAuthEmail(e)
+  );
+
+  const extractCandidate = (
+    dId: string,
+    raw: Record<string, unknown>
+  ): ResolvedLojaCandidate | null => {
+    const idNum =
+      normalizeLojaId(raw?.id) ?? normalizeLojaId(dId);
+    if (!idNum) return null;
+    const docEmail = String(raw?.email ?? '').trim().toLowerCase();
+    const docAuthEmail = String(raw?.authEmail ?? '').trim().toLowerCase();
+    return {
+      docId: dId,
+      id: idNum,
+      nome: String(raw?.nome ?? '').trim(),
+      email: docEmail || emailNorm || curAuthEmail,
+      authEmail: docAuthEmail || undefined,
+      emailVerificado: raw?.emailVerificado !== false,
+      raw,
+    };
+  };
+
+  let hadError = false;
+  let firstError: unknown = null;
+  let linkedLojaId: number | null = null;
+  const recordErr = (err: unknown) => {
+    hadError = true;
+    if (firstError === null) firstError = err;
+  };
+
+  const matchedById = new Map<number, ResolvedLojaCandidate>();
+  const addMatch = (candidate: ResolvedLojaCandidate | null) => {
+    if (!candidate) return;
+    if (!matchedById.has(candidate.id)) {
+      matchedById.set(candidate.id, candidate);
+    }
+  };
+
+  // 1) Lê /users/{uid}.portals.LOJA para descobrir vínculo salvo na nuvem (funciona em qualquer aparelho!)
+  if (curUid) {
+    try {
+      const userSnap = await runWithTokenRefreshRetry(() =>
+        getDoc(doc(db, 'users', curUid))
+      );
+      if (userSnap.exists()) {
+        const uData = userSnap.data() as Record<string, unknown>;
+        const portalsObj = uData.portals as Record<string, unknown> | undefined;
+        const candidateId = normalizeLojaId(
+          portalsObj?.LOJA ?? (uData.portal === 'LOJA' ? uData.targetId : null)
+        );
+        if (candidateId) {
+          linkedLojaId = candidateId;
+        }
+        if (phoneDigits.length < 10) {
+          phoneDigits = normalizeOwnerPhoneDigits(
+            uData.telefone || uData.phone || uData.whatsapp
+          );
+        }
+      }
+    } catch (err) {
+      recordErr(err);
+    }
+  }
+
+  // 2) Leitura direta por ID (linkedLojaId + preferredId) — nunca depende do limite de 500 lojas
+  const directIds = new Set<number>();
+  if (linkedLojaId) directIds.add(linkedLojaId);
+  if (preferredId) directIds.add(preferredId);
+
+  if (directIds.size > 0) {
+    await Promise.all(
+      Array.from(directIds).map(async (idNum) => {
+        try {
+          const snap = await runWithTokenRefreshRetry(() =>
+            getDoc(doc(db, 'lojas', String(idNum)))
+          );
+          if (!snap.exists() || isSentinelData(snap.id, snap.data())) return;
+          const raw = snap.data() as Record<string, unknown>;
+          const isTrustedLink = linkedLojaId !== null && idNum === linkedLojaId;
+          if (
+            isTrustedLink ||
+            lojaDocMatchesOwner(raw, curUid, candidateEmails, curAuthEmail)
+          ) {
+            addMatch(extractCandidate(snap.id, raw));
+          }
+        } catch (err) {
+          recordErr(err);
+        }
+      })
+    );
+  }
+
+  // 3) Consultas diretas indexadas de campo único em /lojas (traz matriz + todas as filiais em qualquer aparelho!)
+  const queriesToRun: Array<Query<DocumentData>> = [];
+  if (curUid) {
+    queriesToRun.push(
+      query(collection(db, 'lojas'), where('uid', '==', curUid), limit(50)),
+      query(collection(db, 'lojas'), where('authUid', '==', curUid), limit(50)),
+      query(collection(db, 'lojas'), where('id_dono', '==', curUid), limit(50))
+    );
+  }
+  for (const em of nonScopedEmails) {
+    queriesToRun.push(
+      query(collection(db, 'lojas'), where('email', '==', em), limit(50)),
+      query(collection(db, 'lojas'), where('authEmail', '==', em), limit(50)),
+      query(collection(db, 'lojas'), where('id_dono', '==', em), limit(50))
+    );
+  }
+
+  let succeededQueries = 0;
+  if (queriesToRun.length > 0) {
+    const settled = await Promise.allSettled(
+      queriesToRun.map((q) => runWithTokenRefreshRetry(() => getDocs(q)))
+    );
+    for (const res of settled) {
+      if (res.status === 'fulfilled') {
+        succeededQueries += 1;
+        for (const d of res.value.docs) {
+          if (isSentinelData(d.id, d.data())) continue;
+          const raw = d.data() as Record<string, unknown>;
+          if (lojaDocMatchesOwner(raw, curUid, candidateEmails, curAuthEmail)) {
+            addMatch(extractCandidate(d.id, raw));
+          }
+        }
+      } else {
+        recordErr(res.reason);
+      }
+    }
+  }
+
+  // 4) Fallback de varredura caso ainda não tenha achado (ex.: maiúsculas/minúsculas ou telefone)
+  let fallbackSucceeded = false;
+  if (matchedById.size === 0) {
+    try {
+      const snap = await runWithTokenRefreshRetry(() =>
+        getDocs(query(collection(db, 'lojas'), limit(DEFAULT_READ_LIMIT)))
+      );
+      fallbackSucceeded = true;
+      let phoneFallbackMatch: ResolvedLojaCandidate | null = null;
+      for (const d of snap.docs) {
+        if (isSentinelData(d.id, d.data())) continue;
+        const raw = d.data() as Record<string, unknown>;
+        if (lojaDocMatchesOwner(raw, curUid, candidateEmails, curAuthEmail)) {
+          addMatch(extractCandidate(d.id, raw));
+          continue;
+        }
+        if (
+          !phoneFallbackMatch &&
+          phoneDigits.length >= 10 &&
+          normalizeOwnerPhoneDigits(raw?.telefone) === phoneDigits
+        ) {
+          phoneFallbackMatch = extractCandidate(d.id, raw);
+        }
+      }
+      if (matchedById.size === 0 && phoneFallbackMatch) {
+        const relinked = await tryAutoRelinkLojaDoc(
+          phoneFallbackMatch.docId,
+          phoneFallbackMatch.id,
+          phoneFallbackMatch.raw,
+          curUid,
+          emailNorm || curAuthEmail
+        );
+        if (relinked) {
+          addMatch(phoneFallbackMatch);
+        }
+      }
+    } catch (err) {
+      recordErr(err);
+    }
+  }
+
+  const stores = Array.from(matchedById.values()).sort((a, b) => a.id - b.id);
+  const confirmedEmpty =
+    stores.length === 0 &&
+    !hadError &&
+    (succeededQueries > 0 || fallbackSucceeded);
+
+  return {
+    stores,
+    linkedLojaId,
+    hadError: stores.length === 0 && hadError,
+    firstError,
+    confirmedEmpty,
+  };
+}
+
 export async function findPortalTargetByEmail(
   portal: ScopedAccountPortal,
   email: string,
-  options?: { phone?: string | null }
+  options?: {
+    phone?: string | null;
+    preferredId?: number | null;
+    throwOnError?: boolean;
+  }
 ): Promise<{
   id: number;
   nome: string;
@@ -445,7 +727,7 @@ export async function findPortalTargetByEmail(
   const emailNorm = String(email ?? '').trim().toLowerCase();
   const curUid = auth.currentUser?.uid?.trim() || '';
   const curAuthEmail = String(auth.currentUser?.email ?? '').trim().toLowerCase();
-  let phoneDigits = normalizeOwnerPhoneDigits(options?.phone);
+  const phoneDigits = normalizeOwnerPhoneDigits(options?.phone);
   if (!emailNorm && !curUid && phoneDigits.length < 10) return null;
   const colName = getPortalCollectionName(portal);
 
@@ -475,6 +757,44 @@ export async function findPortalTargetByEmail(
     };
   };
 
+  // Para LOJA: usa busca resiliente multi-estratégia (users/{uid}, getDoc direto, queries indexadas e fallback)
+  if (portal === 'LOJA') {
+    const res = await findOwnedLojasFromFirestore(emailNorm, {
+      phone: options?.phone,
+      preferredId: options?.preferredId,
+    });
+    if (res.stores.length > 0) {
+      const chosenId = pickPreferredLojaId(res.stores, [
+        options?.preferredId,
+        res.linkedLojaId,
+      ]);
+      const chosen =
+        res.stores.find((s) => s.id === chosenId) ?? res.stores[0];
+      void tryAutoRelinkLojaDoc(
+        chosen.docId,
+        chosen.id,
+        chosen.raw,
+        curUid,
+        emailNorm || curAuthEmail,
+        { allowUserPortalLinkWithoutDocWrite: true }
+      );
+      return {
+        id: chosen.id,
+        nome: chosen.nome,
+        email: chosen.email,
+        authEmail: chosen.authEmail,
+        emailVerificado: chosen.emailVerificado,
+      };
+    }
+    if (res.hadError && options?.throwOnError) {
+      throw (
+        res.firstError ||
+        new Error('Falha temporária ao verificar vínculo da loja.')
+      );
+    }
+    return null;
+  }
+
   // Para CLIENTE, consulta primeiro por uid/authUid (exigido pelas regras de segurança do Firestore)
   if (portal === 'CLIENTE' && curUid) {
     try {
@@ -503,143 +823,24 @@ export async function findPortalTargetByEmail(
     }
   }
 
-  // Para LOJA: busca também por /users/{uid}.portals.LOJA, uid/authUid/id_dono, alias de portal e telefone
-  if (portal === 'LOJA' && curUid) {
-    let linkedLojaId = 0;
-    try {
-      const userSnap = await getDoc(doc(db, 'users', curUid));
-      if (userSnap.exists()) {
-        const uData = userSnap.data() as Record<string, unknown>;
-        const portalsObj = uData.portals as Record<string, unknown> | undefined;
-        const candidateId = Number(
-          portalsObj?.LOJA ?? (uData.portal === 'LOJA' ? uData.targetId : 0)
-        );
-        if (Number.isInteger(candidateId) && candidateId > 0) {
-          linkedLojaId = candidateId;
-        }
-        if (phoneDigits.length < 10) {
-          phoneDigits = normalizeOwnerPhoneDigits(
-            uData.telefone || uData.phone || uData.whatsapp
-          );
-        }
-      }
-    } catch {
-      // segue para busca na coleção lojas
-    }
-
-    if (linkedLojaId > 0) {
-      try {
-        const directSnap = await getDoc(doc(db, 'lojas', String(linkedLojaId)));
-        if (directSnap.exists() && !isSentinelData(directSnap.id, directSnap.data())) {
-          const raw = directSnap.data() as Record<string, unknown>;
-          const found = extractProfile(directSnap.id, raw);
-          if (found) {
-            void tryAutoRelinkLojaDoc(
-              directSnap.id,
-              found.id,
-              raw,
-              curUid,
-              emailNorm || curAuthEmail
-            );
-            return found;
-          }
-        }
-      } catch {
-        // segue para busca na coleção lojas
-      }
-    }
-  }
-
-  if (!emailNorm && !(portal === 'LOJA' && (curUid || phoneDigits.length >= 10))) {
+  if (!emailNorm) {
     return null;
   }
 
   try {
     const snap = await getDocs(query(collection(db, colName), limit(DEFAULT_READ_LIMIT)));
-    let phoneFallbackMatch: {
-      docId: string;
-      raw: Record<string, unknown>;
-      profile: {
-        id: number;
-        nome: string;
-        email: string;
-        authEmail?: string;
-        emailVerificado?: boolean;
-      };
-    } | null = null;
-
     for (const d of snap.docs) {
       if (isSentinelData(d.id, d.data())) continue;
       const raw = d.data() as Record<string, unknown>;
       const docEmail = String(raw?.email ?? '').trim().toLowerCase();
       const docAuthEmail = String(raw?.authEmail ?? '').trim().toLowerCase();
-      const docUid = String(raw?.uid ?? '').trim();
-      const docAuthUid = String(raw?.authUid ?? '').trim();
-      const docDono = String(raw?.id_dono ?? '').trim();
-
-      if (portal === 'LOJA') {
-        const scopedForDoc = docEmail
-          ? buildPortalScopedAuthEmail(docEmail, 'LOJA').toLowerCase()
-          : '';
-        const matchesUid =
-          Boolean(curUid) &&
-          (docUid === curUid || docAuthUid === curUid || docDono === curUid);
-        const matchesEmail =
-          Boolean(emailNorm) &&
-          (docEmail === emailNorm ||
-            (docAuthEmail && docAuthEmail === emailNorm) ||
-            (docDono && docDono.toLowerCase() === emailNorm) ||
-            (scopedForDoc &&
-              (scopedForDoc === emailNorm || scopedForDoc === curAuthEmail)));
-
-        if (matchesUid || matchesEmail) {
-          const found = extractProfile(d.id, raw);
-          if (found) {
-            void tryAutoRelinkLojaDoc(
-              d.id,
-              found.id,
-              raw,
-              curUid,
-              emailNorm || curAuthEmail
-            );
-            return found;
-          }
-        }
-
-        if (
-          !phoneFallbackMatch &&
-          phoneDigits.length >= 10 &&
-          normalizeOwnerPhoneDigits(raw?.telefone) === phoneDigits
-        ) {
-          const found = extractProfile(d.id, raw);
-          if (found) {
-            phoneFallbackMatch = { docId: d.id, raw, profile: found };
-          }
-        }
-        continue;
-      }
-
       if (docEmail === emailNorm || (docAuthEmail && docAuthEmail === emailNorm)) {
         const found = extractProfile(d.id, raw);
         if (found) return found;
       }
     }
-
-    // Se só achou pelo telefone do dono, tenta revincular automaticamente com segurança
-    if (portal === 'LOJA' && phoneFallbackMatch) {
-      const relinked = await tryAutoRelinkLojaDoc(
-        phoneFallbackMatch.docId,
-        phoneFallbackMatch.profile.id,
-        phoneFallbackMatch.raw,
-        curUid,
-        emailNorm || curAuthEmail
-      );
-      if (relinked) {
-        return phoneFallbackMatch.profile;
-      }
-    }
-  } catch {
-    // ignora
+  } catch (err) {
+    if (options?.throwOnError) throw err;
   }
   return null;
 }
