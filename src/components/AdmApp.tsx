@@ -1661,6 +1661,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const [taxaEntregadorPctInput, setTaxaEntregadorPctInput] = useState(
     String(admPlatformRules.taxaEntregadorAppPct).replace('.', ',')
   );
+  const [pisoMinimoEntregadorInput, setPisoMinimoEntregadorInput] = useState(
+    admPlatformRules.pisoMinimoEntregador.toFixed(2).replace('.', ',')
+  );
   const [taxaLojaPctInput, setTaxaLojaPctInput] = useState(
     String(admPlatformRules.taxaLojaAppPct).replace('.', ',')
   );
@@ -1674,10 +1677,17 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     setTaxaEntregadorPctInput(
       String(admPlatformRules.taxaEntregadorAppPct).replace('.', ',')
     );
+    setPisoMinimoEntregadorInput(
+      admPlatformRules.pisoMinimoEntregador.toFixed(2).replace('.', ',')
+    );
     setTaxaLojaPctInput(
       String(admPlatformRules.taxaLojaAppPct).replace('.', ',')
     );
-  }, [admPlatformRules.taxaEntregadorAppPct, admPlatformRules.taxaLojaAppPct]);
+  }, [
+    admPlatformRules.taxaEntregadorAppPct,
+    admPlatformRules.pisoMinimoEntregador,
+    admPlatformRules.taxaLojaAppPct,
+  ]);
 
   const parsedTaxaEntregadorPreview = useMemo(() => {
     const n = Number(taxaEntregadorPctInput.replace(',', '.').trim());
@@ -1685,6 +1695,15 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       ? Math.round(n * 100) / 100
       : admPlatformRules.taxaEntregadorAppPct;
   }, [taxaEntregadorPctInput, admPlatformRules.taxaEntregadorAppPct]);
+
+  const parsedPisoMinimoEntregadorPreview = useMemo(() => {
+    const raw = pisoMinimoEntregadorInput.replace(',', '.').trim();
+    if (!raw) return admPlatformRules.pisoMinimoEntregador;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 && n <= 500
+      ? Math.round(n * 100) / 100
+      : admPlatformRules.pisoMinimoEntregador;
+  }, [pisoMinimoEntregadorInput, admPlatformRules.pisoMinimoEntregador]);
 
   const parsedTaxaLojaPreview = useMemo(() => {
     const n = Number(taxaLojaPctInput.replace(',', '.').trim());
@@ -4955,9 +4974,12 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               setPixRecebedorInput={setPixRecebedorInput}
               taxaEntregadorPctInput={taxaEntregadorPctInput}
               setTaxaEntregadorPctInput={setTaxaEntregadorPctInput}
+              pisoMinimoEntregadorInput={pisoMinimoEntregadorInput}
+              setPisoMinimoEntregadorInput={setPisoMinimoEntregadorInput}
               taxaLojaPctInput={taxaLojaPctInput}
               setTaxaLojaPctInput={setTaxaLojaPctInput}
               parsedTaxaEntregadorPreview={parsedTaxaEntregadorPreview}
+              parsedPisoMinimoEntregadorPreview={parsedPisoMinimoEntregadorPreview}
               parsedTaxaLojaPreview={parsedTaxaLojaPreview}
               admPlatformRules={admPlatformRules}
               onLockCaixa={() => setFinanceUnlocked(false)}

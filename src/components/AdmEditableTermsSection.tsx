@@ -214,21 +214,19 @@ export const AdmEditableTermsSection: React.FC<{
             Restaurar padrão
           </button>
 
-          {(selectedTab === 'LOJA' || selectedTab === 'ENTREGADOR') && (
-            <button
-              type="button"
-              onClick={() =>
-                downloadTermsPdf({
-                  type: selectedTab,
-                  customTermsText: currentValue,
-                })
-              }
-              className="h-9 px-3 rounded-lg border border-[#FFD6BA] bg-[#FFF4EC] hover:bg-[#FFE6D4] text-[#C24A00] text-xs font-extrabold inline-flex items-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Baixar prévia em PDF
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() =>
+              downloadTermsPdf({
+                type: selectedTab,
+                customTermsText: currentValue,
+              })
+            }
+            className="h-9 px-3 rounded-lg border border-[#FFD6BA] bg-[#FFF4EC] hover:bg-[#FFE6D4] text-[#C24A00] text-xs font-extrabold inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Baixar prévia em PDF
+          </button>
         </div>
 
         <button

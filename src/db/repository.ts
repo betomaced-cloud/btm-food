@@ -1999,6 +1999,7 @@ export async function getBootstrapData(
 
 const PUBLIC_CATALOG_ALLOWED_CONFIG_KEYS = new Set([
   'taxa_entregador_app_pct',
+  'piso_minimo_entregador',
   'taxa_loja_app_pct',
   'entregador_app_taxa_inicial',
   'entregador_app_valor_km',

@@ -1659,6 +1659,7 @@ export const DEFAULT_TAXA_ENTREGADOR_APP_PCT = 22;
 export const DEFAULT_TAXA_LOJA_APP_PCT = 4.9;
 export const DEFAULT_ENTREGADOR_APP_TAXA_INICIAL = 4.9;
 export const DEFAULT_ENTREGADOR_APP_VALOR_KM = 0.0;
+export const DEFAULT_PISO_MINIMO_ENTREGADOR = 5.0;
 
 export const DEFAULT_TRANSITO_MENSAGENS: string[] = [
   'Use sempre o capacete bem afivelado — sua segurança vem em primeiro lugar.',
@@ -1671,6 +1672,7 @@ export const DEFAULT_TRANSITO_MENSAGENS: string[] = [
 
 export interface GfoodPlatformRules {
   taxaEntregadorAppPct: number;
+  pisoMinimoEntregador: number;
   taxaLojaAppPct: number;
   entregadorAppTaxaInicial: number;
   entregadorAppValorKm: number;
@@ -1745,12 +1747,18 @@ export function parseGfoodPlatformRules(
 
   const rawEntregadorPct =
     numMap.taxa_entregador_app_pct ?? DEFAULT_TAXA_ENTREGADOR_APP_PCT;
+  const rawPisoMinimoEntregador =
+    numMap.piso_minimo_entregador ?? DEFAULT_PISO_MINIMO_ENTREGADOR;
   const rawLojaPct = numMap.taxa_loja_app_pct ?? DEFAULT_TAXA_LOJA_APP_PCT;
 
   return {
     taxaEntregadorAppPct: Math.min(
       100,
       Math.max(0, Math.round(rawEntregadorPct * 100) / 100)
+    ),
+    pisoMinimoEntregador: Math.max(
+      0,
+      Math.round(rawPisoMinimoEntregador * 100) / 100
     ),
     taxaLojaAppPct: Math.min(
       100,
@@ -1871,6 +1879,12 @@ export const PRICING_CONFIG_KEYS: Array<{
     defaultValor: '22',
     label: '% do entregador para o app',
     hint: 'Percentual descontado da taxa de entrega para o app (padrão 22%, entregador fica com 78%).',
+  },
+  {
+    chave: 'piso_minimo_entregador',
+    defaultValor: '5.00',
+    label: 'Piso mínimo do entregador (R$)',
+    hint: 'Valor mínimo garantido ao entregador por entrega (padrão R$ 5,00; 0 desativa o piso).',
   },
   {
     chave: 'entregador_app_taxa_inicial',
@@ -2560,6 +2574,40 @@ export function computeCardInstallmentDetails(
   };
 }
 
+export function calculateDriverDeliverySplitCents(params: {
+  freteCents: number;
+  taxaEntregadorAppPct: number;
+  pisoMinimoEntregador: number;
+}): {
+  valorEntregadorCents: number;
+  ganhoAppEntregaCents: number;
+  pisoAplicado: boolean;
+} {
+  const freteCents = Math.max(0, Math.round(params.freteCents));
+  if (freteCents <= 0) {
+    return { valorEntregadorCents: 0, ganhoAppEntregaCents: 0, pisoAplicado: false };
+  }
+  const pct = Math.min(
+    100,
+    Math.max(
+      0,
+      Number.isFinite(params.taxaEntregadorAppPct) ? params.taxaEntregadorAppPct : 0
+    )
+  );
+  const pisoCents = Math.max(
+    0,
+    toCents(
+      Number.isFinite(params.pisoMinimoEntregador) ? params.pisoMinimoEntregador : 0
+    )
+  );
+  const pctAppCutCents = Math.round((freteCents * pct) / 100);
+  const pctDriverCents = Math.max(0, freteCents - pctAppCutCents);
+  const pisoAplicado = pisoCents > 0 && pisoCents > pctDriverCents;
+  const valorEntregadorCents = Math.max(pisoCents, pctDriverCents);
+  const ganhoAppEntregaCents = Math.max(0, freteCents - valorEntregadorCents);
+  return { valorEntregadorCents, ganhoAppEntregaCents, pisoAplicado };
+}
+
 export function calculateOrderPricing(params: {
   subtotal: number;
   distanciaKm: number;
@@ -2720,6 +2768,12 @@ export function calculateOrderPricing(params: {
         : DEFAULT_TAXA_ENTREGADOR_APP_PCT
     )
   );
+  const pisoMinimoEntregador = Math.max(
+    0,
+    Number.isFinite(platformRules?.pisoMinimoEntregador)
+      ? Number(platformRules?.pisoMinimoEntregador)
+      : DEFAULT_PISO_MINIMO_ENTREGADOR
+  );
 
   let valorEntregadorCents = 0;
   let ganhoAppEntregaCents = 0;
@@ -2738,11 +2792,16 @@ export function calculateOrderPricing(params: {
     valorEntregadorCents = 0;
     ganhoAppEntregaCents = 0;
   } else {
-    ganhoAppEntregaCents = Math.round(
-      (freteRealCents * taxaEntregadorAppPct) / 100
-    );
-    valorEntregadorCents = Math.max(0, freteRealCents - ganhoAppEntregaCents);
+    const driverSplit = calculateDriverDeliverySplitCents({
+      freteCents: freteRealCents,
+      taxaEntregadorAppPct,
+      pisoMinimoEntregador,
+    });
+    valorEntregadorCents = driverSplit.valorEntregadorCents;
+    ganhoAppEntregaCents = driverSplit.ganhoAppEntregaCents;
   }
+
+  const pisoSubsidioCents = Math.max(0, valorEntregadorCents - freteRealCents);
 
   const grossTotalCents = subtotalCents + taxaEntregaCents;
   // Proteção contra prejuízo: cupom nunca pode zerar o repasse devido ao entregador do app
@@ -2759,7 +2818,8 @@ export function calculateOrderPricing(params: {
   // Distribuição contábil exata (Zero Prejuízo):
   // 1) Subsídio de Frete Grátis sai primeiro do repasse bruto da loja.
   // 2) Cupom sai primeiro do ganho bruto do app; eventual excedente abate do repasse da loja.
-  // 3) Garante SEMPRE: valorLoja + valorEntregador + ganhoAppTotal === valorTotalCliente (0 centavo de diferença).
+  // 3) Quando o piso mínimo supera o frete, a plataforma absorve a diferença sem descontar da loja.
+  // 4) Garante SEMPRE: valorLoja + valorEntregador + ganhoAppTotal === valorTotalCliente (0 centavo de diferença).
   const valorLojaBrutoCents = Math.max(0, subtotalCents - taxaPedidoLojaCents);
   const subsidioCobertoLojaCents = Math.min(
     valorLojaBrutoCents,
@@ -2770,14 +2830,22 @@ export function calculateOrderPricing(params: {
     freteSubsidiadoLojaCents - subsidioCobertoLojaCents
   );
   const ganhoAppBrutoCents = ganhoAppEntregaCents + taxaPedidoLojaCents;
-  const deducaoAppCents = Math.min(
+  const deducaoAppSemPisoCents = Math.min(
     ganhoAppBrutoCents,
     descontoCents + subsidioExcedenteCents
   );
-  const ganhoAppTotalCents = Math.max(0, ganhoAppBrutoCents - deducaoAppCents);
+  const ganhoAppAposCupomCents = Math.max(
+    0,
+    ganhoAppBrutoCents - deducaoAppSemPisoCents
+  );
+  const deducaoPisoAppCents = Math.min(ganhoAppAposCupomCents, pisoSubsidioCents);
+  const ganhoAppTotalCents = Math.max(
+    0,
+    ganhoAppAposCupomCents - deducaoPisoAppCents
+  );
   const cupomExcedenteCents = Math.max(
     0,
-    descontoCents + subsidioExcedenteCents - deducaoAppCents
+    descontoCents + subsidioExcedenteCents - deducaoAppSemPisoCents
   );
   let valorLojaCents = Math.max(
     0,
@@ -2786,7 +2854,7 @@ export function calculateOrderPricing(params: {
 
   const somaSplitCents =
     valorLojaCents + valorEntregadorCents + ganhoAppTotalCents;
-  if (somaSplitCents > valorTotalCents) {
+  if (pisoSubsidioCents === 0 && somaSplitCents > valorTotalCents) {
     const excesso = somaSplitCents - valorTotalCents;
     const abateLoja = Math.min(valorLojaCents, excesso);
     valorLojaCents -= abateLoja;

@@ -8500,13 +8500,14 @@ app.post('/api/configuracoes', requireAuth, requireVerifiedEmail, async (req: Au
       }
       if (
         item.chave === 'entregador_app_taxa_inicial' ||
-        item.chave === 'entregador_app_valor_km'
+        item.chave === 'entregador_app_valor_km' ||
+        item.chave === 'piso_minimo_entregador'
       ) {
         const parsed = Number(item.valor.replace(',', '.'));
         if (!Number.isFinite(parsed) || parsed < 0 || parsed > 500) {
           res.status(400).json({
             error:
-              'As taxas de entrega do app (taxa inicial e valor por km) devem ser números válidos entre 0 e 500.',
+              'Os valores de entrega do app (taxa inicial, valor por km e piso mínimo do entregador) devem ser números válidos entre 0 e 500.',
           });
           return;
         }

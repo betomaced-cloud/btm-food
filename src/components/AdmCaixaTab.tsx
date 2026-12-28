@@ -39,6 +39,7 @@ import {
   Loja,
   Pedido,
   auditOrderFinancialSplit,
+  calculateDriverDeliverySplitCents,
   computeCaixaFinancialSnapshot,
   didPedidoReceiveOnlinePayment,
   formatBRL,
@@ -101,9 +102,12 @@ export interface AdmCaixaTabProps {
   setPixRecebedorInput: (value: string) => void;
   taxaEntregadorPctInput: string;
   setTaxaEntregadorPctInput: (value: string) => void;
+  pisoMinimoEntregadorInput: string;
+  setPisoMinimoEntregadorInput: (value: string) => void;
   taxaLojaPctInput: string;
   setTaxaLojaPctInput: (value: string) => void;
   parsedTaxaEntregadorPreview: number;
+  parsedPisoMinimoEntregadorPreview: number;
   parsedTaxaLojaPreview: number;
   admPlatformRules: GfoodPlatformRules;
   mercadoPagoAndSecuritySlot: React.ReactNode;
@@ -235,9 +239,12 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   setPixRecebedorInput,
   taxaEntregadorPctInput,
   setTaxaEntregadorPctInput,
+  pisoMinimoEntregadorInput,
+  setPisoMinimoEntregadorInput,
   taxaLojaPctInput,
   setTaxaLojaPctInput,
   parsedTaxaEntregadorPreview,
+  parsedPisoMinimoEntregadorPreview,
   parsedTaxaLojaPreview,
   admPlatformRules,
   mercadoPagoAndSecuritySlot,
@@ -1860,8 +1867,13 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   // VIEW: AJUSTE FINANCEIRO (ENGREANGEM NO CANTO SUPERIOR DIREITO DO CAIXA)
   // =========================================================================
   if (ajusteOpen) {
-    const entregaAppCents = Math.round((1000 * parsedTaxaEntregadorPreview) / 100);
-    const entregaDriverCents = Math.max(0, 1000 - entregaAppCents);
+    const entregaPreviewSplit = calculateDriverDeliverySplitCents({
+      freteCents: 1000,
+      taxaEntregadorAppPct: parsedTaxaEntregadorPreview,
+      pisoMinimoEntregador: parsedPisoMinimoEntregadorPreview,
+    });
+    const entregaAppCents = entregaPreviewSplit.ganhoAppEntregaCents;
+    const entregaDriverCents = entregaPreviewSplit.valorEntregadorCents;
     const pedidoAppCents = Math.round((10000 * parsedTaxaLojaPreview) / 100);
     const pedidoLojaCents = Math.max(0, 10000 - pedidoAppCents);
 
@@ -1903,9 +1915,15 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             onSubmit={async (e) => {
               e.preventDefault();
               const entPct = Number(taxaEntregadorPctInput.replace(',', '.').trim());
+              const rawPisoStr = pisoMinimoEntregadorInput.replace(',', '.').trim();
+              const pisoMinimo = rawPisoStr === '' ? Number.NaN : Number(rawPisoStr);
               const lojaPct = Number(taxaLojaPctInput.replace(',', '.').trim());
               if (!Number.isFinite(entPct) || entPct < 0 || entPct > 100) {
                 onNotify('err', 'Informe um percentual válido entre 0 e 100 para o entregador.');
+                return;
+              }
+              if (!Number.isFinite(pisoMinimo) || pisoMinimo < 0 || pisoMinimo > 500) {
+                onNotify('err', 'Informe um piso mínimo do entregador válido entre R$ 0,00 e R$ 500,00.');
                 return;
               }
               if (!Number.isFinite(lojaPct) || lojaPct < 0 || lojaPct > 100) {
@@ -1921,6 +1939,10 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                         {
                           chave: 'taxa_entregador_app_pct',
                           valor: String(Math.round(entPct * 100) / 100),
+                        },
+                        {
+                          chave: 'piso_minimo_entregador',
+                          valor: (Math.round(pisoMinimo * 100) / 100).toFixed(2),
                         },
                         {
                           chave: 'taxa_loja_app_pct',
@@ -1941,8 +1963,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               </h2>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="flex flex-col justify-between">
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   % da loja para o app *
                 </label>
@@ -1960,7 +1982,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   </span>
                 </div>
               </div>
-              <div>
+              <div className="flex flex-col justify-between">
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   % do entregador para o app *
                 </label>
@@ -1978,6 +2000,27 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-extrabold text-slate-500">
                     %
                   </span>
+                </div>
+              </div>
+              <div className="flex flex-col justify-between">
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Piso mínimo do entregador (R$)
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-extrabold text-slate-400">
+                    R$
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    placeholder="5,00"
+                    value={pisoMinimoEntregadorInput}
+                    onChange={(e) =>
+                      setPisoMinimoEntregadorInput(e.target.value.replace(/[^0-9.,]/g, ''))
+                    }
+                    className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 text-xs font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
+                  />
                 </div>
               </div>
             </div>
@@ -2146,21 +2189,28 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
                 {validPreview && (
                   <div className="rounded-lg bg-[#FFF8F3] border border-[#FFD6BA] p-3 space-y-1.5 text-[11px] text-slate-800">
-                    <p className="font-extrabold text-[#FF6A00] uppercase tracking-wide text-[10px]">
-                      Simulação em tempo real (Frete cliente → BTM / Entregador)
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <p className="font-extrabold text-[#FF6A00] uppercase tracking-wide text-[10px]">
+                        Simulação em tempo real (Frete cliente → BTM / Entregador)
+                      </p>
+                      <span className="text-[10px] font-bold text-slate-600 font-mono-num">
+                        {parsedPisoMinimoEntregadorPreview > 0
+                          ? `Piso mínimo: ${formatBRL(parsedPisoMinimoEntregadorPreview)}`
+                          : 'Piso mínimo: desativado (R$ 0,00)'}
+                      </span>
+                    </div>
                     <div className="space-y-1">
                       {simKms.map((km) => {
                         const freteCents = Math.round(
                           (parsedInicial + km * parsedKm) * 100
                         );
-                        const appPartCents = Math.round(
-                          (freteCents * parsedTaxaEntregadorPreview) / 100
-                        );
-                        const driverPartCents = Math.max(
-                          0,
-                          freteCents - appPartCents
-                        );
+                        const split = calculateDriverDeliverySplitCents({
+                          freteCents,
+                          taxaEntregadorAppPct: parsedTaxaEntregadorPreview,
+                          pisoMinimoEntregador: parsedPisoMinimoEntregadorPreview,
+                        });
+                        const appPartCents = split.ganhoAppEntregaCents;
+                        const driverPartCents = split.valorEntregadorCents;
                         return (
                           <div
                             key={km}
@@ -2181,6 +2231,11 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                               <strong className="text-emerald-700">
                                 {formatBRL(driverPartCents / 100)}
                               </strong>
+                              {split.pisoAplicado ? (
+                                <span className="ml-1 text-[10px] font-bold text-emerald-700">
+                                  (piso)
+                                </span>
+                              ) : null}
                             </span>
                           </div>
                         );
