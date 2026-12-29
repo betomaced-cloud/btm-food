@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  FileText,
   Printer,
   RefreshCw,
 } from 'lucide-react';
@@ -33,8 +32,6 @@ export interface LojaFinanceiroMensalCardProps {
   lojaNome?: string;
   pedidos: Pedido[];
   taxaPct?: number;
-  saldoCaixaReceber?: string | number | null;
-  saldoCaixaDevedor?: string | number | null;
 }
 
 export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> = ({
@@ -42,8 +39,6 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
   lojaNome,
   pedidos,
   taxaPct = DEFAULT_TAXA_LOJA_APP_PCT,
-  saldoCaixaReceber = '0.00',
-  saldoCaixaDevedor = '0.00',
 }) => {
   const safeLojaId = Number(lojaId);
   const activeTaxaPct = normalizeFinanceiroTaxaPct(taxaPct);
@@ -154,7 +149,10 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
                 </span>
               </div>
               <p className="text-xs text-neutral-600">
-                Taxa de {currentTaxaLabel}% calculada apenas sobre o subtotal dos produtos. Somente leitura.
+                {currentMonthRow?.status === 'PAGO' &&
+                currentMonthRow.taxaPct !== activeTaxaPct
+                  ? `Taxa aplicada neste fechamento pago: ${currentTaxaLabel}% (taxa atual para pedidos novos: ${formatFinanceiroTaxaPct(activeTaxaPct)}%). Alterar a taxa vale somente para pedidos novos.`
+                  : `Taxa de ${currentTaxaLabel}% calculada apenas sobre o subtotal dos produtos. Alterar a taxa vale somente para pedidos novos.`}
               </p>
             </div>
           </div>
@@ -220,8 +218,6 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
                             lojaId: safeLojaId,
                             lojaNome,
                             row: currentMonthRow,
-                            saldoCaixaReceber,
-                            saldoCaixaDevedor,
                           });
                         }}
                         className="w-full px-3.5 py-2 text-left text-xs font-bold text-neutral-800 hover:bg-[#FFF4EC] hover:text-[#C24A00] inline-flex items-center gap-2 cursor-pointer"
@@ -237,8 +233,6 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
                             lojaId: safeLojaId,
                             lojaNome,
                             row: currentMonthRow,
-                            saldoCaixaReceber,
-                            saldoCaixaDevedor,
                           });
                         }}
                         className="w-full px-3.5 py-2 text-left text-xs font-bold text-neutral-800 hover:bg-[#FFF4EC] hover:text-[#C24A00] inline-flex items-center gap-2 cursor-pointer"
@@ -340,22 +334,6 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
                 <h3 className="text-xs font-extrabold uppercase tracking-wide text-neutral-600">
                   Histórico dos meses anteriores
                 </h3>
-                <button
-                  type="button"
-                  onClick={() =>
-                    exportLojaFinanceiroPdf({
-                      lojaId: safeLojaId,
-                      lojaNome,
-                      row: currentMonthRow,
-                      saldoCaixaReceber,
-                      saldoCaixaDevedor,
-                    })
-                  }
-                  className="text-[11px] font-bold text-[#C24A00] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  Baixar fechamento de {currentMonthRow.label} (PDF A4)
-                </button>
               </div>
               {previousMonths.length === 0 ? (
                 <p className="text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl p-3 text-center">

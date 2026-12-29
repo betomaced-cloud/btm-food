@@ -40,6 +40,7 @@ import {
   Pedido,
   auditOrderFinancialSplit,
   calculateDriverDeliverySplitCents,
+  calculateStoreFeeCents,
   computeCaixaFinancialSnapshot,
   didPedidoReceiveOnlinePayment,
   formatBRL,
@@ -81,10 +82,12 @@ import {
   buildSyncedStoreRepasseMovimentacoes,
   computeStoreUnifiedRepasseSummary,
   formatIsoDateBR,
+  normalizePreservedCaixaMov,
 } from '../lib/financeiro-mensal.ts';
 import {
   fetchAllRepassesForStores,
   payStoreRepasseUnified,
+  repairPreservedStoreRepassesIfNeeded,
 } from '../lib/financeiro-repasses-db.ts';
 
 type CaixaSubTab =
@@ -597,7 +600,10 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   }, [savedAjuste]);
 
   const rawMovimentacoes = useMemo(
-    () => parseCaixaMovimentacoes(data.configuracoes),
+    () =>
+      parseCaixaMovimentacoes(data.configuracoes).map(
+        (m) => normalizePreservedCaixaMov(m).mov
+      ),
     [data.configuracoes]
   );
 
@@ -630,6 +636,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       .catch(() => {
         // Mantém estado atual em caso de oscilação de rede
       });
+    void repairPreservedStoreRepassesIfNeeded();
     return () => {
       cancelled = true;
     };
@@ -2031,7 +2038,13 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     });
     const entregaAppCents = entregaPreviewSplit.ganhoAppEntregaCents;
     const entregaDriverCents = entregaPreviewSplit.valorEntregadorCents;
-    const pedidoAppCents = Math.round((10000 * parsedTaxaLojaPreview) / 100);
+    const pedidoAppCents = calculateStoreFeeCents({
+      subtotalCents: 10000,
+      platformRules: {
+        ...admPlatformRules,
+        taxaLojaAppPct: parsedTaxaLojaPreview,
+      },
+    });
     const pedidoLojaCents = Math.max(0, 10000 - pedidoAppCents);
 
     return (
@@ -2187,7 +2200,11 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 Prévia em tempo real
               </p>
               <p>
-                Pedido de <strong>R$ 100,00</strong>: BTM ganha{' '}
+                Pedido de <strong>R$ 100,00</strong> (taxa{' '}
+                <strong className="font-mono-num text-[#FF6A00]">
+                  {formatPctLabel(parsedTaxaLojaPreview)}%
+                </strong>
+                ): BTM ganha{' '}
                 <strong className="font-mono-num text-[#FF6A00]">
                   {formatBRL(pedidoAppCents / 100)}
                 </strong>{' '}

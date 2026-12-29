@@ -54,7 +54,7 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=20261209" />
     <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=20261209" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261209" />
-    <style>html,body{background-color:#ff6a00}</style>
+    <style>html,body{background-color:#FF6A00;}</style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -191,22 +191,10 @@
 
           var clearStoragePreservingLockout = function () {
             try {
-              var preservedKeys = [
-                'btmfood_login_lockout_v4',
-                'btmfood_persisted_portal_session_v1_LOJA',
-                'btmfood_firebase_active_portal_v1',
-                'btmfood_last_loja_hint_v1',
-                'btm_selected_loja_id_v1',
-              ];
-              var saved = [];
-              for (var i = 0; i < preservedKeys.length; i++) {
-                var k = preservedKeys[i];
-                var v = window.localStorage.getItem(k);
-                if (v !== null) saved.push([k, v]);
-              }
+              var savedLockout = window.localStorage.getItem('btmfood_login_lockout_v4');
               window.localStorage.clear();
-              for (var j = 0; j < saved.length; j++) {
-                window.localStorage.setItem(saved[j][0], saved[j][1]);
+              if (savedLockout) {
+                window.localStorage.setItem('btmfood_login_lockout_v4', savedLockout);
               }
             } catch (_) {}
           };
@@ -255,17 +243,17 @@
         } catch (_) {}
       })();
     </script>
-    <script type="module" crossorigin src="/assets/vite-entry-40_JRiQp.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-COiEfhsA.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-icons-BXpQri5E.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-maps-CjbkhB-u.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-react-CYxoWsPi.js">
-    <link rel="modulepreload" crossorigin href="/assets/preload-helper-7y9sWmk5.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-firebase-DSbB1183.js">
-    <link rel="modulepreload" crossorigin href="/assets/firebase-Ca7jNCMm.js">
-    <link rel="modulepreload" crossorigin href="/assets/btm-W9hWblxO.js">
-    <link rel="modulepreload" crossorigin href="/assets/ClienteAvatar-li-W3h5B.js">
-    <link rel="stylesheet" crossorigin href="/assets/vite-entry-Cc-N2wdj.css">
+    <script type="module" crossorigin src="/assets/vite-entry-C2g2bZKH.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-BtDSRbSq.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-icons-C45YQsRA.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-maps-CUtdbBN4.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-react-BlXTJP7v.js">
+    <link rel="modulepreload" crossorigin href="/assets/preload-helper-BhofnfyO.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-firebase-wIoBt0Tk.js">
+    <link rel="modulepreload" crossorigin href="/assets/firebase-DXTm2kW2.js">
+    <link rel="modulepreload" crossorigin href="/assets/btm-CXFaON_v.js">
+    <link rel="modulepreload" crossorigin href="/assets/ClienteAvatar-CNmSFXrN.js">
+    <link rel="stylesheet" crossorigin href="/assets/vite-entry-DkfOxeF5.css">
   </head>
   <body class="bg-[#FF6A00] text-neutral-900 antialiased">
     <div id="root"></div>

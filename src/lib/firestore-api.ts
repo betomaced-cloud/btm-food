@@ -6934,6 +6934,8 @@ export async function executeFirestoreApi<T = unknown>(
     const logoFinal = String(body.imagemUrl || body.logoDataUrl || '').trim();
     const proprietarioClean = String(body.proprietarioNome ?? '').trim();
     const createdAtIso = nowIso();
+    const createLojaCfgs = await getConfiguracoesFirestore();
+    const activeCreateLojaTaxaPct = parseGfoodPlatformRules(createLojaCfgs).taxaLojaAppPct;
     const loja: Loja = {
       id,
       id_dono: idDono,
@@ -6951,7 +6953,7 @@ export async function executeFirestoreApi<T = unknown>(
       lng: resolvedLng,
       tempoEntrega: String(body.tempoEntrega ?? '30-45 min'),
       taxaEntrega: toFixedMoney(Number(body.taxaEntrega ?? 5)),
-      comissaoPct: String(body.comissaoPct ?? '5'),
+      comissaoPct: String(body.comissaoPct ?? activeCreateLojaTaxaPct),
       saldoReceber: '0.00',
       saldoDevedor: '0.00',
       totalPago: '0.00',

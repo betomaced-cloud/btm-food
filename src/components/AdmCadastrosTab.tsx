@@ -34,6 +34,7 @@ import {
 import {
   formatBRL,
   getDriverVehicleDisplayLabel,
+  parseGfoodPlatformRules,
   type BootstrapData,
   type Cliente,
   type Colaborador,
@@ -1098,7 +1099,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
                       Entrega / Comissão
                     </p>
                     <p className="font-bold text-slate-900 mt-1">
-                      Entregador BTMFood · {selectedProfile.loja.comissaoPct || '5'}%
+                      Entregador BTMFood · {String(parseGfoodPlatformRules(data.configuracoes).taxaLojaAppPct).replace('.', ',')}%
                     </p>
                   </div>
                 )}

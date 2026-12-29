@@ -3359,7 +3359,7 @@ const BtmfoodWorkspace: React.FC = () => {
         });
       },
       onConfiguracoes:
-        enteredPortal === 'ADM'
+        enteredPortal === 'ADM' || enteredPortal === 'LOJA'
           ? (liveConfigs) => {
               latestRealtimeSlicesRef.current.configuracoes = liveConfigs;
               setData((prev) => {

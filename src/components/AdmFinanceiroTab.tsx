@@ -32,6 +32,7 @@ import {
   fetchAdmFinanceiroPedidosAndLojas,
   fetchMonthRepassesForStores,
   payStoreRepasseUnified,
+  repairPreservedStoreRepassesIfNeeded,
 } from '../lib/financeiro-repasses-db.ts';
 
 export interface AdmFinanceiroTabProps {
@@ -92,7 +93,12 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
 
   useEffect(() => {
     void loadDirectOrdersAndStores();
-  }, [loadDirectOrdersAndStores]);
+    if (isMainAdmin) {
+      void repairPreservedStoreRepassesIfNeeded().then((repaired) => {
+        if (repaired) onRepasseChanged?.();
+      });
+    }
+  }, [isMainAdmin, loadDirectOrdersAndStores, onRepasseChanged]);
 
   // Prefere o resultado da busca direta quando ela retorna dados; nunca deixa lista vazia
   // apagar pedidos já carregados em memória pelo painel.
@@ -541,7 +547,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
               <tr className="bg-slate-900 text-white text-[11px] font-bold uppercase">
                 <th className="py-3 px-4">Loja</th>
                 <th className="py-3 px-3 text-right">Subtotal (produtos)</th>
-                <th className="py-3 px-3 text-right">Taxa ({formatFinanceiroTaxaPct(report.taxaPct)}%)</th>
+                <th className="py-3 px-3 text-right">Taxa (atual {formatFinanceiroTaxaPct(report.taxaPct)}%)</th>
                 <th className="py-3 px-3 text-right">Frete (separado)</th>
                 <th className="py-3 px-3 text-right">Repasse</th>
                 <th className="py-3 px-3 text-center">Status</th>
@@ -692,9 +698,9 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
         </div>
         <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
           <span>
-            Fórmula: <strong>Repasse = Subtotal dos produtos − Taxa ({formatFinanceiroTaxaPct(report.taxaPct)}% do subtotal)</strong> ·{' '}
+            Fórmula: <strong>Repasse = Subtotal dos produtos − Taxa do pedido</strong> · Taxa atual para <strong>pedidos novos: {formatFinanceiroTaxaPct(report.taxaPct)}%</strong> ·{' '}
             <strong>Frete separado (não entra na conta da loja)</strong> ·{' '}
-            <strong>Total BTM = Taxa + Frete</strong> · Repasses pagos não são recalculados.
+            <strong>Total BTM = Taxa + Frete</strong> · Repasses pagos e pendentes já formados não são recalculados.
           </span>
           <span>Status de repasse salvo separadamente por loja no banco de dados.</span>
         </div>

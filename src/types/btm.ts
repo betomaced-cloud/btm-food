@@ -1903,7 +1903,7 @@ export const PRICING_CONFIG_KEYS: Array<{
     chave: 'taxa_loja_app_pct',
     defaultValor: '4.9',
     label: '% da loja para o app',
-    hint: 'Percentual descontado sobre o valor do pedido da loja para o app (padrão 4,9%).',
+    hint: 'Percentual descontado sobre o subtotal dos produtos da loja para o app (fonte única editável pelo ADM, vale para pedidos novos).',
   },
   {
     chave: 'taxa_servico_entregador_proprio',
@@ -2684,18 +2684,14 @@ export function calculateOrderPricing(params: {
       0,
       subtotalCents + taxaEntregaCents - descontoCents
     );
-    const commissionPct = Math.min(
-      100,
-      Math.max(
-        0,
-        Number.isFinite(platformRules?.taxaLojaAppPct)
-          ? Number(platformRules?.taxaLojaAppPct)
-          : DELIVERY_OWN_DRIVER_COMMISSION_PCT
-      )
-    );
-    const taxaPedidoLojaCents = Math.round(
-      (subtotalCents * commissionPct) / 100
-    );
+    const taxaPedidoLojaCents = calculateStoreFeeCents({
+      subtotalCents,
+      distanciaKm: safeDist,
+      tipoEntrega,
+      entregadorOrigem,
+      mensalista,
+      platformRules,
+    });
     const ganhoAppEntregaCents = 0;
     const valorEntregadorCents = 0;
     const cupomAbsorvidoAppCents = Math.min(taxaPedidoLojaCents, descontoCents);

@@ -144,8 +144,6 @@ import {
   isPedidoLockedByAppDriver,
   isSupermercadoCategory,
   normalizeStoreSignupCategory,
-  parseAtendimentoSaldoMovs,
-  parseCaixaMovimentacoes,
   parseGfoodPlatformRules,
   DEFAULT_LOJA_HORARIOS_SEMANA,
   LOJA_DIAS_SEMANA_LIST,
@@ -7211,8 +7209,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 lojaNome={loja.nome}
                 pedidos={lojaPedidos}
                 taxaPct={activeCommissionPct}
-                saldoCaixaReceber={loja.saldoReceber}
-                saldoCaixaDevedor={loja.saldoDevedor}
               />
             )}
           </div>

@@ -1339,7 +1339,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     cidade: '',
     estado: '',
     chavePix: '',
-    comissaoPct: '4.9',
+    comissaoPct: '',
     usaEntregadorProprio: false,
     planoMensalista: false,
   });
@@ -1361,7 +1361,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const [lojaFinanceUnlockedPwd, setLojaFinanceUnlockedPwd] = useState<string | null>(
     null
   );
-  const [lojaTaxInput, setLojaTaxInput] = useState('5');
   const [lojaCidadeInput, setLojaCidadeInput] = useState('');
   const [lojaEstadoInput, setLojaEstadoInput] = useState('');
   const [lojaSettleAmount, setLojaSettleAmount] = useState('');
@@ -2855,14 +2854,19 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             runAdmCall={runAdmCall}
             onRefresh={onRefresh}
             onNotify={onNotify}
-            onOpenAddLoja={() => setAddLojaOpen(true)}
+            onOpenAddLoja={() => {
+              setNewLoja((f) => ({
+                ...f,
+                comissaoPct: String(admPlatformRules.taxaLojaAppPct),
+              }));
+              setAddLojaOpen(true);
+            }}
             onExportLojasBackup={() => void handleExportLojasBackup()}
             exportingBackup={exportingBackup}
             onOpenLojaGear={(l) => {
               setLojaGearId(l.id);
               setLojaGearMode('MENU');
               setLojaFinanceUnlockedPwd(null);
-              setLojaTaxInput(String(Number(l.comissaoPct || 5)));
               setLojaCidadeInput(l.cidade || '');
               setLojaEstadoInput(l.estado || '');
               setLojaSettleAmount('');
@@ -6312,7 +6316,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                         cidade: newLoja.cidade.trim(),
                         estado: newLoja.estado.trim().toUpperCase(),
                         chavePix: newLoja.chavePix.trim(),
-                        comissaoPct: Number(newLoja.comissaoPct) || 5,
+                        comissaoPct: admPlatformRules.taxaLojaAppPct,
                         usaEntregadorProprio: false,
                         planoMensalista: newLoja.planoMensalista,
                         ...(resolvedCoords
@@ -6343,7 +6347,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     cidade: lockedCity || '',
                     estado: '',
                     chavePix: '',
-                    comissaoPct: '5',
+                    comissaoPct: String(admPlatformRules.taxaLojaAppPct),
                     usaEntregadorProprio: false,
                     planoMensalista: false,
                   });
@@ -6530,19 +6534,15 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Taxa da Loja (%)
+                    Taxa global ativa (%)
                   </label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    max="50"
-                    value={newLoja.comissaoPct}
-                    onChange={(e) =>
-                      setNewLoja((f) => ({ ...f, comissaoPct: e.target.value }))
-                    }
-                    className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono-num"
-                  />
+                  <div className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 text-xs font-mono-num font-bold text-slate-800 flex items-center justify-between">
+                    <span>{formatPctLabel(admPlatformRules.taxaLojaAppPct)}%</span>
+                    <span className="text-[10px] font-semibold text-slate-500">Global</span>
+                  </div>
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    Definida em Caixa → Ajuste Financeiro.
+                  </p>
                 </div>
               </div>
 
@@ -6625,9 +6625,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     onClick={() => setLojaGearMode('TAXAS')}
                     className="w-full h-10 px-3.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-left text-xs font-bold text-slate-800 flex items-center justify-between"
                   >
-                    <span>Editar taxas da loja (os 5%)</span>
+                    <span>Editar cidade e ver taxa da loja</span>
                     <span className="font-mono-num text-[#FF6A00]">
-                      {Number(activeGearLoja.comissaoPct || 5)}%
+                      {formatPctLabel(admPlatformRules.taxaLojaAppPct)}%
                     </span>
                   </button>
 
@@ -6817,31 +6817,40 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                         apiFetch(`/api/lojas/${activeGearLoja.id}`, {
                           method: 'PATCH',
                           body: JSON.stringify({
-                            comissaoPct: Number(lojaTaxInput),
                             cidade: lojaCidadeInput.trim(),
                             estado: lojaEstadoInput.trim().toUpperCase(),
                           }),
                         }),
-                      'Taxas e localização da loja atualizadas!'
+                      'Localização da loja atualizada!'
                     );
                     if (ok) setLojaGearMode('MENU');
                   }}
                   className="space-y-3"
                 >
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Taxa da Loja (% sobre vendas)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      max="50"
-                      required
-                      value={lojaTaxInput}
-                      onChange={(e) => setLojaTaxInput(e.target.value)}
-                      className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono-num"
-                    />
+                  <div className="rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-slate-700">
+                        Taxa global ativa (% sobre subtotal)
+                      </span>
+                      <span className="text-sm font-extrabold font-mono-num text-[#FF6A00]">
+                        {formatPctLabel(admPlatformRules.taxaLojaAppPct)}%
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-600">
+                      Campo único de edição: <strong>Caixa → Ajuste Financeiro → % da loja para o app</strong>. Vale apenas para pedidos novos (não recalcula pagos nem pendentes já formados).
+                    </p>
+                    {isMainAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLojaGearId(null);
+                          setActiveTab('Caixa');
+                        }}
+                        className="w-full h-8 rounded-lg bg-white border border-[#FFD6BA] hover:bg-[#FFF4EC] text-[11px] font-extrabold text-[#C24A00] cursor-pointer"
+                      >
+                        Ir para Caixa → Ajuste Financeiro
+                      </button>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
@@ -6883,7 +6892,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       disabled={isWorking}
                       className="flex-1 h-9 rounded-lg bg-[#FF6A00] text-white text-xs font-extrabold"
                     >
-                      Salvar Taxa
+                      Salvar Cidade
                     </button>
                   </div>
                 </form>

@@ -1603,7 +1603,7 @@ export function AdmAtendimentosTab({
                   {formatBRL(fromCents(totalTaxaBtmCents))}
                 </p>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Taxa configurada: {Number(loja.comissaoPct || admPlatformRules.taxaLojaAppPct)}%
+                  Taxa configurada: {String(admPlatformRules.taxaLojaAppPct).replace('.', ',')}%
                 </p>
               </div>
               <div className="bg-white border border-orange-100 rounded-2xl p-4 shadow-xs">
@@ -2945,7 +2945,7 @@ export function AdmAtendimentosTab({
                               <strong className="text-[#FF6A00]">
                                 {formatBRL(l.saldoReceber)}
                               </strong>{' '}
-                              · Taxa {Number(l.comissaoPct || admPlatformRules.taxaLojaAppPct)}%
+                              · Taxa {String(admPlatformRules.taxaLojaAppPct).replace('.', ',')}%
                             </p>
                             <AdmLastAccessLine
                               ultimoAcesso={l.ultimoAcesso}

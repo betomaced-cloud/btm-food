@@ -16,6 +16,7 @@ import {
   socios,
 } from './src/db/schema.ts';
 import {
+  DEFAULT_TAXA_LOJA_APP_PCT,
   DRIVER_VEHICLE_OPTIONS,
   DRIVER_VEHICLE_REQUESTS_CONFIG_KEY,
   type DriverVehicleChangeRequest,
@@ -5182,7 +5183,7 @@ app.post('/api/lojas', requireAuth, requireVerifiedEmail, async (req: AuthReques
           ? tempoEntrega.trim()
           : '25-35 min',
       taxaEntrega: Number(taxaEntrega) >= 0 ? Number(taxaEntrega) : 5.0,
-      comissaoPct: Number(comissaoPct) >= 0 ? Number(comissaoPct) : 4.9,
+      comissaoPct: Number(comissaoPct) >= 0 ? Number(comissaoPct) : DEFAULT_TAXA_LOJA_APP_PCT,
       documento: typeof documento === 'string' ? documento.trim() : '',
       email: resolvedEmail,
       senha: senhaTrimmed,

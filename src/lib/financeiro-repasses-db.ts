@@ -25,10 +25,12 @@ import {
 } from '../types/btm.ts';
 import {
   FINANCEIRO_REPASSES_SUBCOLLECTION,
+  PRESERVED_PAID_REPASSES,
   RepasseMensalMap,
   RepasseMensalRecord,
   RepasseMensalStatus,
   RepassePagamentoEntry,
+  applyPreservedRepasseGuard,
   buildFinanceiroPeriodKey,
   buildRepasseCaixaMovId,
   buildRepasseRecordKey,
@@ -39,7 +41,9 @@ import {
   getFinanceiroOrderDate,
   getTodayIsoDateLocal,
   isFinanceiroPaidOrder,
+  needsPreservedRepasseRepair,
   normalizeFinanceiroTaxaPct,
+  normalizePreservedCaixaMov,
   normalizeRepasseDoc,
 } from './financeiro-mensal.ts';
 import {
@@ -557,7 +561,7 @@ export async function payStoreRepasseUnified(
         vendidoCents: state.pendingVendidoCents,
         meuTotalCents: state.pendingMeuTotalCents,
         pedidosCount: state.pendingPedidosCount,
-        taxaPct: activeTaxaPct,
+        taxaPct: state.pendingTaxaPct,
         dataPix: todayIso,
         paidAt: nowIso,
         formaPagamento,
@@ -598,7 +602,7 @@ export async function payStoreRepasseUnified(
         dataPix: todayIso,
         updatedAt: nowIso,
         updatedBy: admNome,
-        taxaPct: activeTaxaPct,
+        taxaPct: state.pendingTaxaPct,
         pedidosCount: sumPedidos,
         subtotalCents: sumSubtotal,
         vendidoCents: sumVendido,
@@ -713,4 +717,67 @@ export async function payStoreRepasseUnified(
     paidTotalAfterCents: afterSummary.paidTotalCents,
     dataPix: todayIso,
   };
+}
+
+let preservedRepairPromise: Promise<boolean> | null = null;
+
+/**
+ * Restaura de forma idempotente (somente ADM, sem zerar saldo nem apagar histórico)
+ * qualquer repasse histórico protegido que tenha sido gravado sem snapshot ou com
+ * valor recalculado errado (ex.: Filial #46126422477 2026-12 em R$ 158,10 -> R$ 161,50).
+ */
+export function repairPreservedStoreRepassesIfNeeded(): Promise<boolean> {
+  if (preservedRepairPromise) return preservedRepairPromise;
+  preservedRepairPromise = (async () => {
+    let anyChanged = false;
+    try {
+      for (const spec of Object.values(PRESERVED_PAID_REPASSES)) {
+        const ref = doc(
+          db,
+          'lojas',
+          String(spec.lojaId),
+          FINANCEIRO_REPASSES_SUBCOLLECTION,
+          spec.periodKey
+        );
+        const snap = await getDoc(ref);
+        if (!snap.exists()) continue;
+        const raw = snap.data() as Record<string, unknown>;
+        if (!needsPreservedRepasseRepair(raw)) continue;
+        const normalized = normalizeRepasseDoc(raw, spec.lojaId, spec.periodKey);
+        if (!normalized) continue;
+        const repaired = applyPreservedRepasseGuard(normalized);
+        await setDoc(ref, {
+          ...repaired,
+          updatedAt: new Date().toISOString(),
+        });
+        anyChanged = true;
+      }
+
+      // Se existir saída PAGAMENTO_LOJA em caixa_movimentacoes gravada como R$ 158,10/159,80
+      // para a Filial em 28/12/2026, corrige apenas o valor/motivo preservando o ID e o histórico.
+      const cfgs = await getConfiguracoesFirestore();
+      const movs = parseCaixaMovimentacoes(cfgs);
+      let movChanged = false;
+      const repairedMovs = movs.map((m) => {
+        const res = normalizePreservedCaixaMov(m);
+        if (res.changed) movChanged = true;
+        return res.mov;
+      });
+      if (movChanged) {
+        await upsertConfiguracoesFirestore([
+          { chave: CAIXA_MOVIMENTACOES_CONFIG_KEY, valor: JSON.stringify(repairedMovs) },
+        ]);
+        anyChanged = true;
+      }
+      return anyChanged;
+    } catch {
+      return false;
+    } finally {
+      // Permite nova verificação se houver atualização manual posterior
+      window.setTimeout(() => {
+        preservedRepairPromise = null;
+      }, 30000);
+    }
+  })();
+  return preservedRepairPromise;
 }

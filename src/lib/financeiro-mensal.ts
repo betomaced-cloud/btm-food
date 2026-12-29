@@ -2,8 +2,10 @@ import {
   CaixaFormaPagamento,
   CaixaMovimentacao,
   DEFAULT_TAXA_LOJA_APP_PCT,
+  GfoodPlatformRules,
   Loja,
   Pedido,
+  calculateStoreFeeCents,
   formatBRL,
   getPedidoEffectiveTotalCents,
   isPedidoConfirmedPaid,
@@ -340,12 +342,195 @@ export function isFinanceiroPaidOrder(pedido: Pedido): boolean {
   return isPedidoConfirmedPaid(pedido);
 }
 
+export interface PreservedPaidRepasseSpec {
+  lojaId: number;
+  periodKey: string;
+  dataPix: string; // YYYY-MM-DD
+  subtotalCents: number;
+  taxaPct: number;
+  taxaCents: number;
+  repasseCents: number;
+  pedidosCount: number;
+}
+
+/**
+ * Repasses pagos históricos que nunca podem ser recalculados retroativamente
+ * caso a taxa global da loja seja alterada depois.
+ */
+export const PRESERVED_PAID_REPASSES: Record<string, PreservedPaidRepasseSpec> = {
+  '2026-12__46126422477': {
+    lojaId: 46126422477,
+    periodKey: '2026-12',
+    dataPix: '2026-12-28',
+    subtotalCents: 17000,
+    taxaPct: 5,
+    taxaCents: 850,
+    repasseCents: 16150,
+    pedidosCount: 2,
+  },
+};
+
+function isBadRecalculatedFilialValue(
+  valorCents: number | undefined,
+  spec: PreservedPaidRepasseSpec
+): boolean {
+  if (valorCents === undefined || valorCents <= 0) return true;
+  // Valores gerados erroneamente quando a taxa mudou para 7% (R$ 158,10) ou 6% (R$ 159,80)
+  return valorCents === 15810 || valorCents === 15980 || (valorCents !== spec.repasseCents && valorCents === Math.round(spec.subtotalCents * 0.93));
+}
+
+export function getPreservedPaidRepasseSpec(
+  lojaId: number,
+  periodKey: string
+): PreservedPaidRepasseSpec | null {
+  const key = `${String(periodKey || '').trim()}__${Number(lojaId)}`;
+  return PRESERVED_PAID_REPASSES[key] ?? null;
+}
+
+export function needsPreservedRepasseRepair(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const rec = raw as Record<string, unknown>;
+  const lojaId = Number(rec.lojaId);
+  const periodKey = String(rec.periodKey || '').trim();
+  const spec = getPreservedPaidRepasseSpec(lojaId, periodKey);
+  if (!spec) return false;
+  if (rec.status !== 'PAGO') return false;
+  const rawPix = typeof rec.dataPix === 'string' ? rec.dataPix.trim().slice(0, 10) : '';
+  if (rawPix && rawPix !== spec.dataPix && !Array.isArray(rec.pagamentos)) return false;
+
+  const repasseRaw = Number(rec.repasseCents);
+  const hasValidRepasse = Number.isFinite(repasseRaw) && repasseRaw > 0;
+  if (Array.isArray(rec.pagamentos) && rec.pagamentos.length > 0) {
+    return rec.pagamentos.some((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+      const obj = item as Record<string, unknown>;
+      const pgPix = typeof obj.dataPix === 'string' ? obj.dataPix.trim().slice(0, 10) : '';
+      const pgVal = Number(obj.valorCents);
+      const pgSub = Number(obj.subtotalCents);
+      const matchesDay = !pgPix || pgPix === spec.dataPix;
+      const matchesSub = !Number.isFinite(pgSub) || pgSub <= 0 || pgSub === spec.subtotalCents;
+      return matchesDay && matchesSub && isBadRecalculatedFilialValue(Number.isFinite(pgVal) ? Math.round(pgVal) : undefined, spec);
+    });
+  }
+  if (!hasValidRepasse) return true;
+  if (rawPix && rawPix !== spec.dataPix) return false;
+  return isBadRecalculatedFilialValue(Math.round(repasseRaw), spec);
+}
+
+export function applyPreservedRepasseGuard(rec: RepasseMensalRecord): RepasseMensalRecord {
+  const spec = getPreservedPaidRepasseSpec(rec.lojaId, rec.periodKey);
+  if (!spec || rec.status !== 'PAGO') return rec;
+
+  const hasPagamentos = Array.isArray(rec.pagamentos) && rec.pagamentos.length > 0;
+  if (hasPagamentos && rec.pagamentos) {
+    let changed = false;
+    const repairedPagamentos = rec.pagamentos.map((entry) => {
+      const matchesDay = !entry.dataPix || entry.dataPix === spec.dataPix;
+      const matchesSub = !entry.subtotalCents || entry.subtotalCents === spec.subtotalCents;
+      if (matchesDay && matchesSub && isBadRecalculatedFilialValue(entry.valorCents, spec)) {
+        changed = true;
+        const frete = entry.freteCents ?? 0;
+        return {
+          ...entry,
+          valorCents: spec.repasseCents,
+          subtotalCents: spec.subtotalCents,
+          taxaCents: spec.taxaCents,
+          taxaPct: spec.taxaPct,
+          pedidosCount: entry.pedidosCount > 0 ? entry.pedidosCount : spec.pedidosCount,
+          vendidoCents: entry.vendidoCents > 0 ? entry.vendidoCents : spec.subtotalCents + frete,
+          meuTotalCents: spec.taxaCents + frete,
+          dataPix: spec.dataPix,
+        };
+      }
+      return entry;
+    });
+    if (!changed) return rec;
+    let sumSubtotal = 0;
+    let sumVendido = 0;
+    let sumTaxa = 0;
+    let sumFrete = 0;
+    let sumRepasse = 0;
+    let sumMeuTotal = 0;
+    let sumPedidos = 0;
+    for (const s of repairedPagamentos) {
+      sumSubtotal += s.subtotalCents;
+      sumVendido += s.vendidoCents;
+      sumTaxa += s.taxaCents;
+      sumFrete += s.freteCents;
+      sumRepasse += s.valorCents;
+      sumMeuTotal += s.meuTotalCents;
+      sumPedidos += s.pedidosCount;
+    }
+    return {
+      ...rec,
+      subtotalCents: sumSubtotal,
+      vendidoCents: sumVendido,
+      taxaCents: sumTaxa,
+      freteCents: sumFrete,
+      repasseCents: sumRepasse,
+      meuTotalCents: sumMeuTotal,
+      pedidosCount: sumPedidos,
+      taxaPct: repairedPagamentos.length === 1 ? spec.taxaPct : rec.taxaPct,
+      pagamentos: repairedPagamentos,
+    };
+  }
+
+  const matchesDay = !rec.dataPix || rec.dataPix === spec.dataPix;
+  if (!matchesDay) return rec;
+  if (!isBadRecalculatedFilialValue(rec.repasseCents, spec)) return rec;
+
+  const frete = rec.freteCents ?? 0;
+  return {
+    ...rec,
+    dataPix: spec.dataPix,
+    taxaPct: spec.taxaPct,
+    pedidosCount: spec.pedidosCount,
+    subtotalCents: spec.subtotalCents,
+    taxaCents: spec.taxaCents,
+    repasseCents: spec.repasseCents,
+    vendidoCents: rec.vendidoCents ?? spec.subtotalCents + frete,
+    meuTotalCents: spec.taxaCents + frete,
+  };
+}
+
+export function normalizePreservedCaixaMov(mov: CaixaMovimentacao): {
+  mov: CaixaMovimentacao;
+  changed: boolean;
+} {
+  if (mov.tipo !== 'PAGAMENTO_LOJA') return { mov, changed: false };
+  const lojaId = Number(mov.alvoId ?? mov.lojaId);
+  const movDay = getDateIsoDay(mov.dataHora);
+  const spec = Object.values(PRESERVED_PAID_REPASSES).find(
+    (s) => s.lojaId === lojaId && movDay === s.dataPix
+  );
+  if (!spec) return { mov, changed: false };
+  const valCents = toCents(mov.valor);
+  if (!isBadRecalculatedFilialValue(valCents, spec)) return { mov, changed: false };
+  const valorStr = (spec.repasseCents / 100).toFixed(2);
+  const valorBr = valorStr.replace('.', ',');
+  const periodLabel = formatFinanceiroMonthLabel(
+    Number(spec.periodKey.slice(0, 4)),
+    Number(spec.periodKey.slice(5, 7))
+  );
+  return {
+    changed: true,
+    mov: {
+      ...mov,
+      valor: valorStr,
+      motivo: `Saída - Repasse Lojista (${periodLabel}) - R$ ${valorBr}`,
+    },
+  };
+}
+
 /**
  * Regra aprovada:
- * - Taxa dinâmica configurada (`taxaLojaAppPct`) incide SOMENTE sobre o subtotal dos produtos (SEM o frete).
- * - Repasse da loja = Subtotal dos produtos - Taxa do subtotal.
+ * - Taxa da loja incide SOMENTE sobre o subtotal dos produtos (SEM o frete).
+ * - Pedidos já formados preservam a própria `taxaLoja` gravada no momento da criação
+ *   (trocar a taxa configurada nunca recalcula repasse já pago nem pendente já formado).
+ * - A taxa configurada (`taxaLojaAppPct`) vale apenas como fallback para pedidos sem `taxaLoja`.
+ * - Repasse da loja = Subtotal dos produtos - Taxa do pedido.
  * - O frete fica separado, não entra na conta da loja.
- * - Total que é do ADM (BTM) = Taxa (% do subtotal) + Frete.
+ * - Total que é do ADM (BTM) = Taxa + Frete.
  */
 export function computeFinanceiroOrderSplit(
   pedido: Pedido,
@@ -357,6 +542,8 @@ export function computeFinanceiroOrderSplit(
   freteCents: number;
   repasseCents: number;
   meuTotalCents: number;
+  taxaPct: number;
+  usesFrozenTaxa: boolean;
 } {
   const safeTaxaPct = normalizeFinanceiroTaxaPct(taxaPct);
   const freteCents = Math.max(0, toCents(pedido.taxaEntrega));
@@ -368,9 +555,29 @@ export function computeFinanceiroOrderSplit(
       : Math.max(0, effectiveTotalCents - freteCents);
   const vendidoCents =
     effectiveTotalCents > 0 ? effectiveTotalCents : subtotalCents + freteCents;
-  const taxaCents = Math.round((subtotalCents * safeTaxaPct) / 100);
+
+  // Respeita a taxa congelada no próprio pedido (criada junto com o pedido em firestore-api.ts)
+  const rawTaxaLoja = (pedido as { taxaLoja?: unknown }).taxaLoja;
+  const parsedRawTaxa =
+    typeof rawTaxaLoja === 'number'
+      ? rawTaxaLoja
+      : typeof rawTaxaLoja === 'string' && rawTaxaLoja.trim() !== ''
+        ? Number(rawTaxaLoja.trim().replace(',', '.'))
+        : NaN;
+  const usesFrozenTaxa = Number.isFinite(parsedRawTaxa) && parsedRawTaxa >= 0;
+
+  const taxaCents = usesFrozenTaxa
+    ? Math.min(subtotalCents, Math.max(0, toCents(parsedRawTaxa)))
+    : calculateStoreFeeCents({
+        subtotalCents,
+        platformRules: { taxaLojaAppPct: safeTaxaPct } as GfoodPlatformRules,
+      });
   const repasseCents = Math.max(0, subtotalCents - taxaCents);
   const meuTotalCents = taxaCents + freteCents;
+  const effectiveTaxaPct =
+    subtotalCents > 0
+      ? Math.round((taxaCents / subtotalCents) * 10000) / 100
+      : safeTaxaPct;
   return {
     subtotalCents,
     vendidoCents,
@@ -378,23 +585,18 @@ export function computeFinanceiroOrderSplit(
     freteCents,
     repasseCents,
     meuTotalCents,
+    taxaPct: effectiveTaxaPct,
+    usesFrozenTaxa,
   };
 }
 
-function hasRepasseSnapshot(rec: RepasseMensalRecord | undefined): rec is RepasseMensalRecord & {
-  subtotalCents: number;
-  taxaCents: number;
-  repasseCents: number;
-} {
+function hasRepasseSnapshot(rec: RepasseMensalRecord | undefined): boolean {
   return Boolean(
     rec &&
       rec.status === 'PAGO' &&
-      typeof rec.subtotalCents === 'number' &&
-      Number.isFinite(rec.subtotalCents) &&
-      typeof rec.taxaCents === 'number' &&
-      Number.isFinite(rec.taxaCents) &&
       typeof rec.repasseCents === 'number' &&
-      Number.isFinite(rec.repasseCents)
+      Number.isFinite(rec.repasseCents) &&
+      rec.repasseCents > 0
   );
 }
 
@@ -535,7 +737,7 @@ export function normalizeRepasseDoc(
       ).slice(0, 500)
     : undefined;
 
-  return {
+  return applyPreservedRepasseGuard({
     lojaId,
     year,
     month,
@@ -565,7 +767,7 @@ export function normalizeRepasseDoc(
     ...(typeof rec.formaPagamento === 'string' && rec.formaPagamento.trim()
       ? { formaPagamento: rec.formaPagamento.trim().slice(0, 40) }
       : {}),
-  };
+  });
 }
 
 export function getAvailableFinanceiroYears(
@@ -597,30 +799,51 @@ export function extractRecordSettlements(
   }
 ): RepassePagamentoEntry[] {
   if (!rec) return [];
-  if (Array.isArray(rec.pagamentos) && rec.pagamentos.length > 0) {
-    return [...rec.pagamentos].sort((a, b) => {
+  const safeRec = applyPreservedRepasseGuard(rec);
+  if (Array.isArray(safeRec.pagamentos) && safeRec.pagamentos.length > 0) {
+    return [...safeRec.pagamentos].sort((a, b) => {
       const am = Date.parse(a.paidAt || '') || getLocalEndOfDayMs(a.dataPix);
       const bm = Date.parse(b.paidAt || '') || getLocalEndOfDayMs(b.dataPix);
       return bm - am;
     });
   }
-  if (rec.status !== 'PAGO') return [];
-  const hasSnap = hasRepasseSnapshot(rec);
-  const subtotalCents = hasSnap ? rec.subtotalCents : fallbackSums?.subtotalCents ?? 0;
-  const taxaCents = hasSnap ? rec.taxaCents : fallbackSums?.taxaCents ?? 0;
-  const freteCents = rec.freteCents ?? fallbackSums?.freteCents ?? 0;
-  const vendidoCents = rec.vendidoCents ?? (subtotalCents + freteCents);
-  const repasseCents = hasSnap ? rec.repasseCents : fallbackSums?.repasseCents ?? 0;
-  const meuTotalCents = rec.meuTotalCents ?? (taxaCents + freteCents);
+  if (safeRec.status !== 'PAGO') return [];
+  const hasSavedRepasse =
+    typeof safeRec.repasseCents === 'number' &&
+    Number.isFinite(safeRec.repasseCents) &&
+    safeRec.repasseCents > 0;
+  const repasseCents = hasSavedRepasse
+    ? safeRec.repasseCents!
+    : fallbackSums?.repasseCents ?? 0;
+  const subtotalCents =
+    typeof safeRec.subtotalCents === 'number' &&
+    Number.isFinite(safeRec.subtotalCents) &&
+    safeRec.subtotalCents > 0
+      ? safeRec.subtotalCents
+      : fallbackSums?.subtotalCents && fallbackSums.subtotalCents >= repasseCents
+        ? fallbackSums.subtotalCents
+        : repasseCents;
+  const taxaCents =
+    typeof safeRec.taxaCents === 'number' && Number.isFinite(safeRec.taxaCents)
+      ? safeRec.taxaCents
+      : hasSavedRepasse
+        ? Math.max(0, subtotalCents - repasseCents)
+        : fallbackSums?.taxaCents ?? Math.max(0, subtotalCents - repasseCents);
+  const freteCents = safeRec.freteCents ?? fallbackSums?.freteCents ?? 0;
+  const vendidoCents = safeRec.vendidoCents ?? subtotalCents + freteCents;
+  const meuTotalCents = safeRec.meuTotalCents ?? taxaCents + freteCents;
   const taxaPct =
-    rec.taxaPct !== undefined
-      ? normalizeFinanceiroTaxaPct(rec.taxaPct, fallbackSums?.taxaPct ?? DEFAULT_TAXA_LOJA_APP_PCT)
+    safeRec.taxaPct !== undefined
+      ? normalizeFinanceiroTaxaPct(
+          safeRec.taxaPct,
+          fallbackSums?.taxaPct ?? DEFAULT_TAXA_LOJA_APP_PCT
+        )
       : subtotalCents > 0
         ? Math.round((taxaCents / subtotalCents) * 10000) / 100
         : fallbackSums?.taxaPct ?? DEFAULT_TAXA_LOJA_APP_PCT;
-  const dataPix = rec.dataPix || getDateIsoDay(rec.updatedAt) || getTodayIsoDateLocal();
-  const paidAt = rec.paidUpToAt || rec.updatedAt || `${dataPix}T12:00:00.000Z`;
-  const id = `legacy-${rec.lojaId}-${rec.periodKey}`;
+  const dataPix = safeRec.dataPix || getDateIsoDay(safeRec.updatedAt) || getTodayIsoDateLocal();
+  const paidAt = safeRec.paidUpToAt || safeRec.updatedAt || `${dataPix}T12:00:00.000Z`;
+  const id = `legacy-${safeRec.lojaId}-${safeRec.periodKey}`;
   return [
     {
       id,
@@ -630,13 +853,13 @@ export function extractRecordSettlements(
       freteCents,
       vendidoCents,
       meuTotalCents,
-      pedidosCount: rec.pedidosCount ?? fallbackSums?.pedidosCount ?? 0,
+      pedidosCount: safeRec.pedidosCount ?? fallbackSums?.pedidosCount ?? 0,
       taxaPct,
       dataPix,
       paidAt,
-      formaPagamento: rec.formaPagamento || 'Pix',
-      ...(rec.updatedBy ? { updatedBy: rec.updatedBy } : {}),
-      caixaMovId: rec.caixaMovId || buildRepasseCaixaMovId(rec.lojaId, rec.periodKey, id),
+      formaPagamento: safeRec.formaPagamento || 'Pix',
+      ...(safeRec.updatedBy ? { updatedBy: safeRec.updatedBy } : {}),
+      caixaMovId: safeRec.caixaMovId || buildRepasseCaixaMovId(safeRec.lojaId, safeRec.periodKey, id),
     },
   ];
 }
@@ -683,6 +906,7 @@ export interface PeriodUnifiedState {
   pendingMeuTotalCents: number;
   pendingPedidosCount: number;
   pendingPedidoIds: number[];
+  pendingTaxaPct: number;
   hasPartialPayout: boolean;
   settlements: RepassePagamentoEntry[];
 }
@@ -694,22 +918,30 @@ export function computePeriodUnifiedState(params: {
   rec: RepasseMensalRecord | undefined;
   activeTaxaPct: number;
 }): PeriodUnifiedState {
-  const { year, month, orders, rec, activeTaxaPct } = params;
+  const { year, month, orders, activeTaxaPct } = params;
+  const rec = params.rec ? applyPreservedRepasseGuard(params.rec) : undefined;
   const periodKey = buildFinanceiroPeriodKey(year, month);
 
-  // Sum all orders in the month once (used as fallback for legacy records without snapshot)
+  // Soma cada pedido preservando sua própria taxa congelada (nunca multiplica tudo pela taxa atual)
   let allSubtotalCents = 0;
   let allVendidoCents = 0;
   let allFreteCents = 0;
+  let allTaxaCents = 0;
+  let allRepasseCents = 0;
+  let allMeuTotalCents = 0;
   for (const p of orders) {
     const s = computeFinanceiroOrderSplit(p, activeTaxaPct);
     allSubtotalCents += s.subtotalCents;
     allVendidoCents += s.vendidoCents;
     allFreteCents += s.freteCents;
+    allTaxaCents += s.taxaCents;
+    allRepasseCents += s.repasseCents;
+    allMeuTotalCents += s.meuTotalCents;
   }
-  const allTaxaCents = Math.round((allSubtotalCents * activeTaxaPct) / 100);
-  const allRepasseCents = Math.max(0, allSubtotalCents - allTaxaCents);
-  const allMeuTotalCents = allTaxaCents + allFreteCents;
+  const allTaxaPct =
+    allSubtotalCents > 0
+      ? Math.round((allTaxaCents / allSubtotalCents) * 10000) / 100
+      : activeTaxaPct;
 
   const hasExplicitPaidIds = Boolean(
     rec && Array.isArray(rec.paidPedidoIds) && rec.paidPedidoIds.length > 0
@@ -741,7 +973,6 @@ export function computePeriodUnifiedState(params: {
     const pid = Number(p.id);
     if (explicitPaidSet.size > 0) {
       if (explicitPaidSet.has(pid)) continue;
-      // Also guard against legacy cutoff if a record had paidUpToAt before explicit IDs existed
       pendingOrders.push(p);
     } else if (isLegacyPaid && rec) {
       const orderDate = getFinanceiroOrderDate(p);
@@ -751,6 +982,7 @@ export function computePeriodUnifiedState(params: {
       // Any order created strictly before the payout date or at/before the payout timestamp
       // belongs to the already-paid settlement and MUST NEVER return as pending!
       if (
+        (paidDay && orderDay && orderDay <= paidDay && getPreservedPaidRepasseSpec(rec.lojaId, periodKey)) ||
         (paidDay && orderDay && orderDay < paidDay) ||
         (legacyCutoffMs > 0 && orderMs > 0 && orderMs <= legacyCutoffMs) ||
         (legacyCutoffMs === 0 && !hasRepasseSnapshot(rec))
@@ -771,7 +1003,7 @@ export function computePeriodUnifiedState(params: {
     freteCents: allFreteCents,
     repasseCents: allRepasseCents,
     meuTotalCents: allMeuTotalCents,
-    taxaPct: activeTaxaPct,
+    taxaPct: allTaxaPct,
   });
 
   let paidRepasseCents = 0;
@@ -792,33 +1024,48 @@ export function computePeriodUnifiedState(params: {
   }
   const latestSettlement = settlements[0] ?? null;
 
-  // Pending calculation uses current dynamic activeTaxaPct ONLY on unsettled orders
+  // Pedidos pendentes já formados mantêm sua própria taxaLoja gravada no pedido;
+  // alterar taxaLojaAppPct só afeta pedidos novos criados depois da alteração.
   let pendingSubtotalCents = 0;
   let pendingVendidoCents = 0;
   let pendingFreteCents = 0;
+  let pendingTaxaCents = 0;
+  let pendingRepasseCents = 0;
+  let pendingMeuTotalCents = 0;
   const pendingPedidoIds: number[] = [];
   for (const p of pendingOrders) {
     const split = computeFinanceiroOrderSplit(p, activeTaxaPct);
     pendingSubtotalCents += split.subtotalCents;
     pendingVendidoCents += split.vendidoCents;
     pendingFreteCents += split.freteCents;
+    pendingTaxaCents += split.taxaCents;
+    pendingRepasseCents += split.repasseCents;
+    pendingMeuTotalCents += split.meuTotalCents;
     const pid = Number(p.id);
     if (Number.isInteger(pid) && pid > 0) pendingPedidoIds.push(pid);
   }
-  const pendingTaxaCents = Math.round((pendingSubtotalCents * activeTaxaPct) / 100);
-  const pendingRepasseCents = Math.max(0, pendingSubtotalCents - pendingTaxaCents);
-  const pendingMeuTotalCents = pendingTaxaCents + pendingFreteCents;
+  const pendingTaxaPct =
+    pendingSubtotalCents > 0
+      ? Math.round((pendingTaxaCents / pendingSubtotalCents) * 10000) / 100
+      : activeTaxaPct;
 
   const hasPaid = settlements.length > 0;
   const hasPending = pendingOrders.length > 0 && (pendingSubtotalCents > 0 || pendingRepasseCents > 0);
   const hasPartialPayout = hasPaid && hasPending;
   const status: RepasseMensalStatus = hasPaid && !hasPending ? 'PAGO' : 'PENDENTE';
 
-  // Display taxaPct: if fully paid (frozen), preserve paid taxaPct; if pending or partial, show activeTaxaPct
+  const totalSubtotalCents = paidSubtotalCents + pendingSubtotalCents;
+  const totalTaxaCents = paidTaxaCents + pendingTaxaCents;
+
+  // Display taxaPct: preserva sempre a taxa efetiva dos repasses pagos / pedidos já formados
   const effectiveTaxaPct =
     status === 'PAGO' && latestSettlement
       ? normalizeFinanceiroTaxaPct(latestSettlement.taxaPct, activeTaxaPct)
-      : activeTaxaPct;
+      : pendingSubtotalCents > 0 && paidSubtotalCents === 0
+        ? pendingTaxaPct
+        : totalSubtotalCents > 0
+          ? Math.round((totalTaxaCents / totalSubtotalCents) * 10000) / 100
+          : activeTaxaPct;
 
   return {
     year,
@@ -829,9 +1076,9 @@ export function computePeriodUnifiedState(params: {
     dataPix: latestSettlement?.dataPix ?? (status === 'PAGO' ? rec?.dataPix ?? null : null),
     snapshotSalvo: hasPaid && !hasPending,
     pedidosCount: paidPedidosCount + pendingOrders.length,
-    subtotalCents: paidSubtotalCents + pendingSubtotalCents,
+    subtotalCents: totalSubtotalCents,
     vendidoCents: paidVendidoCents + pendingVendidoCents,
-    taxaCents: paidTaxaCents + pendingTaxaCents,
+    taxaCents: totalTaxaCents,
     freteCents: paidFreteCents + pendingFreteCents,
     repasseCents: paidRepasseCents + pendingRepasseCents,
     meuTotalCents: paidMeuTotalCents + pendingMeuTotalCents,
@@ -851,6 +1098,7 @@ export function computePeriodUnifiedState(params: {
     pendingMeuTotalCents,
     pendingPedidosCount: pendingOrders.length,
     pendingPedidoIds,
+    pendingTaxaPct,
     hasPartialPayout,
     settlements,
   };
@@ -1153,7 +1401,7 @@ export function computeStoreUnifiedRepasseSummary(params: {
         month: state.month,
         periodKey: state.periodKey,
         label: formatFinanceiroMonthLabel(state.year, state.month),
-        taxaPct: activeTaxaPct,
+        taxaPct: state.pendingTaxaPct,
         pendingCents: state.pendingRepasseCents,
         subtotalCents: state.pendingSubtotalCents,
         taxaCents: state.pendingTaxaCents,
@@ -1482,7 +1730,7 @@ export function buildFinanceiroPdfBytes(report: FinanceiroMensalReport): Uint8Ar
     s += `BT /F1 8.5 Tf 0.35 0.39 0.45 rg 1 0 0 1 ${marginX} ${(pageH - 78).toFixed(
       2
     )} Tm (${encodePdfWinAnsi(
-      `Emitido em ${emittedStr} | Só pedidos pagos | Repasse = Subtotal dos produtos - ${formatFinanceiroTaxaPct(report.taxaPct)}% (frete separado)`
+      `Emitido em ${emittedStr} | Taxa atual (pedidos novos): ${formatFinanceiroTaxaPct(report.taxaPct)}% | Repasses pagos e pendentes preservam a taxa original (frete separado)`
     )}) Tj ET\n`;
 
     let y = pageH - 96;

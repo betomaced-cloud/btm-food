@@ -1,5 +1,6 @@
 // BTMFood Unified PWA Service Worker — Offline Shell + Web Push Notifications (Cliente, Loja & Entregador)
-const CACHE_NAME = 'btmfood-pwa-v7';
+const CACHE_NAME = 'btmfood-pwa-v8';
+
 const APP_SHELL_URLS = [
   '/',
   '/cliente',
@@ -72,7 +73,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first with cache fallback for static assets
+  // Network-first with cache fallback for JS/CSS bundles so published updates appear immediately
+  if (url.pathname.endsWith('.js') || url.pathname.endsWith('.css') || url.pathname.endsWith('.mjs')) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // Cache-first with background refresh for immutable media/audio assets
   if (
     url.pathname.startsWith('/assets/') ||
     url.pathname.endsWith('.png') ||
