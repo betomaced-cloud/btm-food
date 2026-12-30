@@ -561,6 +561,12 @@ const BtmfoodWorkspace: React.FC = () => {
     return null;
   });
   const [enteredPortal, setEnteredPortal] = useState<AppMode | null>(null);
+  const [lojaPcChromeHidden, setLojaPcChromeHidden] = useState(false);
+  useEffect(() => {
+    if (enteredPortal !== 'LOJA') {
+      setLojaPcChromeHidden(false);
+    }
+  }, [enteredPortal]);
   const pendingPortalRef = useRef<AppMode | null>(null);
   const [enteringSplashPortal, setEnteringSplashPortal] =
     useState<AppMode | null>(null);
@@ -8457,7 +8463,11 @@ const BtmfoodWorkspace: React.FC = () => {
     >
       {/* Continuous Orange Header ([LOGO] BTMFOOD for ADM) — oculto durante verificação por e-mail e reconhecimento facial do entregador */}
       {!isEntregadorFaceGateActive && (
-      <header className="sticky top-0 z-40 w-full bg-[#FF6A00] text-white">
+      <header
+        className={`sticky top-0 z-40 w-full bg-[#FF6A00] text-white ${
+          enteredPortal === 'LOJA' && lojaPcChromeHidden ? 'lg:hidden' : ''
+        }`}
+      >
         {isAdmPortal ? (
           <div className="max-w-[1440px] mx-auto px-2.5 sm:px-5 h-12 sm:h-13 flex items-center justify-between gap-1.5 sm:gap-3">
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -9043,6 +9053,7 @@ const BtmfoodWorkspace: React.FC = () => {
                   userEmail={activeUserEmail}
                   maintenanceConfig={maintenanceConfig}
                   apiFetch={apiFetch}
+                  onPcChromeHiddenChange={setLojaPcChromeHidden}
                   menuSignal={
                     menuSignal &&
                     (menuSignal.type === 'LOJA_HOME' ||
