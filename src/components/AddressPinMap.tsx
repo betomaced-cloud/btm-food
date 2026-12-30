@@ -40,6 +40,7 @@ interface AddressPinMapProps {
   pinLabel?: string;
   title?: string;
   helperText?: string;
+  hideGpsButton?: boolean;
 }
 
 function roundCoord(n: number): number {
@@ -87,6 +88,7 @@ const GoogleMapPinPicker: React.FC<{
   onUserPinChange: (coords: PinCoords) => void;
   onPanDone: () => void;
   onRecenterClick: () => void;
+  hideGpsButton?: boolean;
 }> = ({
   value,
   panTarget,
@@ -95,6 +97,7 @@ const GoogleMapPinPicker: React.FC<{
   onUserPinChange,
   onPanDone,
   onRecenterClick,
+  hideGpsButton = false,
 }) => {
   const apiStatus = useApiLoadingStatus();
   const safeLat = Number.isFinite(value.lat) ? value.lat : ALEGRE_ES_CENTER.lat;
@@ -141,7 +144,9 @@ const GoogleMapPinPicker: React.FC<{
             Não foi possível carregar o Google Maps agora.
           </p>
           <p className="text-[11px] text-neutral-600 max-w-xs">
-            Verifique sua conexão com a internet ou use o botão de GPS acima para puxar sua localização exata.
+            {hideGpsButton
+              ? 'Verifique sua conexão com a internet para carregar o mapa e marcar o ponto exato.'
+              : 'Verifique sua conexão com a internet ou use o botão de GPS acima para puxar sua localização exata.'}
           </p>
         </div>
       ) : (
@@ -224,8 +229,14 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
   onManualPinChange,
   pinLabel = 'Sua casa aqui',
   title = 'Localização exata no mapa',
-  helperText = 'Digite o CEP, puxe o GPS ou toque/arraste o alfinete no mapa se o endereço cair em local diferente.',
+  helperText,
+  hideGpsButton = false,
 }) => {
+  const effectiveHelperText =
+    helperText ??
+    (hideGpsButton
+      ? 'Digite o CEP ou toque/arraste o alfinete no mapa se o endereço cair em local diferente.'
+      : 'Digite o CEP, puxe o GPS ou toque/arraste o alfinete no mapa se o endereço cair em local diferente.');
   const safeValue: PinCoords = {
     lat: Number.isFinite(value.lat) ? value.lat : ALEGRE_ES_CENTER.lat,
     lng: Number.isFinite(value.lng) ? value.lng : ALEGRE_ES_CENTER.lng,
@@ -371,36 +382,47 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
             <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
             <span>{title}</span>
           </p>
-          <p className="text-[11px] text-neutral-500 mt-0.5">{helperText}</p>
+          <p className="text-[11px] text-neutral-500 mt-0.5">{effectiveHelperText}</p>
         </div>
-        <button
-          type="button"
-          disabled={gpsBusy}
-          onClick={handleUseGps}
-          className={`h-9 px-3 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60 transition-colors ${
-            waitingRealLocation
-              ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs w-full sm:w-auto'
-              : 'bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00]'
-          }`}
-        >
-          <Crosshair
-            className={`w-3.5 h-3.5 ${gpsBusy ? 'animate-spin' : ''}`}
-          />
-          {gpsBusy
-            ? 'Puxando localização real...'
-            : waitingRealLocation
-            ? 'Puxar localização real (GPS)'
-            : 'Atualizar localização (GPS)'}
-        </button>
+        {!hideGpsButton && (
+          <button
+            type="button"
+            disabled={gpsBusy}
+            onClick={handleUseGps}
+            className={`h-9 px-3 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60 transition-colors ${
+              waitingRealLocation
+                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs w-full sm:w-auto'
+                : 'bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00]'
+            }`}
+          >
+            <Crosshair
+              className={`w-3.5 h-3.5 ${gpsBusy ? 'animate-spin' : ''}`}
+            />
+            {gpsBusy
+              ? 'Puxando localização real...'
+              : waitingRealLocation
+              ? 'Puxar localização real (GPS)'
+              : 'Atualizar localização (GPS)'}
+          </button>
+        )}
       </div>
 
       {waitingRealLocation && (
         <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-bold text-amber-900 flex items-start gap-2">
           <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
           <span>
-            Digite o <strong>CEP</strong> acima, toque em{' '}
-            <strong>Puxar localização real (GPS)</strong> ou{' '}
-            <strong>espete o alfinete diretamente no mapa</strong> para confirmar o ponto exato.
+            {hideGpsButton ? (
+              <>
+                Informe o <strong>CEP</strong> ou{' '}
+                <strong>espete o alfinete diretamente no mapa</strong> para confirmar o ponto exato.
+              </>
+            ) : (
+              <>
+                Digite o <strong>CEP</strong> acima, toque em{' '}
+                <strong>Puxar localização real (GPS)</strong> ou{' '}
+                <strong>espete o alfinete diretamente no mapa</strong> para confirmar o ponto exato.
+              </>
+            )}
           </span>
         </div>
       )}
@@ -421,6 +443,7 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
           onUserPinChange={emitUserPinChange}
           onPanDone={clearPanTarget}
           onRecenterClick={handleRecenter}
+          hideGpsButton={hideGpsButton}
         />
       ) : (
         <div
@@ -451,7 +474,9 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
           <span className="text-emerald-700 font-bold">{sourceOkText}</span>
         ) : waitingRealLocation ? (
           <span className="font-bold text-amber-800">
-            Marque no mapa, informe o CEP ou puxe o GPS
+            {hideGpsButton
+              ? 'Marque no mapa ou informe o CEP'
+              : 'Marque no mapa, informe o CEP ou puxe o GPS'}
           </span>
         ) : null}
       </div>

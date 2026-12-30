@@ -24,7 +24,6 @@ import {
   HeartHandshake,
   Home,
   Loader2,
-  LocateFixed,
   Lock,
   Mail,
   MapPin,
@@ -50,7 +49,14 @@ import {
   X,
 } from 'lucide-react';
 import { PasswordInput } from './PortalChrome.tsx';
-import { CepAddressInput } from './CepAddressFields.tsx';
+import {
+  CepAddressInput,
+  composeAddressFromParts,
+  formatCepMask,
+  geocodeBrazilianAddressClient,
+  lookupCepAddress,
+  stripCepDigits,
+} from './CepAddressFields.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { isAiStudioEditMode } from '../lib/runtime-mode.ts';
 import {
@@ -410,8 +416,102 @@ function resolveCoordsForAddressText(
   };
 }
 
+interface StructuredAddressDraft {
+  cep: string;
+  rua: string;
+  numero: string;
+  bairro: string;
+  complemento: string;
+  referencia: string;
+  cidade: string;
+  uf: string;
+}
+
+function emptyStructuredAddressDraft(): StructuredAddressDraft {
+  return {
+    cep: '',
+    rua: '',
+    numero: '',
+    bairro: '',
+    complemento: '',
+    referencia: '',
+    cidade: '',
+    uf: '',
+  };
+}
+
+function parseAddressIntoDraft(raw: string): StructuredAddressDraft {
+  const base = emptyStructuredAddressDraft();
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return base;
+
+  let working = trimmed;
+  const cepMatch =
+    working.match(/\bCEP\s*(\d{5}-?\d{3})\b/i) ||
+    working.match(/\b(\d{5}-\d{3})\b/);
+  if (cepMatch) {
+    base.cep = formatCepMask(cepMatch[1]);
+    working = working.replace(cepMatch[0], '');
+  }
+
+  const refMatch = working.match(/(?:^|\s*-\s*)Ref\.\s*:\s*(.+?)(?=\s*-\s*|$)/i);
+  if (refMatch) {
+    base.referencia = refMatch[1].trim();
+    working = working.replace(refMatch[0], '');
+  }
+
+  const parts = working
+    .split(/\s*-\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length === 0) return base;
+
+  const last = parts[parts.length - 1];
+  const cityUfMatch = last.match(/^(.+?)\s*\/\s*([A-Z]{2})$/i);
+  if (cityUfMatch) {
+    base.cidade = cityUfMatch[1].trim();
+    base.uf = cityUfMatch[2].trim().toUpperCase();
+    parts.pop();
+  }
+
+  if (parts.length > 0) {
+    const first = parts.shift()!;
+    const commaIdx = first.lastIndexOf(',');
+    if (commaIdx > 0) {
+      base.rua = first.slice(0, commaIdx).trim();
+      base.numero = first.slice(commaIdx + 1).trim();
+    } else {
+      base.rua = first;
+    }
+  }
+
+  if (parts.length === 1) {
+    base.bairro = parts[0];
+  } else if (parts.length >= 2) {
+    base.complemento = parts[0];
+    base.bairro = parts[1];
+  }
+  return base;
+}
+
+function composeStructuredAddressDraft(d: StructuredAddressDraft): string {
+  const base = composeAddressFromParts({
+    logradouro: d.rua,
+    numero: d.numero,
+    complemento: d.complemento,
+    bairro: d.bairro,
+    cidade: d.cidade,
+    uf: d.uf,
+    cep: d.cep,
+  });
+  const ref = d.referencia.trim();
+  if (!ref) return base;
+  return base ? `${base} - Ref.: ${ref}` : `Ref.: ${ref}`;
+}
+
 interface ActiveAddressChoice {
-  mode: 'SAVED' | 'GPS';
+  mode: 'SAVED';
   addressId?: string;
   endereco: string;
   lat: number;
@@ -426,10 +526,16 @@ function readActiveAddressChoice(clienteId?: number | null): ActiveAddressChoice
   try {
     const raw = window.localStorage.getItem(getActiveAddressChoiceKey(clienteId));
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ActiveAddressChoice>;
+    const parsed = JSON.parse(raw) as {
+      mode?: unknown;
+      addressId?: unknown;
+      endereco?: unknown;
+      lat?: unknown;
+      lng?: unknown;
+    };
     if (
       parsed &&
-      (parsed.mode === 'SAVED' || parsed.mode === 'GPS') &&
+      parsed.mode === 'SAVED' &&
       typeof parsed.endereco === 'string' &&
       typeof parsed.lat === 'number' &&
       typeof parsed.lng === 'number' &&
@@ -437,7 +543,7 @@ function readActiveAddressChoice(clienteId?: number | null): ActiveAddressChoice
       Number.isFinite(parsed.lng)
     ) {
       return {
-        mode: parsed.mode,
+        mode: 'SAVED',
         addressId: typeof parsed.addressId === 'string' ? parsed.addressId : undefined,
         endereco: parsed.endereco,
         lat: parsed.lat,
@@ -1118,8 +1224,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [showBalance, setShowBalance] = useState(true);
   const [savedAddresses, setSavedAddresses] = useState<SavedClientAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string>('');
-  const [addressMode, setAddressMode] = useState<'SAVED' | 'GPS'>('SAVED');
-  const addressModeRef = useRef<'SAVED' | 'GPS'>('SAVED');
+  const [addressMode, setAddressMode] = useState<'SAVED'>('SAVED');
+  const addressModeRef = useRef<'SAVED'>('SAVED');
   useEffect(() => {
     addressModeRef.current = addressMode;
   }, [addressMode]);
@@ -1137,11 +1243,17 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [quickAddrLocationSource, setQuickAddrLocationSource] = useState<
     'gps' | 'cep' | 'address' | 'pin' | null
   >(null);
-  const [gpsLocatingNow, setGpsLocatingNow] = useState(false);
   const [enderecosEditorOpen, setEnderecosEditorOpen] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState<string | 'NEW'>('NEW');
   const [addressApelidoDraft, setAddressApelidoDraft] = useState('');
   const [addressDraft, setAddressDraft] = useState('');
+  const [structuredAddr, setStructuredAddr] = useState<StructuredAddressDraft>(
+    emptyStructuredAddressDraft
+  );
+  const [addrCepBusy, setAddrCepBusy] = useState(false);
+  const [addrCepError, setAddrCepError] = useState<string | null>(null);
+  const addrGeocodeTimerRef = useRef<number | null>(null);
+  const addrGeocodeSeqRef = useRef(0);
   const [editAddrPinCoords, setEditAddrPinCoords] = useState<PinCoords>(
     ALEGRE_ES_CENTER
   );
@@ -1399,11 +1511,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             lng: pos.coords.longitude,
           };
           setClientGpsCoords(coords);
-          if (
-            applyToDestination ||
-            addressModeRef.current === 'GPS' ||
-            !customEnderecoRef.current
-          ) {
+          if (applyToDestination) {
             setDestinoCoords(coords);
           }
           setGpsStatus('granted');
@@ -1435,9 +1543,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           lng: pos.coords.longitude,
         };
         setClientGpsCoords(coords);
-        if (addressModeRef.current === 'GPS') {
-          setDestinoCoords(coords);
-        }
         setGpsStatus('granted');
         const prev = lastResolvedGpsCoordsRef.current;
         const movedEnough =
@@ -1537,7 +1642,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     return () => window.clearInterval(timer);
   }, [emailChangeCooldown]);
 
-  const openEnderecosScreen = useCallback(() => {
+  const openEnderecosScreen = useCallback((openNewEditor = false) => {
     if (isGuestMode) {
       onRequireLogin?.();
       return;
@@ -1546,13 +1651,25 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       savedAddresses.find((a) => a.id === selectedAddressId) ??
       savedAddresses[0] ??
       null;
-    if (activeAddr) {
+    setAddrCepError(null);
+    if (openNewEditor) {
+      setEditingAddressId('NEW');
+      setAddressApelidoDraft('');
+      setAddressDraft('');
+      setStructuredAddr(emptyStructuredAddressDraft());
+      setEstradaDeChaoDraft(Boolean(myCliente?.estradaDeChaoTravada));
+      setEditAddrPinCoords(destinoCoords);
+      setEditAddrPinMoved(false);
+      setEditAddrRealLocationOk(false);
+      setEditAddrLocationSource(null);
+    } else if (activeAddr) {
       const kind = detectAddressKind(activeAddr);
       setEditingAddressId(activeAddr.id);
       setAddressApelidoDraft(
         kind === 'CASA' ? 'Casa' : kind === 'TRABALHO' ? 'Trabalho' : activeAddr.apelido
       );
       setAddressDraft(activeAddr.endereco);
+      setStructuredAddr(parseAddressIntoDraft(activeAddr.endereco));
       setEstradaDeChaoDraft(Boolean(activeAddr.estradaDeChao));
       setEditAddrPinCoords({ lat: activeAddr.lat, lng: activeAddr.lng });
       setEditAddrPinMoved(false);
@@ -1568,7 +1685,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     } else {
       setEditingAddressId('casa');
       setAddressApelidoDraft('Casa');
-      setAddressDraft(customEndereco || myCliente?.enderecoPadrao || '');
+      setAddressDraft('');
+      setStructuredAddr(emptyStructuredAddressDraft());
       setEstradaDeChaoDraft(Boolean(myCliente?.estradaDeChao));
       setEditAddrPinCoords(destinoCoords);
       setEditAddrPinMoved(false);
@@ -1577,9 +1695,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     }
     setCidadeCapitalDraft(false);
     setAddressSavedMsg(null);
-    setEnderecosEditorOpen(false);
+    setEnderecosEditorOpen(openNewEditor);
     setActiveMenuScreen('enderecos');
-  }, [isGuestMode, onRequireLogin, savedAddresses, selectedAddressId, customEndereco, myCliente, destinoCoords]);
+  }, [isGuestMode, onRequireLogin, savedAddresses, selectedAddressId, myCliente, destinoCoords]);
 
   const lastProcessedMenuTickRef = useRef<number | null>(null);
   const openPerfilScreenRef = useRef(openPerfilScreen);
@@ -1831,13 +1949,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     }
 
     setSavedAddresses(parsed);
-    if (savedChoice?.mode === 'GPS') {
-      setAddressMode('GPS');
-      setSelectedAddressId('');
-      setCustomEndereco(savedChoice.endereco || cli.enderecoPadrao || 'Minha localização atual (GPS)');
-      setDestinoCoords({ lat: savedChoice.lat, lng: savedChoice.lng });
-      setEstradaDeChaoDraft(Boolean(cli.estradaDeChaoTravada || cli.estradaDeChao));
-    } else if (matched) {
+    if (matched) {
       const resolved = resolveCoordsForAddressText(
         matched.endereco || cli.enderecoPadrao,
         visibleLojas,
@@ -1850,6 +1962,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setEstradaDeChaoDraft(
         cli.estradaDeChaoTravada ? true : Boolean(matched.estradaDeChao)
       );
+    } else {
+      setAddressMode('SAVED');
+      setSelectedAddressId('');
+      setCustomEndereco('');
     }
     setCidadeCapitalDraft(false);
   }, [activeCliente?.id, myCliente?.id, activeCliente?.estradaDeChaoTravada]);
@@ -1947,123 +2063,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     ]
   );
 
-  const handleUseCurrentGpsAddress = useCallback(() => {
-    if (!navigator.geolocation) {
-      onNotify?.('err', 'GPS não disponível neste dispositivo.');
-      return;
-    }
-    setGpsLocatingNow(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const coords = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-        };
-        setClientGpsCoords(coords);
-        setDestinoCoords(coords);
-        setGpsStatus('granted');
-        setAddressMode('GPS');
-        setSelectedAddressId('');
-
-        let resolvedLabel = 'Minha localização atual (GPS)';
-        try {
-          const controller = new AbortController();
-          const timer = window.setTimeout(() => controller.abort(), 2200);
-          const resp = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(
-              String(coords.lat)
-            )}&lon=${encodeURIComponent(String(coords.lng))}&zoom=16&addressdetails=1`,
-            { signal: controller.signal }
-          );
-          window.clearTimeout(timer);
-          if (resp.ok) {
-            const json = (await resp.json()) as {
-              address?: {
-                road?: string;
-                house_number?: string;
-                suburb?: string;
-                neighbourhood?: string;
-                city?: string;
-                town?: string;
-                village?: string;
-                municipality?: string;
-              };
-            };
-            const a = json?.address;
-            if (a) {
-              const street = [a.road, a.house_number].filter(Boolean).join(', ');
-              const bairro = a.suburb || a.neighbourhood || '';
-              const cidade = a.city || a.town || a.village || a.municipality || '';
-              if (cidade) applyDetectedGpsCity(cidade);
-              const parts = [street, bairro, cidade].filter(Boolean);
-              if (parts.length > 0) {
-                resolvedLabel = parts.join(' - ');
-              }
-            }
-          }
-        } catch {
-          // fallback para cidade mais próxima se Nominatim não responder
-          const nearest = [...visibleLojas]
-            .map((l) => ({
-              l,
-              d: haversineKm(coords.lat, coords.lng, l.lat, l.lng),
-            }))
-            .sort((a, b) => a.d - b.d)[0];
-          if (nearest && nearest.d <= 25 && nearest.l.cidade) {
-            resolvedLabel = `Localização atual (GPS) - ${nearest.l.cidade}`;
-          }
-        }
-
-        setCustomEndereco(resolvedLabel);
-        const targetCli = activeCliente ?? myCliente;
-        writeActiveAddressChoice(targetCli?.id, {
-          mode: 'GPS',
-          endereco: resolvedLabel,
-          lat: coords.lat,
-          lng: coords.lng,
-        });
-        setAddressPickerOpen(false);
-        setAddressQuickAddOpen(false);
-        setGpsLocatingNow(false);
-        setQuoteCheckTick((t) => t + 1);
-        onNotify?.('ok', 'Localização atual (GPS) ativada!');
-
-        if (targetCli) {
-          void apiFetch(`/api/clientes/${targetCli.id}/flags`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              estradaDeChao: isEstradaDeChaoTravada ? true : estradaDeChaoDraft,
-              cidadeCapital: false,
-              enderecoPadrao: resolvedLabel,
-              lat: coords.lat,
-              lng: coords.lng,
-            }),
-          })
-            .then(() => onRefresh())
-            .catch(() => {});
-        }
-      },
-      () => {
-        setGpsLocatingNow(false);
-        onNotify?.(
-          'err',
-          'Não foi possível obter sua localização GPS. Verifique a permissão do navegador.'
-        );
-      },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 }
-    );
-  }, [
-    visibleLojas,
-    activeCliente,
-    myCliente,
-    isEstradaDeChaoTravada,
-    estradaDeChaoDraft,
-    apiFetch,
-    onRefresh,
-    onNotify,
-    applyDetectedGpsCity,
-  ]);
-
   const handleSaveQuickAddress = useCallback(async () => {
     const cleaned = quickAddrText.trim();
     if (!cleaned || quickAddrBusy) return;
@@ -2141,10 +2140,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   ]);
 
   const activeSavedAddress = useMemo(
-    () =>
-      savedAddresses.find((a) => a.id === selectedAddressId) ??
-      savedAddresses[0] ??
-      null,
+    () => savedAddresses.find((a) => a.id === selectedAddressId) ?? null,
     [savedAddresses, selectedAddressId]
   );
 
@@ -2229,18 +2225,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const selectedDeliveryCityLabel = useMemo(() => {
     const selectedAddrText = (
+      activeSavedAddress?.endereco ||
       customEndereco ||
       activeCliente?.enderecoPadrao ||
       ''
     ).trim();
-    if (addressMode === 'GPS') {
-      const fromGpsAddr = extractCityFromAddressText(
-        customEndereco,
-        visibleLojas
-      );
-      if (fromGpsAddr) return fromGpsAddr;
-      return gpsDetectedCity?.trim() || '';
-    }
     if (selectedAddrText) {
       const fromAddr = extractCityFromAddressText(
         selectedAddrText,
@@ -2256,12 +2245,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     }
     return '';
   }, [
-    addressMode,
+    activeSavedAddress?.endereco,
     customEndereco,
     activeCliente?.enderecoPadrao,
     activeCliente?.cidade,
     visibleLojas,
-    gpsDetectedCity,
   ]);
 
   const activeAddressCityNorm = useMemo(() => {
@@ -4456,16 +4444,40 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
 
     const nome = activeCliente.nome || 'Cliente BTMFood';
+    const selectedSavedForOrder =
+      tipoEntrega === 'ENTREGA'
+        ? savedAddresses.find((a) => a.id === selectedAddressId) ?? null
+        : null;
+    if (tipoEntrega === 'ENTREGA' && !selectedSavedForOrder) {
+      const msg =
+        'Selecione um endereço salvo (ou cadastre um em Meus Endereços) antes de finalizar o pedido.';
+      setCheckoutCpfError(msg);
+      onNotify?.('err', msg);
+      return;
+    }
     const endereco =
       tipoEntrega === 'RETIRADA'
         ? 'Retirar no local'
-        : customEndereco.trim() || activeCliente.enderecoPadrao || '';
+        : selectedSavedForOrder!.endereco.trim();
     if (!endereco) {
       const msg = 'Informe seu endereço de entrega antes de finalizar o pedido.';
       setCheckoutCpfError(msg);
       onNotify?.('err', msg);
       return;
     }
+
+    const orderDestLat =
+      tipoEntrega === 'ENTREGA' &&
+      selectedSavedForOrder &&
+      isValidNonZeroCoords(selectedSavedForOrder.lat, selectedSavedForOrder.lng)
+        ? selectedSavedForOrder.lat
+        : destinoCoords.lat;
+    const orderDestLng =
+      tipoEntrega === 'ENTREGA' &&
+      selectedSavedForOrder &&
+      isValidNonZeroCoords(selectedSavedForOrder.lat, selectedSavedForOrder.lng)
+        ? selectedSavedForOrder.lng
+        : destinoCoords.lng;
 
     const lojaNomeAtual = currentLoja.nome;
     const totalAtual = totalExibidoCheckout;
@@ -4481,10 +4493,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         : 1;
 
     const resolvedCustomerCity =
-      (addressMode === 'GPS' ? (gpsDetectedCity || '').trim() : '') ||
       extractCityFromAddressText(endereco, visibleLojas) ||
       activeCliente.cidade?.trim() ||
-      (gpsDetectedCity || '').trim() ||
       '';
     const currentStoreCity = (currentLoja.cidade || '').trim();
     if (
@@ -4512,8 +4522,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         clienteId: activeCliente.id,
         clienteNome: nome,
         enderecoEntrega: endereco,
-        destinoLat: destinoCoords.lat,
-        destinoLng: destinoCoords.lng,
+        destinoLat: orderDestLat,
+        destinoLng: orderDestLng,
         itens: cartEntries.map((c) => ({
           id: c.item.id,
           nome: c.item.nome,
@@ -4673,10 +4683,21 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     }
 
 
+    const selectedSavedForCheck =
+      tipoEntrega === 'ENTREGA'
+        ? savedAddresses.find((a) => a.id === selectedAddressId) ?? null
+        : null;
+    if (tipoEntrega === 'ENTREGA' && !selectedSavedForCheck) {
+      const msg =
+        'Selecione um endereço salvo (ou cadastre um em Meus Endereços) antes de finalizar o pedido.';
+      setCheckoutCpfError(msg);
+      onNotify?.('err', msg);
+      return;
+    }
     const endereco =
       tipoEntrega === 'RETIRADA'
         ? 'Retirar no local'
-        : customEndereco.trim() || activeCliente.enderecoPadrao || '';
+        : selectedSavedForCheck!.endereco.trim();
     if (!endereco) {
       const msg = 'Informe seu endereço de entrega antes de finalizar o pedido.';
       setCheckoutCpfError(msg);
@@ -4732,29 +4753,20 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       }
 
       if (currentLocationCity) {
-        let deliveryCity: string | null = null;
-        if (addressMode === 'GPS') {
-          deliveryCity =
-            currentLocationCity ||
-            extractCityFromAddressText(endereco, visibleLojas) ||
-            null;
-        } else {
-          deliveryCity = extractCityFromAddressText(endereco, visibleLojas) || null;
-          if (!deliveryCity) {
-            const addrCoords =
-              activeSavedAddress &&
-              isValidNonZeroCoords(activeSavedAddress.lat, activeSavedAddress.lng)
-                ? { lat: activeSavedAddress.lat, lng: activeSavedAddress.lng }
-                : isValidNonZeroCoords(destinoCoords.lat, destinoCoords.lng)
-                ? { lat: destinoCoords.lat, lng: destinoCoords.lng }
-                : null;
-            if (addrCoords) {
-              deliveryCity = await detectCityFromCoords(addrCoords);
-            }
+        let deliveryCity: string | null =
+          extractCityFromAddressText(endereco, visibleLojas) || null;
+        if (!deliveryCity) {
+          const addrCoords =
+            selectedSavedForCheck &&
+            isValidNonZeroCoords(selectedSavedForCheck.lat, selectedSavedForCheck.lng)
+              ? { lat: selectedSavedForCheck.lat, lng: selectedSavedForCheck.lng }
+              : null;
+          if (addrCoords) {
+            deliveryCity = await detectCityFromCoords(addrCoords);
           }
-          if (!deliveryCity && activeCliente.cidade?.trim()) {
-            deliveryCity = activeCliente.cidade.trim();
-          }
+        }
+        if (!deliveryCity && activeCliente.cidade?.trim()) {
+          deliveryCity = activeCliente.cidade.trim();
         }
 
         if (deliveryCity && !areSameCity(currentLocationCity, deliveryCity)) {
@@ -5369,9 +5381,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               <span className="text-[11px] sm:text-xs font-extrabold text-neutral-900 truncate">
                 {isGuestMode
                   ? 'Faça seu login para escolher ou cadastrar seu endereço'
-                  : customEndereco ||
-                    activeCliente?.enderecoPadrao ||
-                    'Escolher seu endereço de entrega'}
+                  : activeSavedAddress?.endereco ||
+                    'Escolher ou cadastrar endereço salvo'}
               </span>
             </span>
             <ChevronDown className="w-3.5 h-3.5 text-[#FF6A00] shrink-0 group-hover:translate-y-0.5 transition-transform" />
@@ -6358,7 +6369,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     Nenhuma loja atende esse endereço ainda
                   </h2>
                   <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
-                    Ainda não temos restaurantes na sua região, mas já já chegamos! Toque em Trocar endereço ou use sua localização GPS.
+                    Ainda não temos restaurantes na sua região, mas já já chegamos! Toque em Trocar endereço para escolher um endereço salvo.
                   </p>
                 </div>
 
@@ -6373,18 +6384,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   >
                     <MapPin className="w-4 h-4 shrink-0" />
                     <span>Trocar endereço</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleUseCurrentGpsAddress}
-                    disabled={gpsLocatingNow}
-                    className="min-h-[44px] px-5 rounded-xl bg-white hover:bg-neutral-50 border border-neutral-300 text-neutral-900 text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-50"
-                  >
-                    <LocateFixed className={`w-4 h-4 shrink-0 text-[#FF6A00] ${gpsLocatingNow ? 'animate-spin' : ''}`} />
-                    <span>
-                      {gpsLocatingNow ? 'Localizando GPS...' : 'Usar minha localização'}
-                    </span>
                   </button>
                 </div>
               </section>
@@ -7156,7 +7155,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   </span>
                   <button
                     type="button"
-                    onClick={openEnderecosScreen}
+                    onClick={() => openEnderecosScreen()}
                     className="text-[11px] font-extrabold text-[#FF6A00] underline hover:text-[#E55F00] text-left cursor-pointer"
                   >
                     Trocar / Adicionar endereço
@@ -10091,6 +10090,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               existing?: SavedClientAddress,
               openEditor = true
             ) => {
+              setAddrCepError(null);
               if (existing) {
                 setEditingAddressId(existing.id);
                 setAddressApelidoDraft(
@@ -10101,6 +10101,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     : existing.apelido
                 );
                 setAddressDraft(existing.endereco);
+                setStructuredAddr(parseAddressIntoDraft(existing.endereco));
                 setEstradaDeChaoDraft(
                   isEstradaDeChaoTravada ? true : Boolean(existing.estradaDeChao)
                 );
@@ -10131,6 +10132,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     : ''
                 );
                 setAddressDraft('');
+                setStructuredAddr(emptyStructuredAddressDraft());
                 setEstradaDeChaoDraft(isEstradaDeChaoTravada ? true : false);
                 setEditAddrPinCoords(destinoCoords);
                 setEditAddrPinMoved(false);
@@ -10140,6 +10142,105 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               setAddressSavedMsg(null);
               if (openEditor) {
                 setEnderecosEditorOpen(true);
+              }
+            };
+
+            const scheduleStructuredGeocode = (next: StructuredAddressDraft) => {
+              if (addrGeocodeTimerRef.current !== null) {
+                window.clearTimeout(addrGeocodeTimerRef.current);
+              }
+              const ruaClean = next.rua.trim();
+              const numClean = next.numero.trim();
+              const bairroClean = next.bairro.trim();
+              if (!ruaClean && !bairroClean) return;
+              const enderecoQuery = ruaClean
+                ? numClean && numClean.toUpperCase() !== 'S/N'
+                  ? `${ruaClean}, ${numClean}`
+                  : ruaClean
+                : '';
+              const seq = ++addrGeocodeSeqRef.current;
+              addrGeocodeTimerRef.current = window.setTimeout(() => {
+                void geocodeBrazilianAddressClient({
+                  endereco: enderecoQuery,
+                  bairro: bairroClean,
+                  cidade: next.cidade || activeCliente?.cidade || '',
+                  estado: next.uf || activeCliente?.estado || '',
+                  cep: next.cep,
+                }).then((point) => {
+                  if (
+                    point &&
+                    addrGeocodeSeqRef.current === seq &&
+                    isValidNonZeroCoords(point.lat, point.lng)
+                  ) {
+                    setEditAddrPinCoords({ lat: point.lat, lng: point.lng });
+                    setEditAddrPinMoved(true);
+                    setEditAddrRealLocationOk(true);
+                    setEditAddrLocationSource('address');
+                  }
+                });
+              }, 650);
+            };
+
+            const updateStructuredField = (
+              field: keyof StructuredAddressDraft,
+              val: string
+            ) => {
+              setStructuredAddr((prev) => {
+                const next = { ...prev, [field]: val };
+                setAddressDraft(composeStructuredAddressDraft(next));
+                if (addressSavedMsg) setAddressSavedMsg(null);
+                if (field === 'rua' || field === 'numero' || field === 'bairro') {
+                  scheduleStructuredGeocode(next);
+                }
+                return next;
+              });
+            };
+
+            const handleLookupEditorCep = async (rawCep: string) => {
+              const digits = stripCepDigits(rawCep);
+              if (digits.length !== 8) return;
+              setAddrCepBusy(true);
+              setAddrCepError(null);
+              try {
+                const result = await lookupCepAddress(digits);
+                const next: StructuredAddressDraft = {
+                  ...structuredAddr,
+                  cep: result.cep,
+                  rua: result.logradouro || structuredAddr.rua,
+                  bairro: result.bairro || structuredAddr.bairro,
+                  cidade: result.cidade || structuredAddr.cidade,
+                  uf: result.uf || structuredAddr.uf,
+                  complemento: structuredAddr.complemento || result.complemento || '',
+                };
+                setStructuredAddr(next);
+                setAddressDraft(composeStructuredAddressDraft(next));
+                if (addressSavedMsg) setAddressSavedMsg(null);
+                const point =
+                  typeof result.lat === 'number' &&
+                  typeof result.lng === 'number' &&
+                  isValidNonZeroCoords(result.lat, result.lng)
+                    ? { lat: result.lat, lng: result.lng }
+                    : await geocodeBrazilianAddressClient({
+                        endereco: next.rua,
+                        bairro: next.bairro,
+                        cidade: next.cidade,
+                        estado: next.uf,
+                        cep: next.cep,
+                      });
+                if (point && isValidNonZeroCoords(point.lat, point.lng)) {
+                  setEditAddrPinCoords(point);
+                  setEditAddrPinMoved(true);
+                  setEditAddrRealLocationOk(true);
+                  setEditAddrLocationSource('cep');
+                }
+              } catch (err) {
+                setAddrCepError(
+                  err instanceof Error
+                    ? err.message
+                    : 'Não foi possível consultar o CEP.'
+                );
+              } finally {
+                setAddrCepBusy(false);
               }
             };
 
@@ -10481,25 +10582,140 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           />
                         )}
 
-                        <CepAddressInput
-                          placeholder="Rua, número, bairro e ponto de referência"
-                          value={addressDraft}
-                          onChange={(nextVal) => {
-                            setAddressDraft(nextVal);
-                            if (addressSavedMsg) setAddressSavedMsg(null);
-                          }}
-                          onLocationResolved={({ lat, lng, source }) => {
-                            if (!isValidNonZeroCoords(lat, lng)) return;
-                            setEditAddrPinCoords({ lat, lng });
-                            setEditAddrPinMoved(true);
-                            setEditAddrRealLocationOk(true);
-                            setEditAddrLocationSource(source);
-                            setAddressSavedMsg(null);
-                          }}
-                        />
+                        <div className="space-y-3">
+                          {/* CEP opcional para preencher rua e bairro automaticamente */}
+                          <div className="flex items-center gap-2">
+                            <div className="relative flex-1 max-w-[190px]">
+                              <MapPin className="w-3.5 h-3.5 text-[#FF6A00] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="postal-code"
+                                maxLength={9}
+                                value={structuredAddr.cep}
+                                onChange={(e) => {
+                                  const formatted = formatCepMask(e.target.value);
+                                  updateStructuredField('cep', formatted);
+                                  setAddrCepError(null);
+                                  if (stripCepDigits(formatted).length === 8) {
+                                    void handleLookupEditorCep(formatted);
+                                  }
+                                }}
+                                placeholder="CEP (opcional)"
+                                className="w-full h-11 pl-8 pr-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num focus:outline-none focus:border-[#FF6A00]"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              disabled={
+                                addrCepBusy ||
+                                stripCepDigits(structuredAddr.cep).length !== 8
+                              }
+                              onClick={() =>
+                                void handleLookupEditorCep(structuredAddr.cep)
+                              }
+                              className="h-11 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors disabled:opacity-45 cursor-pointer shrink-0"
+                            >
+                              {addrCepBusy ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  Buscando...
+                                </>
+                              ) : (
+                                <>
+                                  <Search className="w-3.5 h-3.5" />
+                                  Buscar CEP
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          {addrCepError && (
+                            <p className="text-[11px] font-bold text-red-600">
+                              {addrCepError}
+                            </p>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <div className="sm:col-span-2 space-y-1">
+                              <label className="block text-[11px] font-extrabold text-[#FF6A00]">
+                                Rua / Logradouro *
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="Ex: Rua das Flores"
+                                value={structuredAddr.rua}
+                                onChange={(e) =>
+                                  updateStructuredField('rua', e.target.value)
+                                }
+                                className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="block text-[11px] font-extrabold text-[#FF6A00]">
+                                Número *
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="Ex: 120 ou S/N"
+                                value={structuredAddr.numero}
+                                onChange={(e) =>
+                                  updateStructuredField('numero', e.target.value)
+                                }
+                                className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div className="space-y-1">
+                              <label className="block text-[11px] font-extrabold text-[#FF6A00]">
+                                Bairro *
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="Ex: Centro"
+                                value={structuredAddr.bairro}
+                                onChange={(e) =>
+                                  updateStructuredField('bairro', e.target.value)
+                                }
+                                className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="block text-[11px] font-extrabold text-neutral-600">
+                                Complemento (opcional)
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="Ex: Apto 202, fundos..."
+                                value={structuredAddr.complemento}
+                                onChange={(e) =>
+                                  updateStructuredField('complemento', e.target.value)
+                                }
+                                className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="block text-[11px] font-extrabold text-neutral-600">
+                              Ponto de referência (opcional)
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="Ex: Próximo à padaria, portão azul..."
+                              value={structuredAddr.referencia}
+                              onChange={(e) =>
+                                updateStructuredField('referencia', e.target.value)
+                              }
+                              className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                            />
+                          </div>
+                        </div>
 
                         <AddressPinMap
                           value={editAddrPinCoords}
+                          hideGpsButton
                           pinLabel={
                             activeEditingKind === 'TRABALHO'
                               ? 'Seu trabalho aqui'
@@ -10510,13 +10726,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           requireRealLocation
                           realLocationObtained={editAddrRealLocationOk}
                           locationSource={editAddrLocationSource}
-                          onRealLocationObtained={(coords) => {
-                            setEditAddrPinCoords(coords);
-                            setEditAddrPinMoved(true);
-                            setEditAddrRealLocationOk(true);
-                            setEditAddrLocationSource('gps');
-                            setAddressSavedMsg(null);
-                          }}
                           onManualPinChange={(coords) => {
                             setEditAddrPinCoords(coords);
                             setEditAddrPinMoved(true);
@@ -10608,17 +10817,37 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         )}
 
                         <div className="pt-2 space-y-2">
-                          {!editAddrRealLocationOk && (
+                          {(!structuredAddr.rua.trim() ||
+                            !structuredAddr.numero.trim() ||
+                            !structuredAddr.bairro.trim() ||
+                            !editAddrRealLocationOk) && (
                             <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
-                              Digite o CEP acima, puxe o GPS ou marque o alfinete no mapa para liberar o botão Salvar.
+                              Preencha rua, número e bairro e confirme o ponto no mapa (pelo CEP ou tocando no mapa) para liberar o botão Salvar.
                             </p>
                           )}
                           <button
                             type="button"
-                            disabled={busy || !addressDraft.trim() || !editAddrRealLocationOk}
+                            disabled={
+                              busy ||
+                              !structuredAddr.rua.trim() ||
+                              !structuredAddr.numero.trim() ||
+                              !structuredAddr.bairro.trim() ||
+                              !editAddrRealLocationOk
+                            }
                             onClick={async () => {
-                              const cleaned = addressDraft.trim();
-                              if (!cleaned) return;
+                              const cleaned = composeStructuredAddressDraft(structuredAddr).trim();
+                              if (
+                                !structuredAddr.rua.trim() ||
+                                !structuredAddr.numero.trim() ||
+                                !structuredAddr.bairro.trim() ||
+                                !cleaned
+                              ) {
+                                onNotify?.(
+                                  'err',
+                                  'Preencha rua, número e bairro antes de salvar o endereço.'
+                                );
+                                return;
+                              }
                               if (
                                 !editAddrRealLocationOk ||
                                 !isValidNonZeroCoords(
@@ -10628,7 +10857,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                               ) {
                                 onNotify?.(
                                   'err',
-                                  'Puxe sua localização real (GPS) antes de finalizar o cadastro do endereço.'
+                                  'Confirme o ponto exato no mapa (pelo CEP ou tocando no mapa) antes de salvar.'
                                 );
                                 return;
                               }
@@ -11578,11 +11807,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     type="button"
                     onClick={() => {
                       setAddressPickerOpen(false);
-                      openEnderecosScreen();
+                      openEnderecosScreen(true);
                     }}
-                    className="h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer transition-colors"
+                    className="h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    Ir para Meus Endereços
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    Adicionar novo endereço
                   </button>
                 </div>
               ) : (
@@ -11598,11 +11828,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       })
                       .map((addr) => {
                         const kind = detectAddressKind(addr);
-                        const isActive =
-                          addressMode === 'SAVED' &&
-                          (selectedAddressId === addr.id ||
-                            customEndereco.trim().toLowerCase() ===
-                              addr.endereco.trim().toLowerCase());
+                        const isActive = selectedAddressId === addr.id;
                         return (
                           <button
                             key={addr.id}
@@ -11663,9 +11889,17 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         );
                       })}
                   </div>
-                  <p className="text-[11px] text-center text-neutral-500 pt-1">
-                    Para cadastrar ou editar endereços, acesse a aba <strong>Meus Endereços</strong> no menu.
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddressPickerOpen(false);
+                      openEnderecosScreen(true);
+                    }}
+                    className="w-full h-11 px-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    Adicionar novo endereço
+                  </button>
                 </>
               )}
             </div>
