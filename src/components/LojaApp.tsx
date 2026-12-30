@@ -3935,6 +3935,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           : 'min-h-[calc(100vh-56px)]'
       } lg:flex relative`}
     >
+      {/* Margem vermelha piscando suave em volta de toda a tela no PC quando a loja estiver fechada/pausada */}
+      {!loja.ativa && (
+        <div
+          aria-hidden="true"
+          className="hidden lg:block pointer-events-none fixed inset-0 z-50 border-[5px] border-red-500 shadow-[inset_0_0_24px_rgba(239,68,68,0.32)] animate-pulse motion-reduce:animate-none"
+        />
+      )}
+
       {/* Fundo representativo de loja (balcão/cozinha) somente no PC — suave, desfocado e com véu claro */}
       <div
         aria-hidden="true"
@@ -7852,6 +7860,28 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           </div>
         ) : (
           <>
+            {/* Aviso bem visível na aba Pedidos (PC) quando a loja estiver fechada */}
+            {!loja.ativa && (
+              <div className="hidden lg:flex items-center justify-between gap-4 bg-red-50 border-2 border-red-400 rounded-2xl px-5 py-3.5 shadow-xs">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <p className="text-sm font-extrabold text-red-800 leading-snug">
+                    Você não pode receber pedidos, a loja está fechada
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigateToSection('home')}
+                  className="shrink-0 h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap transition-colors"
+                >
+                  <Home className="w-4 h-4 shrink-0" />
+                  <span>Ir para Início abrir loja</span>
+                </button>
+              </div>
+            )}
+
             {/* Resumo "Ganhos do dia" no topo da tela de Pedidos (PC) — sempre visível sem o olhinho */}
             <div className="hidden lg:flex items-center justify-between gap-4 bg-white border border-[#FFD6BA] rounded-2xl px-5 py-3.5 shadow-xs">
               <div className="flex items-center gap-3 min-w-0">
