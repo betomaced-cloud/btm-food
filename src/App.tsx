@@ -7563,16 +7563,12 @@ const BtmfoodWorkspace: React.FC = () => {
 
                             <AddressPinMap
                               value={signupPinCoords}
+                              hideGpsButton
                               pinLabel="Sua casa aqui"
                               title="Marque sua casa no mapa (ajuste o alfinete se necessário)"
                               helperText="Se o endereço cair em local diferente, toque no ponto exato no mapa ou arraste o alfinete."
                               realLocationObtained={signupPinConfirmed}
                               locationSource={signupPinSource}
-                              onRealLocationObtained={(coords) => {
-                                setSignupPinCoords(coords);
-                                setSignupPinConfirmed(true);
-                                setSignupPinSource('gps');
-                              }}
                               onManualPinChange={(coords) => {
                                 setSignupPinCoords(coords);
                                 setSignupPinConfirmed(true);

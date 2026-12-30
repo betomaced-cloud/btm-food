@@ -2072,7 +2072,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     ) {
       onNotify?.(
         'err',
-        'Puxe sua localização real (GPS) antes de finalizar o cadastro do endereço.'
+        'Confirme o ponto exato no mapa (pelo CEP ou tocando no mapa) antes de salvar.'
       );
       return;
     }
@@ -5387,15 +5387,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             </span>
             <ChevronDown className="w-3.5 h-3.5 text-[#FF6A00] shrink-0 group-hover:translate-y-0.5 transition-transform" />
           </button>
-
-          {gpsDetectedCity?.trim() && (
-            <div className="flex items-center justify-start px-0.5">
-              <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-neutral-600 leading-none select-none truncate">
-                <MapPin className="w-2.5 h-2.5 text-[#FF6A00] shrink-0" />
-                <span className="truncate">Você está em {gpsDetectedCity.trim()}</span>
-              </p>
-            </div>
-          )}
         </div>
 
         {/* Barra limpa: Saldo BTM + Adicionar saldo (somente quando logado) */}
@@ -6354,33 +6345,47 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
           {lojasBaseDentroRaio.length === 0 ? (
             <div className="space-y-5">
-              <section className="rounded-3xl bg-white border border-neutral-200/90 shadow-sm px-5 py-6 sm:px-8 sm:py-7 text-center space-y-4">
-                <div className="space-y-1.5 max-w-2xl mx-auto">
-                  <p className="text-xs sm:text-sm font-medium text-neutral-500">
-                    <span>Região atual</span>
-                    <span aria-hidden="true" className="mx-2 text-neutral-300">
-                      ·
+              <section className="rounded-3xl bg-gradient-to-b from-white to-[#FFF8F3]/60 border border-[#FFD6BA] shadow-sm px-5 py-8 sm:px-8 sm:py-10 text-center">
+                <div className="max-w-md mx-auto flex flex-col items-center space-y-5">
+                  <div className="relative mx-auto w-20 h-20 rounded-full bg-[#FFF0E6] ring-8 ring-[#FFF8F3] border border-[#FFD6BA] flex items-center justify-center shadow-xs">
+                    <Store className="w-9 h-9 text-[#FF6A00]" />
+                    <span className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-[#FF6A00] text-white border-2 border-white flex items-center justify-center shadow-xs">
+                      <MapPin className="w-3.5 h-3.5" />
                     </span>
-                    <span className="font-semibold text-neutral-700">
-                      {activeRegionDisplayLabel}
-                    </span>
-                  </p>
-                  <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-neutral-900 [text-wrap:balance]">
-                    Nenhuma loja atende esse endereço ainda
-                  </h2>
-                  <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
-                    Ainda não temos restaurantes na sua região, mas já já chegamos! Toque em Trocar endereço para escolher um endereço salvo.
-                  </p>
-                </div>
+                  </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 pt-1">
+                  <div className="space-y-1.5">
+                    <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-neutral-900 [text-wrap:balance]">
+                      Nenhuma loja atende esse endereço ainda
+                    </h2>
+                    <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed max-w-sm mx-auto">
+                      Em breve estaremos por aí! Enquanto isso, escolha outro endereço salvo.
+                    </p>
+                  </div>
+
+                  <div className="w-full rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] px-4 py-3 text-left flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-white border border-[#FFE5D4] text-[#FF6A00] flex items-center justify-center shrink-0">
+                      <MapPin className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-bold text-[#FF6A00] leading-tight truncate">
+                        {activeSavedAddress?.apelido
+                          ? `Endereço selecionado · ${activeSavedAddress.apelido}`
+                          : 'Endereço selecionado'}
+                      </p>
+                      <p className="text-xs sm:text-sm font-bold text-neutral-900 mt-0.5 break-words leading-snug">
+                        {activeSavedAddress?.endereco || activeRegionDisplayLabel}
+                      </p>
+                    </div>
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => {
                       setAddressQuickAddOpen(false);
                       setAddressPickerOpen(true);
                     }}
-                    className="min-h-[44px] px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+                    className="w-full h-12 px-6 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-[#FF6A00]/25 transition-all active:scale-[0.98] whitespace-nowrap"
                   >
                     <MapPin className="w-4 h-4 shrink-0" />
                     <span>Trocar endereço</span>

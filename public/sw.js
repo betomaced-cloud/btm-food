@@ -1,5 +1,5 @@
 // BTMFood Unified PWA Service Worker — Offline Shell + Web Push Notifications (Cliente, Loja & Entregador)
-const CACHE_NAME = 'btmfood-pwa-v9';
+const CACHE_NAME = 'btmfood-pwa-v10';
 
 const APP_SHELL_URLS = [
   '/',
