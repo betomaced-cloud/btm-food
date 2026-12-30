@@ -6431,19 +6431,19 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           const creativeMessages = [
                             {
                               title: 'A cozinha já apagou as luzes!',
-                              message: `A ${loja.nome} está descansando agora para voltar com tudo depois. "${item.nome}" vai ficar te esperando na próxima abertura — que tal dar uma olhada em outra loja aberta?`,
+                              message: `A ${loja.nome} está descansando agora. Volte mais tarde para pedir "${item.nome}" ou dê uma olhada em outra loja aberta!`,
                             },
                             {
                               title: 'Bateu a fominha fora de hora!',
-                              message: `Ops! A equipe da ${loja.nome} já tirou o avental por agora. Enquanto ela recarrega as energias, deixa "${item.nome}" na lista de desejos e escolhe outra loja aberta!`,
+                              message: `Ops! A equipe da ${loja.nome} já tirou o avental por agora. Enquanto ela recarrega as energias, escolha outra loja aberta ou volte mais tarde!`,
                             },
                             {
                               title: 'Porta fechadinha no momento',
-                              message: `Chegou um pouquinho tarde (ou cedo demais!) para a ${loja.nome}. Assim que ela reabrir, "${item.nome}" volta com tudo. Por enquanto, confira as lojas abertas!`,
+                              message: `Chegou um pouquinho tarde (ou cedo demais!) para a ${loja.nome}. Volte mais tarde para pedir "${item.nome}" ou confira as lojas abertas agora!`,
                             },
                             {
                               title: 'Shhh... a loja está cochilando!',
-                              message: `O forno da ${loja.nome} tirou uma folga para preparar os próximos pedidos com carinho. Escolha uma loja aberta agora e mate essa vontade sem esperar!`,
+                              message: `O forno da ${loja.nome} tirou uma folga por agora. Escolha outra loja aberta para matar a fome ou volte mais tarde!`,
                             },
                           ];
                           const picked =
