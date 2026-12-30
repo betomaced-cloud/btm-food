@@ -19,11 +19,13 @@ export interface SupportChatTurn {
 export interface SupportOrderSnapshot {
   id: number;
   status: string;
+  statusLabel?: string;
   lojaNome?: string;
   valorTotal?: string | number;
   valorEntregador?: string | number;
   formaPagamento?: string;
   tipoEntrega?: string;
+  pixConfirmado?: boolean;
   createdAt?: string;
 }
 
@@ -210,6 +212,7 @@ export function buildOrganizedTicketPayload(params: {
   motivoEscalonamento?: string;
   pedidoRelacionado?: string;
   resolvedByRobot?: boolean;
+  protocolCode?: string;
   history: SupportChatTurn[];
 }): {
   origem: SupportPortalOrigin;
@@ -245,6 +248,9 @@ export function buildOrganizedTicketPayload(params: {
     `Categoria: ${catLabel} (${params.categoria})`,
     `Prioridade: ${params.prioridade}`,
   ];
+  if (params.protocolCode?.trim()) {
+    lines.push(`Protocolo: ${params.protocolCode.trim()}`);
+  }
   if (params.pedidoRelacionado?.trim()) {
     lines.push(`Pedido relacionado: ${params.pedidoRelacionado.trim()}`);
   }

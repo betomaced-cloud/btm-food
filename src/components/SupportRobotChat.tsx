@@ -27,6 +27,12 @@ import {
   getQuickTopicsForOrigin,
   parseSupportTicketMeta,
 } from '../lib/support-triage.ts';
+import {
+  CLIENT_QUICK_GROUPS,
+  type ClientConversationMemory,
+  generateProtocolCode,
+  runClientSupportRobot,
+} from '../lib/client-support-robot.ts';
 
 export interface SupportTicketSubmission {
   origem: SupportPortalOrigin;
@@ -42,7 +48,10 @@ interface SupportRobotChatProps {
   remetenteNome: string;
   userContext?: SupportUserContext;
   myTickets?: ChamadoSuporte[];
-  onSubmitTicket: (payload: SupportTicketSubmission) => Promise<void>;
+  onSubmitTicket: (
+    payload: SupportTicketSubmission
+  ) => Promise<ChamadoSuporte | void>;
+  onViewOrders?: (orderId?: number) => void;
   onClose?: () => void;
 }
 
@@ -53,10 +62,18 @@ interface ChatBubble extends SupportChatTurn {
     categoria: SupportCategoryId;
     prioridade: SupportPriority;
     precisaHumano: boolean;
+    offerHumanCard?: boolean;
+    showQuickGroups?: boolean;
     motivoEscalonamento: string;
     resumoOrganizado: string;
     pedidoRelacionado: string;
+    orderId?: number | null;
     sugestoesRapidas: string[];
+    disambiguationOptions?: Array<{
+      label: string;
+      prompt: string;
+      categoria: SupportCategoryId;
+    }>;
   };
 }
 
@@ -72,7 +89,7 @@ function getGreetingForOrigin(
   if (origem === 'LOJA') {
     return `${saudacao} Sou o Robô de Atendimento BTMFood. Posso ajudar com pedidos, retiradas, cardápio, horários e repasses da sua loja. Escolha uma opção abaixo ou digite o que precisa!`;
   }
-  return `${saudacao} Sou o Robô de Atendimento BTMFood. Vou tentar resolver sua solicitação na hora — e se precisar de um atendente humano, já deixo tudo organizado para agilizar. Como posso ajudar?`;
+  return `${saudacao} Sou o Robô BTMFood. Escolha uma frase pronta abaixo ou escreva com suas palavras que eu consulto seu pedido na hora.`;
 }
 
 export const SupportRobotChat: React.FC<SupportRobotChatProps> = ({
@@ -81,8 +98,10 @@ export const SupportRobotChat: React.FC<SupportRobotChatProps> = ({
   userContext,
   myTickets = [],
   onSubmitTicket,
+  onViewOrders,
   onClose,
 }) => {
+  const isClient = origem === 'CLIENTE';
   const [activeTab, setActiveTab] = useState<'robo' | 'chamados'>('robo');
   const [selectedCategory, setSelectedCategory] = useState<
     SupportCategoryId | undefined
@@ -96,11 +115,28 @@ export const SupportRobotChat: React.FC<SupportRobotChatProps> = ({
   const [sessionState, setSessionState] = useState<
     'active' | 'resolved_by_robot' | 'escalated_human'
   >('active');
+  const [humanOfferRequested, setHumanOfferRequested] = useState(false);
+  const [lastProtocolCode, setLastProtocolCode] = useState<string | null>(null);
   const [manualFallbackOpen, setManualFallbackOpen] = useState(false);
   const [manualAssunto, setManualAssunto] = useState('');
   const [manualMensagem, setManualMensagem] = useState('');
+  const [clientMemory, setClientMemory] = useState<ClientConversationMemory>({
+    lastIntent: null,
+    lastCategory: null,
+    lastOrderId: null,
+    unknownAttempts: 0,
+  });
 
   const endRef = useRef<HTMLDivElement | null>(null);
+  const replyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (replyTimerRef.current !== null) {
+        window.clearTimeout(replyTimerRef.current);
+      }
+    };
+  }, []);
 
   const quickTopics = useMemo(() => getQuickTopicsForOrigin(origem), [origem]);
 
@@ -140,13 +176,26 @@ export const SupportRobotChat: React.FC<SupportRobotChatProps> = ({
   }, [bubbles.length, thinking, sessionState, activeTab]);
 
   const resetConversation = () => {
+    if (replyTimerRef.current !== null) {
+      window.clearTimeout(replyTimerRef.current);
+      replyTimerRef.current = null;
+    }
     setBubbles([]);
     setSelectedCategory(undefined);
     setSelectedOrderId(null);
     setInputText('');
     setRobotError(null);
+    setThinking(false);
     setSessionState('active');
+    setHumanOfferRequested(false);
+    setLastProtocolCode(null);
     setManualFallbackOpen(false);
+    setClientMemory({
+      lastIntent: null,
+      lastCategory: null,
+      lastOrderId: null,
+      unknownAttempts: 0,
+    });
   };
 
   const sendMessageToRobot = async (
@@ -161,15 +210,15 @@ export const SupportRobotChat: React.FC<SupportRobotChatProps> = ({
       setSelectedCategory(overrideCategory);
     }
 
-    const prefixedMessage =
-      selectedOrderId && !clean.includes(`#${selectedOrderId}`)
+    const displayMessage =
+      !isClient && selectedOrderId && !clean.includes(`#${selectedOrderId}`)
         ? `[Pedido #${selectedOrderId}] ${clean}`
         : clean;
 
     const userBubble: ChatBubble = {
       id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       role: 'user',
-      text: prefixedMessage,
+      text: displayMessage,
       createdAt: Date.now(),
     };
 
@@ -182,7 +231,53 @@ export const SupportRobotChat: React.FC<SupportRobotChatProps> = ({
     setInputText('');
     setRobotError(null);
     setSessionState('active');
+    setHumanOfferRequested(false);
     setThinking(true);
+
+    if (isClient) {
+      const localRes = runClientSupportRobot({
+        message: clean,
+        userContext,
+        remetenteNome: remetenteNome || userContext?.nome || 'Cliente BTMFood',
+        memory: clientMemory,
+        overrideCategory: categoryToUse,
+        overrideOrderId: selectedOrderId,
+      });
+
+      if (replyTimerRef.current !== null) {
+        window.clearTimeout(replyTimerRef.current);
+      }
+      replyTimerRef.current = window.setTimeout(() => {
+        replyTimerRef.current = null;
+        setClientMemory(localRes.nextMemory);
+        if (localRes.orderId) {
+          setSelectedOrderId(localRes.orderId);
+        }
+        setSelectedCategory(localRes.categoria);
+        const botBubble: ChatBubble = {
+          id: `b-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          role: 'bot',
+          text: localRes.reply,
+          createdAt: Date.now(),
+          triage: {
+            categoria: localRes.categoria,
+            prioridade: localRes.prioridade,
+            precisaHumano: localRes.precisaHumano,
+            offerHumanCard: localRes.offerHumanCard,
+            showQuickGroups: localRes.showQuickGroups,
+            motivoEscalonamento: localRes.motivoEscalonamento,
+            resumoOrganizado: localRes.resumoOrganizado,
+            pedidoRelacionado: localRes.pedidoRelacionado,
+            orderId: localRes.orderId,
+            sugestoesRapidas: localRes.sugestoesRapidas,
+            disambiguationOptions: localRes.disambiguationOptions,
+          },
+        };
+        setBubbles((prev) => [...prev, botBubble]);
+        setThinking(false);
+      }, 220);
+      return;
+    }
 
     try {
       const response = await fetch('/api/suporte/robo', {
@@ -197,7 +292,7 @@ export const SupportRobotChat: React.FC<SupportRobotChatProps> = ({
             nome: remetenteNome || 'Usuário BTMFood',
           },
           history: priorHistory,
-          message: prefixedMessage,
+          message: displayMessage,
         }),
       });
 
@@ -290,6 +385,7 @@ export const SupportRobotChat: React.FC<SupportRobotChatProps> = ({
       }));
       const lastUserText =
         [...bubbles].reverse().find((b) => b.role === 'user')?.text ?? '';
+      const tempProtocol = generateProtocolCode();
       const ticketPayload = buildOrganizedTicketPayload({
         origem,
         remetenteNome: remetenteNome || userContext?.nome || 'Usuário BTMFood',
@@ -298,17 +394,23 @@ export const SupportRobotChat: React.FC<SupportRobotChatProps> = ({
         resumoOrganizado:
           latestBotTriage?.resumoOrganizado ||
           lastUserText.slice(0, 100) ||
-          'Solicitação encaminhada ao atendimento humano',
+          'Solicitação encaminhada à Equipe BTM',
         motivoEscalonamento:
           latestBotTriage?.motivoEscalonamento ||
-          'Usuário solicitou continuidade com atendente humano após triagem.',
+          'Cliente solicitou análise da Equipe BTM.',
         pedidoRelacionado:
           latestBotTriage?.pedidoRelacionado ||
           (selectedOrderId ? `#${selectedOrderId}` : ''),
+        protocolCode: tempProtocol,
         resolvedByRobot: false,
         history,
       });
-      await onSubmitTicket(ticketPayload);
+      const created = await onSubmitTicket(ticketPayload);
+      const finalProtocol =
+        created && typeof created.id === 'number' && created.id > 0
+          ? `${tempProtocol} (#${created.id})`
+          : tempProtocol;
+      setLastProtocolCode(finalProtocol);
       setSessionState('escalated_human');
     } catch (err: unknown) {
       setRobotError(
@@ -561,7 +663,34 @@ export const SupportRobotChat: React.FC<SupportRobotChatProps> = ({
             )}
 
             {/* Menu inicial organizado por assunto */}
-            {!hasUserMessages && (
+            {!hasUserMessages && isClient && (
+              <div className="pl-10 space-y-2.5">
+                {CLIENT_QUICK_GROUPS.map((group) => (
+                  <div key={group.id} className="space-y-1">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-[#B84700]">
+                      {group.title}
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {group.items.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled={thinking}
+                          onClick={() =>
+                            void sendMessageToRobot(item.prompt, item.categoria)
+                          }
+                          className="w-full min-h-[38px] px-2.5 py-2 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[11px] font-extrabold text-neutral-900 hover:text-[#D94D00] transition-colors cursor-pointer shadow-2xs text-center flex items-center justify-center leading-tight"
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {!hasUserMessages && !isClient && (
               <div className="pl-10 space-y-1.5">
                 <p className="text-[11px] font-extrabold text-neutral-600">
                   Escolha um assunto para atendimento imediato:
@@ -623,8 +752,108 @@ export const SupportRobotChat: React.FC<SupportRobotChatProps> = ({
                     </div>
                   </div>
 
-                  {/* Sugestões rápidas de resposta do último turno */}
+                  {/* 3 opções de desambiguação quando não entendeu na 1ª tentativa */}
                   {isLastBot &&
+                    isClient &&
+                    sessionState === 'active' &&
+                    !thinking &&
+                    b.triage?.disambiguationOptions &&
+                    b.triage.disambiguationOptions.length > 0 && (
+                      <div className="pl-10 grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                        {b.triage.disambiguationOptions.map((opt) => (
+                          <button
+                            key={`${b.id}-${opt.label}`}
+                            type="button"
+                            onClick={() =>
+                              void sendMessageToRobot(opt.prompt, opt.categoria)
+                            }
+                            className="w-full min-h-[38px] px-2.5 py-2 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FF9E57] text-[11px] font-extrabold text-[#C24A00] transition-colors cursor-pointer text-center flex items-center justify-center leading-tight"
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                  {/* Reexibe frases prontas organizadas se pediu outro assunto ou na 2ª falha */}
+                  {isLastBot &&
+                    isClient &&
+                    sessionState === 'active' &&
+                    !thinking &&
+                    b.triage?.showQuickGroups && (
+                      <div className="pl-10 space-y-2">
+                        {CLIENT_QUICK_GROUPS.map((group) => (
+                          <div key={`${b.id}-${group.id}`} className="space-y-1">
+                            <p className="text-[10px] font-black uppercase tracking-wider text-[#B84700]">
+                              {group.title}
+                            </p>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {group.items.map((item) => (
+                                <button
+                                  key={`${b.id}-${item.id}`}
+                                  type="button"
+                                  onClick={() =>
+                                    void sendMessageToRobot(
+                                      item.prompt,
+                                      item.categoria
+                                    )
+                                  }
+                                  className="w-full min-h-[36px] px-2 py-1.5 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[11px] font-extrabold text-neutral-900 hover:text-[#D94D00] transition-colors cursor-pointer text-center flex items-center justify-center leading-tight"
+                                >
+                                  {item.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                  {/* Botões curtos de próxima ação após cada resposta do CLIENTE */}
+                  {isLastBot &&
+                    isClient &&
+                    sessionState === 'active' &&
+                    !thinking && (
+                      <div className="pl-10 grid grid-cols-3 gap-1.5">
+                        {recentOrders.length > 0 && onViewOrders ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onViewOrders(b.triage?.orderId ?? selectedOrderId ?? undefined)
+                            }
+                            className="h-9 px-2 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[11px] font-extrabold text-neutral-900 transition-colors cursor-pointer text-center truncate"
+                          >
+                            Ver meu pedido
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleMarkResolvedByRobot()}
+                            className="h-9 px-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[11px] font-extrabold text-emerald-800 transition-colors cursor-pointer text-center truncate"
+                          >
+                            Resolveu!
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={resetConversation}
+                          className="h-9 px-2 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[11px] font-extrabold text-neutral-900 transition-colors cursor-pointer text-center truncate"
+                        >
+                          Outro assunto
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setHumanOfferRequested(true)}
+                          className="h-9 px-2 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[11px] font-extrabold text-[#C24A00] transition-colors cursor-pointer text-center truncate"
+                        >
+                          Equipe BTM
+                        </button>
+                      </div>
+                    )}
+
+                  {/* Sugestões rápidas de resposta (LOJA / ENTREGADOR) */}
+                  {isLastBot &&
+                    !isClient &&
                     sessionState === 'active' &&
                     !thinking &&
                     b.triage &&
@@ -646,20 +875,82 @@ export const SupportRobotChat: React.FC<SupportRobotChatProps> = ({
               );
             })}
 
-            {/* Indicador de digitação do Robô */}
+            {/* Indicador rápido de digitação (pontinhos) */}
             {thinking && (
               <div className="flex items-start gap-2">
                 <div className="w-8 h-8 rounded-full bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  {isClient ? (
+                    <Bot className="w-4 h-4" />
+                  ) : (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  )}
                 </div>
-                <div className="rounded-2xl rounded-tl-sm px-3.5 py-2.5 bg-white border border-[#FFD6BA] text-xs font-bold text-[#B84700] inline-flex items-center gap-2">
-                  <span>Robô BTMFood está organizando a melhor solução...</span>
+                <div className="rounded-2xl rounded-tl-sm px-3.5 py-2.5 bg-white border border-[#FFD6BA] text-xs font-bold text-[#B84700] inline-flex items-center gap-1.5">
+                  {isClient ? (
+                    <>
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#FF6A00] animate-bounce" />
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-[#FF6A00] animate-bounce"
+                        style={{ animationDelay: '90ms' }}
+                      />
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-[#FF6A00] animate-bounce"
+                        style={{ animationDelay: '180ms' }}
+                      />
+                    </>
+                  ) : (
+                    <span>Robô BTMFood está organizando a melhor solução...</span>
+                  )}
                 </div>
               </div>
             )}
 
-            {/* Barra de decisão: Resolveu vs Encaminhar organizado para Humano */}
-            {hasUserMessages &&
+            {/* Barra de decisão final para CLIENTE (último caso: aguardar análise da Equipe BTM) */}
+            {isClient &&
+              hasUserMessages &&
+              !thinking &&
+              sessionState === 'active' &&
+              latestBotTriage &&
+              (humanOfferRequested || latestBotTriage.offerHumanCard) && (
+                <div className="ml-10 rounded-2xl p-3 border bg-[#FFF3E8] border-[#FF9E57] space-y-2">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-extrabold text-neutral-900">
+                      Quer aguardar a análise da Equipe BTM?
+                    </p>
+                    <p className="text-[11px] text-neutral-700 leading-relaxed">
+                      Vou abrir um chamado já com o resumo da conversa
+                      {latestBotTriage.pedidoRelacionado
+                        ? `, pedido ${latestBotTriage.pedidoRelacionado}`
+                        : ''}
+                      {' '}e gerar seu número de protocolo.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={escalating}
+                      onClick={() => void handleEscalateToHuman()}
+                      className="h-9 px-2.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Headphones className="w-3.5 h-3.5 shrink-0" />
+                      {escalating ? 'Abrindo...' : 'Abrir chamado'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={escalating}
+                      onClick={() => void handleMarkResolvedByRobot()}
+                      className="h-9 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      {escalating ? 'Salvando...' : 'Já resolveu'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+            {/* Barra de decisão: LOJA / ENTREGADOR (mantida intacta) */}
+            {!isClient &&
+              hasUserMessages &&
               !thinking &&
               sessionState === 'active' &&
               latestBotTriage && (
@@ -754,12 +1045,19 @@ export const SupportRobotChat: React.FC<SupportRobotChatProps> = ({
               <div className="bg-[#FFF4EB] border-2 border-[#FF852E] rounded-2xl p-4 space-y-2.5 text-center">
                 <UserCheck className="w-8 h-8 text-[#FF6A00] mx-auto" />
                 <p className="text-sm font-black text-neutral-900">
-                  Chamado enviado e organizado para nossa equipe!
+                  Chamado aberto para a Equipe BTM!
                 </p>
+                {lastProtocolCode && (
+                  <p className="inline-block px-3 py-1 rounded-lg bg-white border border-[#FFD6BA] font-mono-num text-xs font-black text-[#C24A00]">
+                    Protocolo: {lastProtocolCode}
+                  </p>
+                )}
                 <p className="text-xs text-neutral-700">
-                  Enviamos o resumo, a prioridade e todo o histórico da conversa para o
-                  atendente humano resolver mais rápido. Acompanhe a resposta na aba{' '}
-                  <strong>Meus Chamados</strong>.
+                  Enviamos o resumo da conversa
+                  {latestBotTriage?.pedidoRelacionado
+                    ? ` e o pedido ${latestBotTriage.pedidoRelacionado}`
+                    : ''}{' '}
+                  para análise. Acompanhe a resposta em <strong>Meus Chamados</strong>.
                 </p>
                 <div className="flex flex-wrap justify-center gap-2 pt-1">
                   <button

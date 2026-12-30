@@ -72,6 +72,7 @@ import {
   BTMFOOD_PROMO_COMBO_URL,
   BTMFOOD_PROMO_PIZZA_URL,
   CARD_INSTALLMENT_RATES,
+  ChamadoSuporte,
   Entregador,
   Loja,
   MenuItem,
@@ -5255,10 +5256,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       pedidosRecentes: clientOrders.slice(0, 5).map((p) => ({
         id: p.id,
         status: p.status,
+        statusLabel: formatOrderStatusLabel(p.status, p),
         lojaNome: lojaById.get(p.lojaId),
         valorTotal: p.valorTotal,
         formaPagamento: p.formaPagamento,
         tipoEntrega: p.tipoEntrega,
+        pixConfirmado: Boolean(p.pixConfirmado),
         createdAt: p.createdAt,
       })),
     };
@@ -5267,11 +5270,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const handleSubmitClientSupportTicket = async (
     payload: SupportTicketSubmission
   ) => {
-    await apiFetch('/api/suporte', {
+    const created = await apiFetch<ChamadoSuporte>('/api/suporte', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
     await onRefresh();
+    return created;
   };
 
   return (
@@ -11660,6 +11664,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               userContext={clientSupportContext}
               myTickets={mySupportTickets}
               onSubmitTicket={handleSubmitClientSupportTicket}
+              onViewOrders={(orderId) => {
+                setSupportChatOpen(false);
+                setViewMode('pedidos');
+                if (orderId) setHighlightedOrderId(orderId);
+              }}
               onClose={() => setSupportChatOpen(false)}
             />
           </div>
