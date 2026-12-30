@@ -536,9 +536,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [pedidosViewTab, setPedidosViewTab] = useState<'ativos' | 'historico'>(
     'ativos'
   );
+  const [pcSidebarCollapsed, setPcSidebarCollapsed] = useState(false);
 
   const navigateToSection = useCallback((next: LojaSectionKey) => {
     setActiveSection(next);
+    setPcSidebarCollapsed(true);
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -3866,10 +3868,25 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         <div className="absolute inset-0 bg-gradient-to-br from-white/76 via-[#FFF7F0]/78 to-[#FFEBD9]/82" />
       </div>
 
+      {/* Setinha pequena e laranja no topo no PC para voltar ao menu lateral quando a tela estiver aberta toda */}
+      {pcSidebarCollapsed && (
+        <button
+          type="button"
+          onClick={() => setPcSidebarCollapsed(false)}
+          aria-label="Voltar ao menu da loja"
+          title="Voltar ao menu"
+          className="hidden lg:inline-flex fixed top-[70px] left-2.5 z-40 w-7 h-7 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white shadow-md shadow-[#FF6A00]/35 border border-white/80 items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5 stroke-[2.75]" />
+        </button>
+      )}
+
       {/* Menu lateral fixo de abas no PC (mesmas opções já existentes no Menu da Loja) */}
       <aside
         aria-label="Menu da Loja"
-        className="hidden lg:flex lg:flex-col lg:w-64 xl:w-[272px] lg:shrink-0 lg:sticky lg:top-[56px] lg:h-[calc(100vh-56px)] bg-gradient-to-b from-[#FF6A00] via-[#F25C00] to-[#D94A00] text-white shadow-xl z-20"
+        className={`hidden ${
+          pcSidebarCollapsed ? 'lg:hidden' : 'lg:flex'
+        } lg:flex-col lg:w-64 xl:w-[272px] lg:shrink-0 lg:sticky lg:top-[56px] lg:h-[calc(100vh-56px)] bg-gradient-to-b from-[#FF6A00] via-[#F25C00] to-[#D94A00] text-white shadow-xl z-20`}
       >
         <div className="px-4 py-4 border-b border-white/20 flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/30 p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
@@ -4045,9 +4062,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             <div className="absolute inset-0 bg-gradient-to-b from-[#FFF3E8]/68 via-[#FFF6EE]/76 to-[#FFF4EA]/86 backdrop-blur-[1px]" />
           </div>
 
-          <div className="relative z-10 pb-8 lg:max-w-6xl lg:mx-auto lg:px-6 lg:pt-6 lg:pb-10">
-            {/* Cabeçalho Principal Laranja Profissional (menor e proporcional no PC) */}
-            <div className="bg-gradient-to-br from-[#FF6A00]/96 via-[#F25600]/96 to-[#CC3E00]/96 backdrop-blur-xs text-white pt-3 pb-5 sm:pb-6 px-3.5 sm:px-6 rounded-b-[28px] lg:rounded-3xl lg:py-4 lg:px-6 shadow-xl lg:shadow-lg shadow-black/15 border-b border-white/15 lg:border lg:border-white/25">
+          <div
+            className={`relative z-10 pb-8 lg:mx-auto lg:pt-5 lg:pb-10 ${
+              pcSidebarCollapsed
+                ? 'lg:max-w-none lg:px-12'
+                : 'lg:max-w-6xl lg:px-6'
+            }`}
+          >
+            {/* Cabeçalho Principal Laranja Profissional (visível apenas no celular; no PC o nome já está na lateral e o saldo fica em Financeiro) */}
+            <div className="lg:hidden bg-gradient-to-br from-[#FF6A00]/96 via-[#F25600]/96 to-[#CC3E00]/96 backdrop-blur-xs text-white pt-3 pb-5 sm:pb-6 px-3.5 sm:px-6 rounded-b-[28px] shadow-xl shadow-black/15 border-b border-white/15">
               <div className="max-w-5xl lg:max-w-none mx-auto space-y-3.5 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-6">
                 <div className="space-y-3.5 lg:space-y-1.5 min-w-0">
                   {/* Faixa informativa da cidade atual (sem botão, não clicável) */}
@@ -4164,10 +4187,166 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </div>
 
             {/* Conteúdo Central da Tela Inicial — Limpo, Laranja e Compatível com Celular e PC */}
-            <div className="max-w-5xl lg:max-w-none mx-auto px-3.5 sm:px-6 lg:px-0 pt-4 sm:pt-5 space-y-4 w-full overflow-x-clip">
-              {/* Controle Principal: PAUSAR LOJA / ABRIR LOJA + Cronômetro de Inatividade (15 min) */}
+            <div className="max-w-5xl lg:max-w-none mx-auto px-3.5 sm:px-6 lg:px-0 pt-4 sm:pt-5 lg:pt-0 space-y-4 w-full overflow-x-clip">
+              {/* Versão PC: Faixa fina e elegante em laranja para abrir/pausar loja + aviso/controles de inatividade */}
               <div
-                className={`rounded-3xl p-4 sm:p-5 bg-white/95 backdrop-blur-xs shadow-lg space-y-3.5 transition-colors ${
+                className={`hidden lg:flex items-center justify-between gap-6 rounded-2xl px-5 py-3 text-white shadow-lg transition-colors ${
+                  loja.ativa
+                    ? 'bg-gradient-to-r from-[#FF6A00] via-[#F25C00] to-[#DD4B00] shadow-[#FF6A00]/20 border border-white/20'
+                    : 'bg-gradient-to-r from-[#C2410C] via-[#DC2626] to-[#B91C1C] shadow-red-900/20 border border-white/20'
+                }`}
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="inline-flex items-center gap-2 shrink-0">
+                      {loja.ativa ? (
+                        <CheckCircle2 className="w-4 h-4 text-white shrink-0" />
+                      ) : (
+                        <PauseCircle className="w-4 h-4 text-white shrink-0" />
+                      )}
+                      <span className="text-[15px] font-extrabold tracking-tight leading-none whitespace-nowrap">
+                        {loja.ativa ? 'Loja Aberta' : 'Loja Pausada'}
+                      </span>
+                    </div>
+
+                    {loja.ativa && loja.abertaForaDoHorario && (
+                      <span className="text-xs font-medium text-white/90 whitespace-nowrap">
+                        · Fora do horário normal
+                      </span>
+                    )}
+
+                    <span aria-hidden="true" className="text-white/40 text-xs">
+                      ·
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => void requestProtectedSection('horario')}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/90 hover:text-white transition-colors cursor-pointer whitespace-nowrap min-w-0"
+                    >
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{lojaTodayScheduleLabel}</span>
+                      <Lock className="w-3 h-3 text-white/75 shrink-0" />
+                    </button>
+                  </div>
+
+                  {loja.ativa ? (
+                    <div
+                      data-inactivity-control="true"
+                      className="flex flex-wrap items-center gap-2.5 text-xs text-white/92"
+                    >
+                      <span className="leading-snug">
+                        {inactivityTimerPaused ? (
+                          <>
+                            Fechamento por inatividade <strong className="font-bold text-white">pausado</strong> ({formatLojaCountdownMMSS(inactivityRemainingMs)})
+                          </>
+                        ) : (
+                          <>
+                            Fechamento por inatividade em{' '}
+                            <strong className="font-mono-num tabular-nums font-bold text-white">
+                              {formatLojaCountdownMMSS(inactivityRemainingMs)}
+                            </strong>{' '}
+                            (limite: {inactivityDurationMin} min)
+                          </>
+                        )}
+                      </span>
+
+                      <div className="inline-flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleTogglePauseInactivityTimer}
+                          aria-label={
+                            inactivityTimerPaused
+                              ? 'Retomar contagem de inatividade'
+                              : 'Pausar contagem de inatividade'
+                          }
+                          title={
+                            inactivityTimerPaused
+                              ? 'Retomar contador'
+                              : 'Pausar contador'
+                          }
+                          className="h-6 px-2 rounded-md bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          {inactivityTimerPaused ? (
+                            <>
+                              <PlayCircle className="w-3 h-3 shrink-0" />
+                              <span>Play</span>
+                            </>
+                          ) : (
+                            <>
+                              <PauseCircle className="w-3 h-3 shrink-0" />
+                              <span>Pause</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustInactivityMinutes(-1)}
+                          disabled={
+                            inactivityDurationMin <= LOJA_INACTIVITY_MIN_MINUTES
+                          }
+                          aria-label="Diminuir tempo de inatividade em 1 minuto"
+                          title="Diminuir 1 minuto"
+                          className="w-6 h-6 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <Minus className="w-3 h-3 stroke-[2.75]" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustInactivityMinutes(1)}
+                          disabled={
+                            inactivityDurationMin >= LOJA_INACTIVITY_MAX_MINUTES
+                          }
+                          aria-label="Aumentar tempo de inatividade em 1 minuto"
+                          title="Aumentar 1 minuto"
+                          className="w-6 h-6 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3 stroke-[2.75]" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-white/90 truncate">
+                      {activePauseReason
+                        ? activePauseReason
+                        : 'Enquanto pausada, sua loja não recebe pedidos.'}
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (loja.ativa) {
+                      void handlePauseLoja();
+                    } else {
+                      handleRequestOpenLoja();
+                    }
+                  }}
+                  className={`shrink-0 h-10 px-5 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-sm ${
+                    loja.ativa
+                      ? 'bg-white hover:bg-red-50 text-red-600'
+                      : 'bg-white hover:bg-[#FFF5EE] text-[#B91C1C]'
+                  }`}
+                >
+                  {loja.ativa ? (
+                    <>
+                      <PauseCircle className="w-4 h-4 text-red-600 shrink-0" />
+                      <span>PAUSAR LOJA</span>
+                    </>
+                  ) : (
+                    <>
+                      <PlayCircle className="w-4 h-4 text-[#B91C1C] shrink-0" />
+                      <span>ABRIR LOJA</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Controle Principal no Celular: PAUSAR LOJA / ABRIR LOJA + Cronômetro de Inatividade (15 min) */}
+              <div
+                className={`lg:hidden rounded-3xl p-4 sm:p-5 bg-white/95 backdrop-blur-xs shadow-lg space-y-3.5 transition-colors ${
                   loja.ativa
                     ? 'border-2 border-[#FF6A00]/45 shadow-black/10'
                     : 'border-2 border-red-500 shadow-red-500/15'
@@ -4842,7 +5021,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         <>
           {/* Barra Superior de Página Interna */}
           <div className="sticky top-0 lg:top-[56px] z-30 bg-white/95 lg:bg-white/88 backdrop-blur-md border-b border-[#FFD6BA] shadow-2xs">
-            <div className="max-w-5xl lg:max-w-6xl mx-auto px-3 sm:px-6 h-16 lg:h-14 flex items-center justify-between gap-3">
+            <div
+              className={`max-w-5xl mx-auto px-3 sm:px-6 h-16 lg:h-14 flex items-center justify-between gap-3 ${
+                pcSidebarCollapsed
+                  ? 'lg:max-w-none lg:pl-12 lg:pr-6'
+                  : 'lg:max-w-6xl'
+              }`}
+            >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="min-w-0">
                   <h1 className="text-sm sm:text-base font-extrabold text-neutral-900 truncate leading-tight">
@@ -4971,7 +5156,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </div>
           </div>
 
-          <div className="max-w-5xl lg:max-w-6xl mx-auto px-3.5 sm:px-6 pt-5 space-y-5 w-full overflow-x-clip">
+          <div
+            className={`max-w-5xl mx-auto px-3.5 sm:px-6 pt-5 space-y-5 w-full overflow-x-clip ${
+              pcSidebarCollapsed ? 'lg:max-w-none lg:px-8' : 'lg:max-w-6xl'
+            }`}
+          >
             {!loja.ativa && activePauseReason && (
               <div className="rounded-2xl px-4 py-3.5 bg-white border-2 border-red-500 text-red-700 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm font-bold shadow-xs">
                 <div className="flex items-start gap-2.5 min-w-0">
