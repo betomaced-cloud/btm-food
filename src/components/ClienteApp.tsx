@@ -1102,6 +1102,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     item: MenuItem;
     precoAntigo?: number;
   } | null>(null);
+  const [closedFeaturedNotice, setClosedFeaturedNotice] = useState<{
+    lojaNome: string;
+    itemNome: string;
+    title: string;
+    message: string;
+  } | null>(null);
   const [productModalQty, setProductModalQty] = useState(1);
 
   useEffect(() => {
@@ -6410,53 +6416,103 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3">
+                  <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-1.5 sm:gap-2.5">
                     {featuredProducts.map(({ loja, item, precoAntigo, precoNovo }) => {
+                      const isStoreClosed = !loja.ativa;
                       const prodFrete = getStoreFreightInfo(loja, {
                         subtotal: precoNovo,
                       });
+                      const handleFeaturedClick = () => {
+                        if (isStoreClosed) {
+                          const creativeMessages = [
+                            {
+                              title: 'A cozinha já apagou as luzes!',
+                              message: `A ${loja.nome} está descansando agora para voltar com tudo depois. "${item.nome}" vai ficar te esperando na próxima abertura — que tal dar uma olhada em outra loja aberta?`,
+                            },
+                            {
+                              title: 'Bateu a fominha fora de hora!',
+                              message: `Ops! A equipe da ${loja.nome} já tirou o avental por agora. Enquanto ela recarrega as energias, deixa "${item.nome}" na lista de desejos e escolhe outra loja aberta!`,
+                            },
+                            {
+                              title: 'Porta fechadinha no momento',
+                              message: `Chegou um pouquinho tarde (ou cedo demais!) para a ${loja.nome}. Assim que ela reabrir, "${item.nome}" volta com tudo. Por enquanto, confira as lojas abertas!`,
+                            },
+                            {
+                              title: 'Shhh... a loja está cochilando!',
+                              message: `O forno da ${loja.nome} tirou uma folga para preparar os próximos pedidos com carinho. Escolha uma loja aberta agora e mate essa vontade sem esperar!`,
+                            },
+                          ];
+                          const picked =
+                            creativeMessages[
+                              Math.floor(Math.random() * creativeMessages.length)
+                            ];
+                          setClosedFeaturedNotice({
+                            lojaNome: loja.nome,
+                            itemNome: item.nome,
+                            title: picked.title,
+                            message: picked.message,
+                          });
+                          return;
+                        }
+                        setSelectedProductModal({ loja, item, precoAntigo });
+                      };
                       return (
                         <button
                           key={`destaque-prod-${loja.id}-${item.id}`}
                           type="button"
-                          onClick={() =>
-                            setSelectedProductModal({ loja, item, precoAntigo })
-                          }
-                          className="group cursor-pointer text-left w-full min-w-0 bg-white rounded-xl sm:rounded-2xl overflow-hidden border-2 border-[#FFD6BA] hover:border-[#FF6A00] hover:translate-y-0.5 active:scale-[0.98] hover:shadow-lg transition-all flex flex-col shadow-xs relative"
+                          onClick={handleFeaturedClick}
+                          className={`group cursor-pointer text-left w-full min-w-0 bg-white rounded-lg sm:rounded-xl overflow-hidden border hover:translate-y-0.5 active:scale-[0.98] hover:shadow-md transition-all flex flex-col shadow-xs relative ${
+                            isStoreClosed
+                              ? 'border-red-300 hover:border-red-400'
+                              : 'border-[#FFD6BA] hover:border-[#FF6A00]'
+                          }`}
                         >
-                          <span className="absolute top-1 left-1 sm:top-1.5 sm:left-1.5 z-10 px-1.5 py-0.5 rounded-md bg-[#FF6A00] text-white text-[9px] sm:text-[10px] font-extrabold tracking-wide shadow-sm leading-none">
+                          <span className="absolute top-1 left-1 z-10 px-1 py-0.5 rounded bg-[#FF6A00] text-white text-[8px] sm:text-[9px] font-extrabold tracking-wide shadow-sm leading-none">
                             OFERTA
                           </span>
-                          <span className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded-md bg-black/70 text-white text-[9px] font-extrabold opacity-0 group-hover:opacity-100 transition-opacity">
-                            CLIQUE PARA VER
-                          </span>
-                          <div className="w-full aspect-[5/4] bg-[#FFF0E6] overflow-hidden">
+                          {!isStoreClosed && (
+                            <span className="hidden sm:inline-block absolute top-1 right-1 z-10 px-1.5 py-0.5 rounded bg-black/70 text-white text-[9px] font-extrabold opacity-0 group-hover:opacity-100 transition-opacity">
+                              VER
+                            </span>
+                          )}
+                          <div className="relative w-full aspect-[4/3] bg-[#FFF0E6] overflow-hidden">
                             <img
                               src={resolveProductImageUrl(item, loja)}
                               alt={item.nome}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              className={`w-full h-full object-cover transition-transform duration-300 ${
+                                isStoreClosed
+                                  ? 'opacity-70 grayscale-[40%]'
+                                  : 'group-hover:scale-105'
+                              }`}
                             />
+                            {isStoreClosed && (
+                              <div className="absolute inset-x-0 bottom-0 z-10 bg-red-600/95 px-1 py-0.5 text-center shadow-sm">
+                                <span className="block text-[8px] sm:text-[10px] font-extrabold text-white leading-tight truncate">
+                                  Loja fechada
+                                </span>
+                              </div>
+                            )}
                           </div>
-                          <div className="flex-1 p-1.5 sm:p-2 bg-gradient-to-b from-white to-[#FFF8F3] flex flex-col justify-between gap-0.5 min-w-0">
+                          <div className="flex-1 p-1 sm:p-1.5 bg-gradient-to-b from-white to-[#FFF8F3] flex flex-col justify-between gap-0.5 min-w-0">
                             <div className="min-w-0">
-                              <p className="text-[10px] font-bold text-[#FF6A00] truncate leading-tight">
+                              <p className="text-[8px] sm:text-[10px] font-bold text-[#FF6A00] truncate leading-tight">
                                 {loja.nome}
                               </p>
-                              <h3 className="font-extrabold text-[11px] sm:text-[13px] text-neutral-900 line-clamp-2 leading-tight mt-0.5">
+                              <h3 className="font-extrabold text-[10px] sm:text-xs text-neutral-900 line-clamp-1 leading-tight">
                                 {item.nome}
                               </h3>
                             </div>
                             <div className="pt-0.5 border-t border-[#FFE5D4] space-y-0 min-w-0">
-                              <div className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0 min-w-0">
-                                <span className="text-[10px] text-neutral-400 line-through font-mono-num shrink-0">
+                              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-between gap-x-1 min-w-0">
+                                <span className="text-[8px] sm:text-[10px] text-neutral-400 line-through font-mono-num leading-tight truncate">
                                   {formatBRL(precoAntigo)}
                                 </span>
-                                <span className="text-xs sm:text-sm font-black text-[#FF6A00] font-mono-num shrink-0">
+                                <span className="text-[10px] sm:text-xs font-black text-[#FF6A00] font-mono-num leading-tight truncate">
                                   {formatBRL(precoNovo)}
                                 </span>
                               </div>
                               <p
-                                className={`text-[10px] font-extrabold truncate leading-tight ${
+                                className={`text-[8px] sm:text-[10px] font-extrabold truncate leading-tight ${
                                   prodFrete.isGratis
                                     ? 'text-emerald-600'
                                     : prodFrete.foraAreaEntrega
@@ -11732,6 +11788,48 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 Sim, continuar
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {closedFeaturedNotice && (
+        <div
+          className="fixed inset-0 z-[96] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setClosedFeaturedNotice(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="closed-featured-modal-title"
+            className="bg-white w-full max-w-sm rounded-3xl border-2 border-red-200 shadow-2xl p-6 text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto w-14 h-14 rounded-full bg-red-50 border border-red-200 flex items-center justify-center">
+              <Store className="w-7 h-7 text-red-600" />
+            </div>
+
+            <div className="space-y-2">
+              <span className="inline-block px-2.5 py-0.5 rounded-full bg-red-600 text-white text-[11px] font-extrabold uppercase tracking-wide">
+                Loja fechada
+              </span>
+              <h3
+                id="closed-featured-modal-title"
+                className="text-base sm:text-lg font-extrabold text-neutral-900 leading-snug"
+              >
+                {closedFeaturedNotice.title}
+              </h3>
+              <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
+                {closedFeaturedNotice.message}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setClosedFeaturedNotice(null)}
+              className="w-full h-11 px-4 rounded-2xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-extrabold shadow-md shadow-red-600/25 transition-all active:scale-[0.98] cursor-pointer"
+            >
+              Entendi
+            </button>
           </div>
         </div>
       )}
