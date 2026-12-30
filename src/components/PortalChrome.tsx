@@ -265,6 +265,7 @@ interface GfoodBellAndMenuProps {
   admSupportCount?: number;
   signOutBlocked?: boolean;
   compact?: boolean;
+  hideMenuOnDesktop?: boolean;
   clienteProfile?: {
     nome?: string;
     email?: string;
@@ -320,6 +321,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
   admSupportCount = 0,
   signOutBlocked = false,
   compact = false,
+  hideMenuOnDesktop = false,
   clienteProfile = null,
   onMarkNotificationsRead,
   onDeleteNotification,
@@ -484,7 +486,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
           setMapSubmenuOpen(false);
           setMenuOpen((prev) => !prev);
         }}
-        className={`bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0 ${
+        className={`${hideMenuOnDesktop ? 'lg:hidden ' : ''}bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0 ${
           compact ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl'
         }`}
       >
@@ -670,7 +672,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
 
       {/* Dropdown 3 Pontinhos */}
       {menuOpen && (
-        <div className={`fixed right-3 ${compact ? 'top-12 sm:top-10' : 'top-16 sm:top-12'} sm:absolute sm:right-0 w-60 max-w-[calc(100vw-1.5rem)] bg-white text-neutral-800 rounded-2xl border border-[#FFD6BA] shadow-2xl overflow-hidden z-50 py-1.5`}>
+        <div className={`${hideMenuOnDesktop ? 'lg:hidden ' : ''}fixed right-3 ${compact ? 'top-12 sm:top-10' : 'top-16 sm:top-12'} sm:absolute sm:right-0 w-60 max-w-[calc(100vw-1.5rem)] bg-white text-neutral-800 rounded-2xl border border-[#FFD6BA] shadow-2xl overflow-hidden z-50 py-1.5`}>
           {portal === 'ADM' ? (
             <>
               <button

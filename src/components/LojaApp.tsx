@@ -32,6 +32,7 @@ import {
   Mail,
   MapPin,
   MessageCircle,
+  MessageSquare,
   Minus,
   MoreVertical,
   PackageCheck,
@@ -46,6 +47,7 @@ import {
   RotateCcw,
   Scale,
   Search,
+  Settings,
   ShieldCheck,
   ShoppingBag,
   Store,
@@ -88,8 +90,12 @@ import { MenuCategoryPicker } from './MenuCategoryPicker.tsx';
 import { LojaFinanceiroMensalCard } from './LojaFinanceiroMensalCard.tsx';
 import {
   RepasseMensalMap,
+  computeFinanceiroOrderSplit,
   computeStoreUnifiedRepasseSummary,
   formatIsoDateBR,
+  getFinanceiroOrderDate,
+  getTodayIsoDateLocal,
+  isFinanceiroPaidOrder,
 } from '../lib/financeiro-mensal.ts';
 import {
   fetchStoreFinanceiroPedidos,
@@ -302,6 +308,7 @@ interface LojaAppProps {
     | { status: 'error'; message: string }
   >;
   onPcChromeHiddenChange?: (hidden: boolean) => void;
+  onOpenFeedback?: () => void;
 }
 
 const DriverAvatarCard: React.FC<{ entregador: Entregador }> = ({
@@ -405,6 +412,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   onRefreshSession,
   onTryLinkStore,
   onPcChromeHiddenChange,
+  onOpenFeedback,
 }) => {
   const emailMatchedLoja = useMemo(() => {
     const norm = String(userEmail ?? '').trim().toLowerCase();
@@ -3082,6 +3090,39 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const lojaPendingRepasseCents = lojaRepasseSummary?.pendingCents ?? 0;
   const lojaLastPaidRepasse = lojaRepasseSummary?.lastPaid ?? null;
 
+  const ganhosDoDia = useMemo(() => {
+    if (!Number.isInteger(activeLojaNumericId) || activeLojaNumericId <= 0) {
+      return { cents: 0, count: 0 };
+    }
+    const todayIso = getTodayIsoDateLocal();
+    const byId = new Map<string, Pedido>();
+    for (const p of lojaPedidos) {
+      if (Number(p.lojaId) === activeLojaNumericId) {
+        byId.set(String(p.id), p);
+      }
+    }
+    for (const p of directStoreFinanceiroPedidos) {
+      if (Number(p.lojaId) === activeLojaNumericId) {
+        byId.set(String(p.id), p);
+      }
+    }
+    let cents = 0;
+    let count = 0;
+    for (const p of byId.values()) {
+      if (!isFinanceiroPaidOrder(p)) continue;
+      const orderDate = getFinanceiroOrderDate(p);
+      if (!orderDate) continue;
+      const orderIso = `${orderDate.getFullYear()}-${String(
+        orderDate.getMonth() + 1
+      ).padStart(2, '0')}-${String(orderDate.getDate()).padStart(2, '0')}`;
+      if (orderIso !== todayIso) continue;
+      const split = computeFinanceiroOrderSplit(p, activeCommissionPct);
+      cents += split.repasseCents;
+      count += 1;
+    }
+    return { cents, count };
+  }, [activeLojaNumericId, lojaPedidos, directStoreFinanceiroPedidos, activeCommissionPct]);
+
   const configSaveInFlightRef = useRef(false);
 
   const handleSaveLojaPesoConfig = async (e: React.FormEvent) => {
@@ -3821,8 +3862,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       subtitle: 'Condição climática sincronizada na região da loja',
     },
     perfil: {
-      title: 'Perfil da Loja',
-      subtitle: `${loja.nome} · Endereço, categoria, PIX e dados`,
+      title: 'Ajustes',
+      subtitle: `${loja.nome} · Meu perfil, meu endereço e trocar senha`,
     },
     minhas_lojas: {
       title: 'Minhas Lojas',
@@ -3966,101 +4007,129 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           {(
             [
               {
-                key: 'home' as const,
+                key: 'home',
                 label: 'Início',
                 icon: <Home className="w-4 h-4 shrink-0" />,
                 locked: false,
+                active: activeSection === 'home',
                 onClick: () => navigateToSection('home'),
               },
               {
-                key: 'pedidos' as const,
+                key: 'pedidos',
                 label: 'Pedidos',
                 icon: <ShoppingBag className="w-4 h-4 shrink-0" />,
                 locked: false,
                 badge: totalPedidosAtivos > 0 ? totalPedidosAtivos : null,
+                active: activeSection === 'pedidos',
                 onClick: () => {
                   setPedidosViewTab('ativos');
                   navigateToSection('pedidos');
                 },
               },
               {
-                key: 'cardapio' as const,
+                key: 'cardapio',
                 label: 'Cardápio',
                 icon: <UtensilsCrossed className="w-4 h-4 shrink-0" />,
                 locked: true,
+                active: activeSection === 'cardapio',
                 onClick: () => void requestProtectedSection('cardapio'),
               },
               {
-                key: 'taxas' as const,
+                key: 'taxas',
                 label: 'Financeiro',
                 icon: <Wallet className="w-4 h-4 shrink-0" />,
                 locked: true,
+                active: activeSection === 'taxas',
                 onClick: () => void requestProtectedSection('taxas'),
               },
               {
-                key: 'clima' as const,
-                label: 'Clima Sincronizado',
+                key: 'clima',
+                label: 'Clima',
                 icon: realWeather
                   ? renderRealWeatherIcon(realWeather.current.icon, 'w-4 h-4 shrink-0')
                   : <Sun className="w-4 h-4 shrink-0" />,
                 locked: false,
+                active: activeSection === 'clima',
                 onClick: () => navigateToSection('clima'),
               },
               {
-                key: 'horario' as const,
-                label: 'Horário da Loja',
+                key: 'horario',
+                label: 'Horário',
                 icon: <Clock className="w-4 h-4 shrink-0" />,
                 locked: true,
+                active: activeSection === 'horario',
                 onClick: () => void requestProtectedSection('horario'),
               },
               {
-                key: 'minhas_lojas' as const,
+                key: 'minhas_lojas',
                 label: 'Minhas Lojas',
                 icon: <Building2 className="w-4 h-4 shrink-0" />,
                 locked: true,
+                active: activeSection === 'minhas_lojas',
                 onClick: () => void requestProtectedSection('minhas_lojas'),
               },
               {
-                key: 'perfil' as const,
-                label: 'Perfil da Loja',
-                icon: <Store className="w-4 h-4 shrink-0" />,
+                key: 'perfil',
+                label: 'Ajustes',
+                icon: <Settings className="w-4 h-4 shrink-0" />,
                 locked: true,
+                active: activeSection === 'perfil',
                 onClick: () => void requestProtectedSection('perfil'),
               },
+              {
+                key: 'feedback',
+                label: 'Feedback',
+                icon: <MessageSquare className="w-4 h-4 shrink-0" />,
+                locked: false,
+                active: false,
+                onClick: () => onOpenFeedback?.(),
+              },
+              {
+                key: 'suporte',
+                label: 'Suporte',
+                icon: <MessageCircle className="w-4 h-4 shrink-0" />,
+                locked: false,
+                active: false,
+                onClick: () => onOpenSupport(loja.nome),
+              },
             ]
-          ).map((item) => {
-            const isActive = activeSection === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={item.onClick}
-                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-extrabold text-left transition-colors whitespace-nowrap cursor-pointer ${
-                  isActive
-                    ? 'bg-[#C24A00] text-white ring-1 ring-white/80 shadow-xs'
-                    : 'text-white/95 hover:bg-white/15 hover:text-white'
-                }`}
-              >
-                {item.icon}
-                <span className="truncate flex-1">{item.label}</span>
-                {item.badge !== undefined && item.badge !== null && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-white text-[#CC4100] text-[10px] font-black leading-none shadow-xs font-mono-num tabular-nums shrink-0">
-                    {item.badge}
-                  </span>
-                )}
-                {item.locked && (
-                  <Lock className="w-3.5 h-3.5 text-white/75 shrink-0" />
-                )}
-              </button>
-            );
-          })}
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={item.onClick}
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-extrabold text-left transition-colors whitespace-nowrap cursor-pointer ${
+                item.active
+                  ? 'bg-[#C24A00] text-white ring-1 ring-white/80 shadow-xs'
+                  : 'text-white/95 hover:bg-white/15 hover:text-white'
+              }`}
+            >
+              {item.icon}
+              <span className="truncate flex-1">{item.label}</span>
+              {'badge' in item && item.badge !== undefined && item.badge !== null && (
+                <span className="px-1.5 py-0.5 rounded-full bg-white text-[#CC4100] text-[10px] font-black leading-none shadow-xs font-mono-num tabular-nums shrink-0">
+                  {item.badge}
+                </span>
+              )}
+              {item.locked && (
+                <Lock className="w-3.5 h-3.5 text-white/75 shrink-0" />
+              )}
+            </button>
+          ))}
         </nav>
 
-        <div className="px-4 py-3 border-t border-white/20 flex items-center justify-between gap-2 text-[11px]">
-          <span className="font-semibold text-white/90 truncate">
-            {loja.ativa ? 'Loja Aberta' : 'Loja Fechada'}
-          </span>
-        </div>
+        {onSignOut && (
+          <div className="p-3 border-t border-white/20 shrink-0">
+            <button
+              type="button"
+              onClick={() => void onSignOut()}
+              className="w-full h-10 px-3 rounded-xl bg-white hover:bg-red-50 text-red-600 text-xs font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
+            >
+              <LogOut className="w-4 h-4 text-red-600 shrink-0" />
+              <span>Sair</span>
+            </button>
+          </div>
+        )}
       </aside>
 
       {/* Área de conteúdo ao lado das abas */}
@@ -7783,6 +7852,31 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           </div>
         ) : (
           <>
+            {/* Resumo "Ganhos do dia" no topo da tela de Pedidos (PC) — sempre visível sem o olhinho */}
+            <div className="hidden lg:flex items-center justify-between gap-4 bg-white border border-[#FFD6BA] rounded-2xl px-5 py-3.5 shadow-xs">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#FFF3EA] text-[#E55F00] flex items-center justify-center shrink-0">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-neutral-600 leading-tight">
+                    Ganhos do dia
+                  </p>
+                  <p className="text-xl font-black text-neutral-900 font-mono-num tabular-nums leading-tight mt-0.5">
+                    {(ganhosDoDia.cents / 100).toLocaleString('pt-BR', {
+                      style: 'currency',
+                      currency: 'BRL',
+                    })}
+                  </p>
+                </div>
+              </div>
+              <p className="text-xs font-semibold text-neutral-500 whitespace-nowrap shrink-0">
+                {ganhosDoDia.count === 1
+                  ? '1 pedido pago hoje'
+                  : `${ganhosDoDia.count} pedidos pagos hoje`}
+              </p>
+            </div>
+
             {/* Filtro interno de Pedidos: Ativos vs Histórico */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white border border-[#FFD6BA] rounded-2xl p-2 shadow-2xs">
               <div className="grid grid-cols-2 flex-1 sm:flex-none sm:inline-flex gap-1 bg-[#FFF0E6] rounded-xl p-1">

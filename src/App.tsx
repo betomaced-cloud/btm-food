@@ -912,11 +912,21 @@ const BtmfoodWorkspace: React.FC = () => {
     });
   }, []);
   useEffect(() => {
-    const portalMoneyHidden =
-      enteredPortal === 'LOJA' || enteredPortal === 'ENTREGADOR'
+    const syncMoneyPrivacy = () => {
+      const isDesktopLoja =
+        enteredPortal === 'LOJA' &&
+        typeof window !== 'undefined' &&
+        window.innerWidth >= 1024;
+      const portalMoneyHidden = isDesktopLoja
+        ? false
+        : enteredPortal === 'LOJA' || enteredPortal === 'ENTREGADOR'
         ? moneyHiddenByPortal[enteredPortal]
         : false;
-    setMoneyValuesHidden(portalMoneyHidden);
+      setMoneyValuesHidden(portalMoneyHidden);
+    };
+    syncMoneyPrivacy();
+    window.addEventListener('resize', syncMoneyPrivacy);
+    return () => window.removeEventListener('resize', syncMoneyPrivacy);
   }, [enteredPortal, moneyHiddenByPortal]);
   const [clientCartSummary, setClientCartSummary] = useState<{
     itemCount: number;
@@ -8594,7 +8604,7 @@ const BtmfoodWorkspace: React.FC = () => {
                     setMenuSignal({ type: 'LOJA_HOME', tick: Date.now() });
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 text-white flex items-center justify-center transition-all shrink-0 cursor-pointer"
+                  className="lg:hidden w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 text-white flex items-center justify-center transition-all shrink-0 cursor-pointer"
                 >
                   <Home className="w-5 h-5 text-white" />
                 </button>
@@ -8612,7 +8622,9 @@ const BtmfoodWorkspace: React.FC = () => {
                     }
                     title={isHidden ? 'Mostrar valores' : 'Esconder valores'}
                     onClick={() => toggleMoneyPrivacy(enteredPortal)}
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                    className={`${
+                      enteredPortal === 'LOJA' ? 'lg:hidden ' : ''
+                    }w-10 h-10 rounded-xl flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
                       isHidden
                         ? 'bg-white text-[#FF6A00] shadow-xs'
                         : 'bg-white/15 hover:bg-white/25 text-white'
@@ -8691,6 +8703,7 @@ const BtmfoodWorkspace: React.FC = () => {
                 cupons={data?.cupons ?? []}
                 admSupportCount={0}
                 compact={enteredPortal === 'CLIENTE'}
+                hideMenuOnDesktop={enteredPortal === 'LOJA'}
                 clienteProfile={
                   enteredPortal === 'CLIENTE'
                     ? (() => {
@@ -9054,6 +9067,7 @@ const BtmfoodWorkspace: React.FC = () => {
                   maintenanceConfig={maintenanceConfig}
                   apiFetch={apiFetch}
                   onPcChromeHiddenChange={setLojaPcChromeHidden}
+                  onOpenFeedback={() => setFeedbackModalOpen(true)}
                   menuSignal={
                     menuSignal &&
                     (menuSignal.type === 'LOJA_HOME' ||
