@@ -3941,11 +3941,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           : 'min-h-[calc(100vh-56px)]'
       } lg:flex relative`}
     >
-      {/* Margem vermelha piscando suave em volta de toda a tela no PC quando a loja estiver fechada/pausada */}
+      {/* Margem vermelha larga piscando em volta de toda a tela no PC (estilo aviso de vida baixa) quando a loja estiver fechada/pausada */}
       {!loja.ativa && (
         <div
           aria-hidden="true"
-          className="hidden lg:block pointer-events-none fixed inset-0 z-50 border-[5px] border-red-500 shadow-[inset_0_0_24px_rgba(239,68,68,0.32)] animate-pulse motion-reduce:animate-none"
+          className="hidden lg:block pointer-events-none fixed inset-0 z-50 btm-loja-closed-vignette"
         />
       )}
 
