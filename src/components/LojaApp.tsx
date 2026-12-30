@@ -547,6 +547,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [pedidosViewTab, setPedidosViewTab] = useState<'ativos' | 'historico'>(
     'ativos'
   );
+  const [pcAjustesTab, setPcAjustesTab] = useState<
+    'perfil' | 'endereco' | 'senha'
+  >('perfil');
   const [pcSidebarCollapsed, setPcSidebarCollapsed] = useState(false);
   const pcSidebarRef = useRef<HTMLElement | null>(null);
   const pcReopenBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -694,12 +697,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     } else if (menuSignal.type === 'PERFIL' || menuSignal.type === 'ENDERECO') {
       void requestProtectedSection('perfil', () => {
         if (menuSignal.type === 'ENDERECO') {
+          setPcAjustesTab('endereco');
           window.setTimeout(() => {
             storeAddressSectionRef.current?.scrollIntoView({
               behavior: 'smooth',
               block: 'start',
             });
           }, 120);
+        } else {
+          setPcAjustesTab('perfil');
         }
       });
     }
@@ -6368,8 +6374,56 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             ) : activeSection === 'perfil' ? (
           <div className="space-y-6">
-            {/* Atalho rápido de Minhas Lojas / Adicionar outra loja dentro do Perfil */}
-            <div className="bg-gradient-to-r from-[#FFF5EE] to-white border-2 border-[#FFBE8F] rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+            {/* Abinhas no topo de Ajustes (PC): mostra somente a opção selecionada abaixo */}
+            <div className="hidden lg:block">
+              <div
+                role="tablist"
+                aria-label="Opções de Ajustes"
+                className="inline-flex items-center gap-1.5 bg-white border border-[#FFD6BA] rounded-2xl p-1.5 shadow-xs"
+              >
+                {(
+                  [
+                    {
+                      key: 'perfil' as const,
+                      label: 'Meu perfil',
+                      icon: <Store className="w-4 h-4 shrink-0" />,
+                    },
+                    {
+                      key: 'endereco' as const,
+                      label: 'Meu endereço',
+                      icon: <MapPin className="w-4 h-4 shrink-0" />,
+                    },
+                    {
+                      key: 'senha' as const,
+                      label: 'Trocar senha',
+                      icon: <KeyRound className="w-4 h-4 shrink-0" />,
+                    },
+                  ]
+                ).map((tab) => {
+                  const selected = pcAjustesTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setPcAjustesTab(tab.key)}
+                      className={`h-10 px-5 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${
+                        selected
+                          ? 'bg-[#FF6A00] text-white shadow-sm shadow-[#FF6A00]/25'
+                          : 'text-neutral-700 hover:bg-[#FFF0E6] hover:text-[#FF6A00]'
+                      }`}
+                    >
+                      {tab.icon}
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Atalho rápido de Minhas Lojas / Adicionar outra loja dentro do Perfil (somente celular; no PC já tem aba própria na lateral) */}
+            <div className="lg:hidden bg-gradient-to-r from-[#FFF5EE] to-white border-2 border-[#FFBE8F] rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-11 h-11 rounded-2xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
                   <Building2 className="w-5 h-5" />
@@ -6396,7 +6450,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </button>
             </div>
 
-            <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs">
+            <div
+              className={`${
+                pcAjustesTab === 'perfil' ? '' : 'lg:hidden '
+              }bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#FFF0E6] pb-4">
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0 overflow-hidden">
@@ -6471,7 +6529,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             {/* Endereço e Localização da Loja no Mapa */}
             <div
               ref={storeAddressSectionRef}
-              className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs"
+              className={`${
+                pcAjustesTab === 'endereco' ? '' : 'lg:hidden '
+              }bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs`}
             >
               <div className="flex items-center gap-2.5 border-b border-[#FFF0E6] pb-3">
                 <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
@@ -6585,9 +6645,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </div>
 
             {/* Trocar Logo da Loja & Trocar Senha de Acesso */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div
+              className={`${
+                pcAjustesTab === 'endereco' ? 'lg:hidden ' : ''
+              }grid grid-cols-1 gap-5`}
+            >
               {/* Trocar Logo */}
-              <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 space-y-4 shadow-xs">
+              <div
+                className={`${
+                  pcAjustesTab === 'perfil' ? '' : 'lg:hidden '
+                }bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 space-y-4 shadow-xs`}
+              >
                 <div className="flex items-center gap-2.5 border-b border-[#FFF0E6] pb-3">
                   <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
                     <Camera className="w-5 h-5" />
@@ -6692,7 +6760,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               {/* Trocar Senha */}
               <form
                 onSubmit={(e) => void handleChangeStorePassword(e)}
-                className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 space-y-3.5 shadow-xs"
+                className={`${
+                  pcAjustesTab === 'senha' ? '' : 'lg:hidden '
+                }bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 space-y-3.5 shadow-xs`}
               >
                 <div className="flex items-center gap-2.5 border-b border-[#FFF0E6] pb-3">
                   <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
@@ -6775,7 +6845,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </div>
 
             {/* PIN de 4 dígitos da Loja (proteção de Cardápio, Horário, Perfil, Minhas Lojas e Financeiro) */}
-            <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs">
+            <div
+              className={`${
+                pcAjustesTab === 'senha' ? '' : 'lg:hidden '
+              }bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#FFF0E6] pb-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
@@ -6821,7 +6895,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             {/* Controle de Peso por Categoria & Tipo de Entregador */}
             <form
               onSubmit={handleSaveLojaPesoConfig}
-              className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs"
+              className={`${
+                pcAjustesTab === 'perfil' ? '' : 'lg:hidden '
+              }bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#FFF0E6] pb-3">
                 <div className="flex items-center gap-2.5">
