@@ -2608,6 +2608,34 @@ export async function executeFirestoreApi<T = unknown>(
     return { ok: true } as T;
   }
 
+  if (pathname === '/api/auth/verify-password' && method === 'POST') {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.email) {
+      throw new Error('Sessão expirada. Faça login novamente para confirmar sua senha.');
+    }
+    const currentPassword = String(body.currentPassword ?? '');
+    if (!currentPassword.trim()) {
+      throw new Error('Digite a senha de login da loja.');
+    }
+    const emailNorm = fbUser.email.trim().toLowerCase();
+    try {
+      const cred = EmailAuthProvider.credential(emailNorm, currentPassword);
+      await reauthenticateWithCredential(fbUser, cred);
+    } catch (err: unknown) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (code === 'auth/too-many-requests') {
+        throw new Error(
+          'Muitas tentativas seguidas. Aguarde alguns instantes e tente novamente.'
+        );
+      }
+      throw new Error('Senha de login incorreta. Tente novamente.');
+    }
+    return { ok: true, verified: true } as T;
+  }
+
   // ------------------------------------------
   // 1B. PIN DE 4 DÍGITOS DO DONO PARA TROCAR DE LOJA
   // ------------------------------------------
@@ -3054,6 +3082,78 @@ export async function executeFirestoreApi<T = unknown>(
       }
     }
 
+    const nextHash = await hashPasswordForHistory(`loja-panel-pin:${pinDocId}`, newPin);
+    const ts = nowIso();
+    await setDoc(
+      pinRef,
+      {
+        lojaId: lojaFound.data.id,
+        pinHash: nextHash,
+        failedAttempts: 0,
+        lockedUntil: null,
+        updatedAt: ts,
+      },
+      { merge: true }
+    );
+    await putDoc('lojas', lojaFound.docId, {
+      hasLojaPin: true,
+      lojaPinUpdatedAt: ts,
+    });
+    return { ok: true, hasPin: true } as T;
+  }
+
+  const lojaPinResetWithPasswordMatch = pathname.match(
+    /^\/api\/lojas\/([^/]+)\/pin\/reset-with-password$/
+  );
+  if (lojaPinResetWithPasswordMatch && method === 'POST') {
+    const lojaIdStr = decodeURIComponent(lojaPinResetWithPasswordMatch[1]).trim();
+    const lojaIdNum = Number(lojaIdStr);
+    const lojaFound = Number.isFinite(lojaIdNum)
+      ? await findDocById<Loja>('lojas', lojaIdNum)
+      : null;
+    if (!lojaFound) {
+      throw new Error('Loja não encontrada.');
+    }
+    const callerPinReset = await resolveCallerAuthContext();
+    if (
+      !callerPinReset.authenticated ||
+      (!callerPinReset.isAdm && !callerPinReset.ownedLojaIds.has(lojaFound.data.id))
+    ) {
+      throw new Error('Acesso negado: apenas o dono da loja pode redefinir o PIN.');
+    }
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.email) {
+      throw new Error('Sessão expirada. Faça login novamente para redefinir o PIN.');
+    }
+    const currentPassword = String(body.currentPassword ?? '');
+    if (!currentPassword.trim()) {
+      throw new Error('Informe a senha de login da loja para redefinir o PIN.');
+    }
+    const newPin = String(body.newPin ?? '').replace(/\D/g, '').trim();
+    if (!/^\d{4}$/.test(newPin)) {
+      throw new Error('O novo PIN deve ter exatamente 4 números.');
+    }
+    const emailNorm = fbUser.email.trim().toLowerCase();
+    try {
+      const cred = EmailAuthProvider.credential(emailNorm, currentPassword);
+      await reauthenticateWithCredential(fbUser, cred);
+    } catch (err: unknown) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (code === 'auth/too-many-requests') {
+        throw new Error(
+          'Muitas tentativas seguidas. Aguarde alguns instantes e tente novamente.'
+        );
+      }
+      throw new Error(
+        'Senha de login incorreta. Não foi possível redefinir o PIN.'
+      );
+    }
+
+    const pinDocId = String(lojaFound.data.id);
+    const pinRef = doc(db, 'loja_pins', pinDocId);
     const nextHash = await hashPasswordForHistory(`loja-panel-pin:${pinDocId}`, newPin);
     const ts = nowIso();
     await setDoc(

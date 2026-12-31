@@ -35,6 +35,7 @@ export interface LojaPinModalProps {
   apiFetch: <T>(url: string, options?: RequestInit) => Promise<T>;
   onClose: () => void;
   onSuccess: (result: { mode: LojaPinModalMode }) => void;
+  onForgotPin?: () => void;
 }
 
 type PinSlots = [string, string, string, string];
@@ -64,6 +65,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
   apiFetch,
   onClose,
   onSuccess,
+  onForgotPin,
 }) => {
   // Steps:
   // create: 'new' -> 'confirm'
@@ -1033,7 +1035,17 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-2 pt-1 pb-[max(env(safe-area-inset-bottom),12px)]">
+          <div className="space-y-2 pt-1 pb-[max(env(safe-area-inset-bottom),12px)]">
+            {onForgotPin && (step === 'verify' || step === 'current') && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onForgotPin}
+                className="w-full min-h-[42px] rounded-2xl bg-[#FFF8F3] hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold cursor-pointer transition-colors touch-manipulation"
+              >
+                Esqueci meu PIN (entrar com senha da loja)
+              </button>
+            )}
             <button
               type="button"
               disabled={busy}

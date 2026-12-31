@@ -606,6 +606,21 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     targetLabel?: string;
     afterUnlock?: () => void;
   } | null>(null);
+  const [ajustesPasswordGate, setAjustesPasswordGate] = useState<{
+    afterUnlock?: () => void;
+    defaultTab?: 'perfil' | 'endereco' | 'senha';
+    openForgotPin?: boolean;
+  } | null>(null);
+  const [ajustesGatePassword, setAjustesGatePassword] = useState('');
+  const [ajustesGateBusy, setAjustesGateBusy] = useState(false);
+  const [ajustesGateError, setAjustesGateError] = useState<string | null>(null);
+
+  const [forgotPinModalOpen, setForgotPinModalOpen] = useState(false);
+  const [forgotPinPassword, setForgotPinPassword] = useState('');
+  const [forgotPinNew, setForgotPinNew] = useState('');
+  const [forgotPinConfirm, setForgotPinConfirm] = useState('');
+  const [forgotPinBusy, setForgotPinBusy] = useState(false);
+  const [forgotPinError, setForgotPinError] = useState<string | null>(null);
   const [lastRetiradaReceipt, setLastRetiradaReceipt] = useState<{
     pedidoId: number;
     clienteNome: string;
@@ -650,6 +665,156 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     taxas: 'Financeiro',
   };
 
+  const openAjustesPasswordGate = useCallback(
+    (options?: {
+      afterUnlock?: () => void;
+      defaultTab?: 'perfil' | 'endereco' | 'senha';
+      openForgotPin?: boolean;
+    }) => {
+      setAjustesGatePassword('');
+      setAjustesGateError(null);
+      setAjustesPasswordGate(options ?? {});
+    },
+    []
+  );
+
+  const closeAjustesPasswordGate = useCallback(() => {
+    if (ajustesGateBusy) return;
+    setAjustesPasswordGate(null);
+    setAjustesGatePassword('');
+    setAjustesGateError(null);
+  }, [ajustesGateBusy]);
+
+  const handleSubmitAjustesPasswordGate = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!ajustesPasswordGate || ajustesGateBusy) return;
+      const pwd = ajustesGatePassword;
+      if (!pwd.trim()) {
+        setAjustesGateError('Digite a senha de login da loja.');
+        return;
+      }
+      setAjustesGateBusy(true);
+      setAjustesGateError(null);
+      try {
+        await apiFetch<{ ok: boolean; verified: boolean }>(
+          '/api/auth/verify-password',
+          {
+            method: 'POST',
+            body: JSON.stringify({ currentPassword: pwd }),
+          }
+        );
+        const gateData = ajustesPasswordGate;
+        setAjustesPasswordGate(null);
+        setAjustesGatePassword('');
+        setAjustesGateError(null);
+        if (gateData.defaultTab) {
+          setPcAjustesTab(gateData.defaultTab);
+        }
+        navigateToSection('perfil');
+        gateData.afterUnlock?.();
+        if (gateData.openForgotPin) {
+          setForgotPinPassword('');
+          setForgotPinNew('');
+          setForgotPinConfirm('');
+          setForgotPinError(null);
+          setForgotPinModalOpen(true);
+        }
+      } catch (err: unknown) {
+        setAjustesGateError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Senha de login incorreta. Tente novamente.'
+        );
+      } finally {
+        setAjustesGateBusy(false);
+      }
+    },
+    [ajustesGateBusy, ajustesGatePassword, ajustesPasswordGate, apiFetch, navigateToSection]
+  );
+
+  const openForgotPinModal = useCallback(() => {
+    setForgotPinPassword('');
+    setForgotPinNew('');
+    setForgotPinConfirm('');
+    setForgotPinError(null);
+    setForgotPinModalOpen(true);
+  }, []);
+
+  const closeForgotPinModal = useCallback(() => {
+    if (forgotPinBusy) return;
+    setForgotPinModalOpen(false);
+    setForgotPinPassword('');
+    setForgotPinNew('');
+    setForgotPinConfirm('');
+    setForgotPinError(null);
+  }, [forgotPinBusy]);
+
+  const handleSubmitForgotPin = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!loja?.id || forgotPinBusy) return;
+      const pwd = forgotPinPassword;
+      const cleanNew = forgotPinNew.replace(/\D/g, '').trim();
+      const cleanConfirm = forgotPinConfirm.replace(/\D/g, '').trim();
+      if (!pwd.trim()) {
+        setForgotPinError('Informe a senha de login da loja.');
+        return;
+      }
+      if (!/^\d{4}$/.test(cleanNew)) {
+        setForgotPinError('O novo PIN deve ter exatamente 4 números.');
+        return;
+      }
+      if (cleanNew !== cleanConfirm) {
+        setForgotPinError('Os dois PINs digitados não coincidem.');
+        return;
+      }
+      setForgotPinBusy(true);
+      setForgotPinError(null);
+      try {
+        await apiFetch<{ ok: boolean; hasPin: boolean }>(
+          `/api/lojas/${loja.id}/pin/reset-with-password`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              currentPassword: pwd,
+              newPin: cleanNew,
+            }),
+          }
+        );
+        setForgotPinModalOpen(false);
+        setForgotPinPassword('');
+        setForgotPinNew('');
+        setForgotPinConfirm('');
+        setForgotPinError(null);
+        setHasStorePanelPin(true);
+        setStorePanelPinLockedUntil(null);
+        onNotify?.(
+          'ok',
+          `PIN da loja ${loja.nome} redefinido com sucesso! O bloqueio foi removido.`
+        );
+      } catch (err: unknown) {
+        setForgotPinError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Não foi possível redefinir o PIN. Confira a senha de login.'
+        );
+      } finally {
+        setForgotPinBusy(false);
+      }
+    },
+    [
+      apiFetch,
+      forgotPinBusy,
+      forgotPinConfirm,
+      forgotPinNew,
+      forgotPinPassword,
+      loja?.id,
+      loja?.nome,
+      onNotify,
+    ]
+  );
+
   const requestProtectedSection = useCallback(
     async (next: LojaSectionKey, afterUnlock?: () => void) => {
       // Pedidos, Clima Sincronizado e Home nunca pedem PIN
@@ -663,6 +828,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         afterUnlock?.();
         return;
       }
+      // Ajustes pede a senha de login da loja (permite recuperar acesso se esquecer o PIN)
+      if (next === 'perfil') {
+        openAjustesPasswordGate({ afterUnlock });
+        return;
+      }
       const status = await loadStorePanelPinStatus(loja.id);
       setPinGateModal({
         mode: status.hasPin ? 'verify' : 'create',
@@ -671,7 +841,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         afterUnlock,
       });
     },
-    [loadStorePanelPinStatus, loja?.id, navigateToSection]
+    [loadStorePanelPinStatus, loja?.id, navigateToSection, openAjustesPasswordGate]
   );
 
   const handleOpenChangeStorePinModal = useCallback(async () => {
@@ -4169,8 +4339,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         </div>
       )}
       {activeSection === 'home' ? (
-        <div className="relative min-h-[calc(100vh-56px)] overflow-hidden bg-gradient-to-b from-[#FFE6D1] via-[#FFF4EA] to-[#FFEDE0] lg:bg-none lg:bg-transparent">
-          {/* Imagem representativa de fundo no celular (delivery / lanche / moto) — no PC usa o fundo de balcão/cozinha */}
+        <div
+          className={`relative min-h-[calc(100vh-56px)] ${
+            pcSidebarCollapsed
+              ? 'lg:min-h-screen'
+              : 'lg:min-h-[calc(100vh-56px)]'
+          } overflow-hidden bg-gradient-to-b from-[#FFE6D1] via-[#FFF4EA] to-[#FFEDE0] lg:bg-none lg:bg-[#23140B]`}
+        >
+          {/* Imagem representativa de fundo no celular (delivery / lanche / moto) */}
           <div
             aria-hidden="true"
             className="lg:hidden pointer-events-none select-none absolute inset-0 z-0 overflow-hidden"
@@ -4186,11 +4362,31 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             <div className="absolute inset-0 bg-gradient-to-b from-[#FFF3E8]/68 via-[#FFF6EE]/76 to-[#FFF4EA]/86 backdrop-blur-[1px]" />
           </div>
 
+          {/* Imagem de restaurante de ponta a ponta como fundo da tela inicial no PC */}
           <div
-            className={`relative z-10 pb-8 lg:mx-auto lg:pt-5 lg:pb-10 ${
+            aria-hidden="true"
+            className="hidden lg:block pointer-events-none select-none absolute inset-0 z-0 overflow-hidden bg-gradient-to-br from-[#3A1E0C] via-[#6B3310] to-[#B44D00]"
+          >
+            <img
+              src={lojaWelcomeHero}
+              alt=""
+              loading="eager"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-[55%_55%]"
+            />
+            {/* Escurecimento gradual para garantir contraste alto no topo, no título e nos cartões */}
+            <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/38 to-black/78" />
+            <div className="absolute inset-0 bg-gradient-to-r from-black/58 via-black/22 to-black/15" />
+          </div>
+
+          <div
+            className={`relative z-10 pb-8 ${
               pcSidebarCollapsed
-                ? 'lg:max-w-none lg:pl-14 lg:pr-10'
-                : 'lg:max-w-6xl lg:px-6'
+                ? 'lg:min-h-screen'
+                : 'lg:min-h-[calc(100vh-56px)]'
+            } lg:flex lg:flex-col lg:justify-between lg:pt-6 lg:pb-6 lg:pr-8 xl:pr-10 ${
+              pcSidebarCollapsed ? 'lg:pl-14' : 'lg:pl-8 xl:pl-10'
             }`}
           >
             {/* Cabeçalho Principal Laranja Profissional (visível apenas no celular; no PC o nome já está na lateral e o saldo fica em Financeiro) */}
@@ -4311,37 +4507,35 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </div>
 
             {/* Conteúdo Central da Tela Inicial — Limpo, Laranja e Compatível com Celular e PC */}
-            <div className="max-w-5xl lg:max-w-none mx-auto px-3.5 sm:px-6 lg:px-0 pt-4 sm:pt-5 lg:pt-0 space-y-4 w-full overflow-x-clip">
-              {/* Versão PC: Faixa fina laranja quando aberta | Cartão elegante "Loja Fechada" quando pausada */}
+            <div className="max-w-5xl lg:max-w-none mx-auto px-3.5 sm:px-6 lg:px-0 pt-4 sm:pt-5 lg:pt-0 space-y-4 lg:space-y-0 lg:flex-1 lg:flex lg:flex-col lg:justify-between lg:gap-8 w-full overflow-x-clip">
+              {/* Versão PC: Status direto sobre a imagem quando aberta | Alerta elegante "Loja Fechada" sobre a imagem quando pausada */}
               {loja.ativa ? (
-                <div className="hidden lg:flex items-center justify-between gap-6 rounded-2xl px-5 py-3 text-white shadow-lg bg-gradient-to-r from-[#FF6A00] via-[#F25C00] to-[#DD4B00] shadow-[#FF6A00]/20 border border-white/20">
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="inline-flex items-center gap-2 shrink-0">
-                        <CheckCircle2 className="w-4 h-4 text-white shrink-0" />
-                        <span className="text-[15px] font-extrabold tracking-tight leading-none whitespace-nowrap">
-                          Loja Aberta
-                        </span>
-                      </div>
+                <div className="hidden lg:flex items-start justify-between gap-6">
+                  <div className="min-w-0 flex-1 space-y-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
+                    <div className="flex flex-wrap items-center gap-3 min-w-0">
+                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/95 px-2.5 py-1 text-xs font-extrabold tracking-tight text-white shadow-md shadow-black/25 whitespace-nowrap shrink-0">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
+                        Loja Aberta
+                      </span>
 
                       {loja.abertaForaDoHorario && (
-                        <span className="text-xs font-medium text-white/90 whitespace-nowrap">
+                        <span className="text-xs font-semibold text-white/95 whitespace-nowrap">
                           · Fora do horário normal
                         </span>
                       )}
 
-                      <span aria-hidden="true" className="text-white/40 text-xs">
+                      <span aria-hidden="true" className="text-white/50 text-xs">
                         ·
                       </span>
 
                       <button
                         type="button"
                         onClick={() => void requestProtectedSection('horario')}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/90 hover:text-white transition-colors cursor-pointer whitespace-nowrap min-w-0"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/95 hover:text-white transition-colors cursor-pointer whitespace-nowrap min-w-0"
                       >
                         <Clock className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">{lojaTodayScheduleLabel}</span>
-                        <Lock className="w-3 h-3 text-white/75 shrink-0" />
+                        <Lock className="w-3 h-3 text-white/80 shrink-0" />
                       </button>
                     </div>
 
@@ -4349,7 +4543,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       data-inactivity-control="true"
                       className="flex flex-wrap items-center gap-2.5 text-xs text-white/92"
                     >
-                      <span className="leading-snug">
+                      <span className="leading-snug font-medium">
                         {inactivityTimerPaused ? (
                           <>
                             Fechamento por inatividade <strong className="font-bold text-white">pausado</strong> ({formatLojaCountdownMMSS(inactivityRemainingMs)})
@@ -4379,7 +4573,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               ? 'Retomar contador'
                               : 'Pausar contador'
                           }
-                          className="h-6 px-2 rounded-md bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                          className="h-6 px-2 rounded-md bg-black/35 hover:bg-black/55 border border-white/25 backdrop-blur-xs text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                         >
                           {inactivityTimerPaused ? (
                             <>
@@ -4401,7 +4595,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           }
                           aria-label="Diminuir tempo de inatividade em 1 minuto"
                           title="Diminuir 1 minuto"
-                          className="w-6 h-6 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
+                          className="w-6 h-6 rounded-md bg-black/35 hover:bg-black/55 border border-white/25 backdrop-blur-xs disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
                         >
                           <Minus className="w-3 h-3 stroke-[2.75]" />
                         </button>
@@ -4413,7 +4607,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           }
                           aria-label="Aumentar tempo de inatividade em 1 minuto"
                           title="Aumentar 1 minuto"
-                          className="w-6 h-6 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
+                          className="w-6 h-6 rounded-md bg-black/35 hover:bg-black/55 border border-white/25 backdrop-blur-xs disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
                         >
                           <Plus className="w-3 h-3 stroke-[2.75]" />
                         </button>
@@ -4425,14 +4619,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={() => void handlePauseLoja()}
-                    className="shrink-0 h-10 px-5 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-sm bg-white hover:bg-red-50 text-red-600"
+                    className="shrink-0 h-11 px-5 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-xl shadow-black/30 bg-white/95 hover:bg-red-50 text-red-600 border border-white/80"
                   >
                     <PauseCircle className="w-4 h-4 text-red-600 shrink-0" />
                     <span>PAUSAR LOJA</span>
                   </button>
                 </div>
               ) : (
-                <div className="hidden lg:flex items-center justify-between gap-6 rounded-2xl px-6 py-4 bg-white/95 backdrop-blur-xs border border-red-200/90 shadow-lg shadow-red-950/5">
+                <div className="hidden lg:flex items-center justify-between gap-6 rounded-2xl px-6 py-4 bg-white/92 backdrop-blur-md border border-red-200/90 shadow-xl shadow-black/25">
                   <div className="flex items-center gap-4 min-w-0 flex-1">
                     <div className="w-11 h-11 rounded-2xl bg-red-50 border border-red-100 text-red-600 flex items-center justify-center shrink-0">
                       <PauseCircle className="w-5 h-5" />
@@ -4448,14 +4642,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         <button
                           type="button"
                           onClick={() => void requestProtectedSection('horario')}
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-500 hover:text-[#E55F00] transition-colors cursor-pointer whitespace-nowrap min-w-0"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 hover:text-[#E55F00] transition-colors cursor-pointer whitespace-nowrap min-w-0"
                         >
                           <Clock className="w-3.5 h-3.5 shrink-0" />
                           <span className="truncate">{lojaTodayScheduleLabel}</span>
                           <Lock className="w-3 h-3 opacity-70 shrink-0" />
                         </button>
                       </div>
-                      <p className="text-sm text-neutral-600 leading-snug truncate">
+                      <p className="text-sm text-neutral-700 leading-snug truncate">
                         Os clientes não estão vendo sua loja no momento.
                         {activePauseReason ? (
                           <span className="text-neutral-500 text-xs ml-1.5">
@@ -4470,7 +4664,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={handleRequestOpenLoja}
-                    className="shrink-0 h-11 px-6 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap bg-gradient-to-r from-[#FF6A00] via-[#FF5E00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white shadow-md shadow-[#FF6A00]/25"
+                    className="shrink-0 h-11 px-6 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap bg-gradient-to-r from-[#FF6A00] via-[#FF5E00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white shadow-lg shadow-[#FF6A00]/30"
                   >
                     <PlayCircle className="w-4 h-4 text-white shrink-0" />
                     <span>ABRIR LOJA</span>
@@ -4990,157 +5184,145 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </div>
             </div>
 
-            {/* Versão PC: Destaque de boas-vindas e Dicas rápidas (sem repetir o menu lateral) */}
-            <div className="hidden lg:block space-y-6 pt-1 pb-6">
+            {/* Versão PC: Boas-vindas diretamente sobre a imagem e Dicas rápidas em cartões brancos translúcidos */}
+            <div className="hidden lg:flex lg:flex-col lg:flex-1 lg:justify-between lg:gap-10">
               <section
                 aria-label="Boas-vindas à sua loja"
-                className="relative overflow-hidden rounded-3xl shadow-xl shadow-black/10 bg-gradient-to-br from-[#3A1E0C] via-[#6B3310] to-[#B44D00] h-[250px] xl:h-[280px]"
+                className="flex-1 flex flex-col justify-center py-6 max-w-[680px] drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]"
               >
-                <img
-                  src={lojaWelcomeHero}
-                  alt="Balcão acolhedor de restaurante e lanchonete com lanche artesanal, batatas fritas e bebida gelada"
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover object-[55%_64%]"
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-r from-black/82 via-black/48 to-black/12"
-                />
-                <div className="relative z-10 h-full flex flex-col justify-end p-7 xl:p-9 max-w-[560px]">
-                  <p className="text-xs font-medium text-white/80 tracking-wide">
-                    Painel da loja · {loja.cidade?.trim() || 'Sua unidade'}
-                  </p>
-                  <h2 className="text-2xl xl:text-[32px] font-extrabold text-white tracking-tight leading-tight mt-1.5 [text-wrap:balance]">
-                    Bom trabalho hoje, {loja.nome}
-                  </h2>
-                  <p className="text-sm xl:text-[15px] text-white/90 leading-relaxed mt-2">
-                    Acompanhe seus pedidos, atualize o cardápio e gerencie sua loja pelo menu à esquerda.
-                  </p>
-                </div>
+                <p className="text-xs font-semibold text-white/90 tracking-wide">
+                  Painel da loja · {loja.cidade?.trim() || 'Sua unidade'}
+                </p>
+                <h2 className="text-3xl xl:text-[42px] font-extrabold text-white tracking-tight leading-[1.12] mt-2 [text-wrap:balance]">
+                  Bom trabalho hoje, {loja.nome}
+                </h2>
+                <p className="text-sm xl:text-[16px] text-white/92 leading-relaxed mt-3 max-w-[540px]">
+                  Acompanhe seus pedidos, atualize o cardápio e gerencie sua loja pelo menu à esquerda.
+                </p>
               </section>
 
-              <section aria-label="Dicas rápidas para sua loja" className="space-y-4">
-                <div className="flex items-end justify-between gap-4 px-1">
+              <section aria-label="Dicas rápidas para sua loja" className="space-y-3.5">
+                <div className="flex items-end justify-between gap-4 drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]">
                   <div>
-                    <h3 className="text-lg xl:text-xl font-extrabold text-neutral-900 tracking-tight leading-tight">
+                    <h3 className="text-lg xl:text-xl font-extrabold text-white tracking-tight leading-tight">
                       Dicas rápidas para vender melhor
                     </h3>
-                    <p className="text-sm text-neutral-600 mt-0.5">
+                    <p className="text-sm text-white/85 mt-0.5">
                       Cuidados simples do dia a dia usando os recursos já disponíveis no app
                     </p>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 xl:grid-cols-3 gap-4">
-                  <article className="bg-white/95 rounded-2xl p-5 shadow-md shadow-black/5 flex flex-col gap-3">
+                <div className="grid grid-cols-2 xl:grid-cols-3 gap-3.5 xl:gap-4">
+                  <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
                         01.
                       </span>
-                      <div className="w-9 h-9 rounded-xl bg-[#FFF3EA] text-[#E55F00] flex items-center justify-center shrink-0">
-                        <Camera className="w-[18px] h-[18px]" />
+                      <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
+                        <Camera className="w-[17px] h-[17px]" />
                       </div>
                     </div>
                     <div>
                       <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
                         Foto boa vende mais
                       </h4>
-                      <p className="text-[13px] text-neutral-600 leading-relaxed mt-1.5">
+                      <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
                         No Cardápio, coloque fotos claras e bem enquadradas dos pratos. Imagens reais despertam o apetite e ajudam o cliente a escolher mais rápido.
                       </p>
                     </div>
                   </article>
 
-                  <article className="bg-white/95 rounded-2xl p-5 shadow-md shadow-black/5 flex flex-col gap-3">
+                  <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
                         02.
                       </span>
-                      <div className="w-9 h-9 rounded-xl bg-[#FFF3EA] text-[#E55F00] flex items-center justify-center shrink-0">
-                        <UtensilsCrossed className="w-[18px] h-[18px]" />
+                      <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
+                        <UtensilsCrossed className="w-[17px] h-[17px]" />
                       </div>
                     </div>
                     <div>
                       <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
                         Mantenha o cardápio atualizado
                       </h4>
-                      <p className="text-[13px] text-neutral-600 leading-relaxed mt-1.5">
+                      <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
                         Revise preços, descrições e produtos disponíveis no Cardápio sempre que mudar algo. Isso evita cancelamentos e mantém a vitrine confiável.
                       </p>
                     </div>
                   </article>
 
-                  <article className="bg-white/95 rounded-2xl p-5 shadow-md shadow-black/5 flex flex-col gap-3">
+                  <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
                         03.
                       </span>
-                      <div className="w-9 h-9 rounded-xl bg-[#FFF3EA] text-[#E55F00] flex items-center justify-center shrink-0">
-                        <ShoppingBag className="w-[18px] h-[18px]" />
+                      <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
+                        <ShoppingBag className="w-[17px] h-[17px]" />
                       </div>
                     </div>
                     <div>
                       <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
                         Monte combos no cardápio
                       </h4>
-                      <p className="text-[13px] text-neutral-600 leading-relaxed mt-1.5">
+                      <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
                         Cadastre um produto já reunindo lanche, acompanhamento e bebida em uma única opção. Combos facilitam a decisão e aumentam o valor do pedido.
                       </p>
                     </div>
                   </article>
 
-                  <article className="bg-white/95 rounded-2xl p-5 shadow-md shadow-black/5 flex flex-col gap-3">
+                  <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
                         04.
                       </span>
-                      <div className="w-9 h-9 rounded-xl bg-[#FFF3EA] text-[#E55F00] flex items-center justify-center shrink-0">
-                        <Clock className="w-[18px] h-[18px]" />
+                      <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
+                        <Clock className="w-[17px] h-[17px]" />
                       </div>
                     </div>
                     <div>
                       <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
                         Confira o horário de funcionamento
                       </h4>
-                      <p className="text-[13px] text-neutral-600 leading-relaxed mt-1.5">
+                      <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
                         Deixe os dias e horários ajustados na aba Horário da Loja para abrir e fechar no período certo, sem frustrar quem procura seu delivery.
                       </p>
                     </div>
                   </article>
 
-                  <article className="bg-white/95 rounded-2xl p-5 shadow-md shadow-black/5 flex flex-col gap-3">
+                  <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
                         05.
                       </span>
-                      <div className="w-9 h-9 rounded-xl bg-[#FFF3EA] text-[#E55F00] flex items-center justify-center shrink-0">
-                        <BellRing className="w-[18px] h-[18px]" />
+                      <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
+                        <BellRing className="w-[17px] h-[17px]" />
                       </div>
                     </div>
                     <div>
                       <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
                         Responda os pedidos rápido
                       </h4>
-                      <p className="text-[13px] text-neutral-600 leading-relaxed mt-1.5">
+                      <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
                         Fique atento ao alerta sonoro na aba Pedidos e aceite assim que chegar. Responder no prazo evita a pausa automática e melhora a experiência do cliente.
                       </p>
                     </div>
                   </article>
 
-                  <article className="bg-white/95 rounded-2xl p-5 shadow-md shadow-black/5 flex flex-col gap-3">
+                  <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
                         06.
                       </span>
-                      <div className="w-9 h-9 rounded-xl bg-[#FFF3EA] text-[#E55F00] flex items-center justify-center shrink-0">
-                        <CloudSun className="w-[18px] h-[18px]" />
+                      <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
+                        <CloudSun className="w-[17px] h-[17px]" />
                       </div>
                     </div>
                     <div>
                       <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
                         Acompanhe clima e repasses
                       </h4>
-                      <p className="text-[13px] text-neutral-600 leading-relaxed mt-1.5">
+                      <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
                         Consulte o Clima Sincronizado para se preparar em dias de chuva ou calor e acompanhe seus valores a receber e pagos na aba Financeiro.
                       </p>
                     </div>
@@ -6878,17 +7060,28 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <p className="text-xs text-neutral-600 leading-relaxed">
                   {hasStorePanelPin
-                    ? 'Para trocar o PIN desta loja, será solicitado o PIN atual de 4 dígitos antes de definir o novo. Após 3 erros seguidos, o acesso bloqueia por 5 minutos.'
+                    ? 'Para trocar o PIN desta loja, informe o PIN atual de 4 dígitos. Se esqueceu o PIN, use "Esqueci meu PIN" para redefinir com a senha de login da loja.'
                     : 'Crie agora o PIN de 4 dígitos desta loja para proteger as configurações administrativas.'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenChangeStorePinModal()}
-                  className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-xs shrink-0 cursor-pointer transition-colors"
-                >
-                  <KeyRound className="w-4 h-4 shrink-0" />
-                  {hasStorePanelPin ? 'Trocar PIN da Loja' : 'Criar PIN da Loja'}
-                </button>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                  {hasStorePanelPin && (
+                    <button
+                      type="button"
+                      onClick={openForgotPinModal}
+                      className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-[#FFF8F3] hover:bg-[#FFF0E6] border-2 border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                    >
+                      Esqueci meu PIN
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenChangeStorePinModal()}
+                    className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-xs shrink-0 cursor-pointer transition-colors"
+                  >
+                    <KeyRound className="w-4 h-4 shrink-0" />
+                    {hasStorePanelPin ? 'Trocar PIN da Loja' : 'Criar PIN da Loja'}
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -9569,6 +9762,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             initialLockedUntil={storePanelPinLockedUntil}
             apiFetch={apiFetch}
             onClose={() => setPinGateModal(null)}
+            onForgotPin={() => {
+              setPinGateModal(null);
+              openAjustesPasswordGate({
+                defaultTab: 'senha',
+                openForgotPin: true,
+              });
+            }}
             onSuccess={({ mode }) => {
               const modalData = pinGateModal;
               setPinGateModal(null);
@@ -9592,6 +9792,222 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             }}
           />
         )}
+
+        {ajustesPasswordGate &&
+          loja &&
+          createPortal(
+            <div
+              className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Confirmar senha de login para entrar em Ajustes"
+              onClick={closeAjustesPasswordGate}
+            >
+              <div
+                className="w-full max-w-md rounded-3xl bg-white border-2 border-[#FFD6BA] shadow-2xl overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="bg-gradient-to-r from-[#FF6A00] to-[#FF8A00] px-5 py-4 text-white flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                    <Lock className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-extrabold truncate">
+                      Ajustes · {loja.nome}
+                    </h3>
+                    <p className="text-xs text-white/90 truncate">
+                      Confirme a senha de login da loja
+                    </p>
+                  </div>
+                </div>
+
+                <form
+                  onSubmit={(e) => void handleSubmitAjustesPasswordGate(e)}
+                  className="p-5 space-y-4"
+                >
+                  <p className="text-xs text-neutral-600 leading-relaxed">
+                    Para acessar Ajustes, digite a <strong>senha de login</strong> da conta desta loja. Se esqueceu seu PIN, dentro de <strong>Trocar senha</strong> você pode redefini-lo.
+                  </p>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#FF6A00] mb-1.5">
+                      Senha de login da loja
+                    </label>
+                    <PasswordInput
+                      required
+                      autoFocus
+                      autoComplete="current-password"
+                      disabled={ajustesGateBusy}
+                      value={ajustesGatePassword}
+                      onChange={(e) => {
+                        setAjustesGatePassword(e.target.value);
+                        if (ajustesGateError) setAjustesGateError(null);
+                      }}
+                      placeholder="Digite a senha de login da loja"
+                      className="w-full h-11 px-3.5 rounded-xl border-2 border-[#FFD6BA] bg-[#FFF8F3] text-sm font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00] focus:bg-white"
+                    />
+                  </div>
+
+                  {ajustesGateError && (
+                    <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                      {ajustesGateError}
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={ajustesGateBusy}
+                      onClick={closeAjustesPasswordGate}
+                      className="h-11 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-extrabold cursor-pointer transition-colors"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={ajustesGateBusy}
+                      className="h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-55 text-white text-xs font-extrabold cursor-pointer transition-colors inline-flex items-center justify-center gap-1.5 shadow-xs"
+                    >
+                      <KeyRound className="w-4 h-4 shrink-0" />
+                      {ajustesGateBusy ? 'Verificando...' : 'Entrar em Ajustes'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>,
+            document.body
+          )}
+
+        {forgotPinModalOpen &&
+          loja &&
+          createPortal(
+            <div
+              className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Redefinir PIN da loja com senha de login"
+              onClick={closeForgotPinModal}
+            >
+              <div
+                className="w-full max-w-md rounded-3xl bg-white border-2 border-[#FFD6BA] shadow-2xl overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="bg-gradient-to-r from-[#FF6A00] to-[#FF8A00] px-5 py-4 text-white flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                    <KeyRound className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-extrabold truncate">
+                      Esqueci meu PIN
+                    </h3>
+                    <p className="text-xs text-white/90 truncate">
+                      Redefinir PIN de {loja.nome} com a senha da loja
+                    </p>
+                  </div>
+                </div>
+
+                <form
+                  onSubmit={(e) => void handleSubmitForgotPin(e)}
+                  className="p-5 space-y-3.5"
+                >
+                  <p className="text-xs text-neutral-600 leading-relaxed">
+                    Confirme a <strong>senha de login da loja</strong> e escolha um novo PIN de 4 números. Qualquer bloqueio temporário do PIN será removido.
+                  </p>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#FF6A00] mb-1">
+                      Senha de login da loja
+                    </label>
+                    <PasswordInput
+                      required
+                      autoFocus
+                      autoComplete="current-password"
+                      disabled={forgotPinBusy}
+                      value={forgotPinPassword}
+                      onChange={(e) => {
+                        setForgotPinPassword(e.target.value);
+                        if (forgotPinError) setForgotPinError(null);
+                      }}
+                      placeholder="Digite a senha de login da loja"
+                      className="w-full h-11 px-3.5 rounded-xl border-2 border-[#FFD6BA] bg-[#FFF8F3] text-sm font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00] focus:bg-white"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-bold text-[#FF6A00] mb-1">
+                        Novo PIN (4 números)
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={4}
+                        required
+                        autoComplete="new-password"
+                        disabled={forgotPinBusy}
+                        value={forgotPinNew}
+                        onChange={(e) => {
+                          setForgotPinNew(e.target.value.replace(/\D/g, '').slice(0, 4));
+                          if (forgotPinError) setForgotPinError(null);
+                        }}
+                        placeholder="0000"
+                        className="w-full h-11 px-3 rounded-xl border-2 border-[#FFD6BA] bg-[#FFF8F3] text-center text-lg font-black font-mono-num tracking-[0.25em] text-neutral-900 focus:outline-none focus:border-[#FF6A00] focus:bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-[#FF6A00] mb-1">
+                        Confirmar novo PIN
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={4}
+                        required
+                        autoComplete="new-password"
+                        disabled={forgotPinBusy}
+                        value={forgotPinConfirm}
+                        onChange={(e) => {
+                          setForgotPinConfirm(
+                            e.target.value.replace(/\D/g, '').slice(0, 4)
+                          );
+                          if (forgotPinError) setForgotPinError(null);
+                        }}
+                        placeholder="0000"
+                        className="w-full h-11 px-3 rounded-xl border-2 border-[#FFD6BA] bg-[#FFF8F3] text-center text-lg font-black font-mono-num tracking-[0.25em] text-neutral-900 focus:outline-none focus:border-[#FF6A00] focus:bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  {forgotPinError && (
+                    <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                      {forgotPinError}
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={forgotPinBusy}
+                      onClick={closeForgotPinModal}
+                      className="h-11 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-extrabold cursor-pointer transition-colors"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={forgotPinBusy}
+                      className="h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-55 text-white text-xs font-extrabold cursor-pointer transition-colors shadow-xs"
+                    >
+                      {forgotPinBusy ? 'Salvando PIN...' : 'Salvar novo PIN'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>,
+            document.body
+          )}
 
         <StoreLogoCropModal
           open={Boolean(logoCropModal)}
