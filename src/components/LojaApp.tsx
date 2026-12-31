@@ -10306,54 +10306,96 @@ const LojaQuickTipsSection: React.FC = () => (
   </section>
 );
 
+const LOJA_PUBLIC_HEADLINES = [
+  'Sua loja vendendo mais, todo dia',
+  'Pedido chegou, dinheiro entrou',
+  'Cardápio bonito, cliente com fome',
+  'Quem responde rápido, vende mais',
+  'Sua vitrine aberta para a cidade toda',
+  'Cadastre-se já e amplie seus negócios',
+  'Hoje é dia de vender bem',
+  'Sua loja no bolso do cliente',
+  'Mais pedidos, menos complicação',
+  'Transforme cada pedido em cliente fiel',
+] as const;
+
 export const LojaPublicWelcomeScreen: React.FC<{ onEnterLogin: () => void }> = ({
   onEnterLogin,
-}) => (
-  <div className="hidden lg:block relative min-h-screen w-full overflow-hidden bg-[#23140B]">
-    <div
-      aria-hidden="true"
-      className="pointer-events-none select-none absolute inset-0 z-0 overflow-hidden bg-gradient-to-br from-[#3A1E0C] via-[#6B3310] to-[#B44D00]"
-    >
-      <img
-        src={lojaWelcomeHero}
-        alt=""
-        loading="eager"
-        decoding="async"
-        referrerPolicy="no-referrer"
-        className="w-full h-full object-cover object-[55%_55%]"
-      />
-      <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/38 to-black/78" />
-      <div className="absolute inset-0 bg-gradient-to-r from-black/58 via-black/22 to-black/15" />
-    </div>
+}) => {
+  const [headlineIndex, setHeadlineIndex] = useState(0);
+  const [headlineVisible, setHeadlineVisible] = useState(true);
 
-    <div className="relative z-10 min-h-screen flex flex-col justify-between pt-6 pb-6 px-8 xl:px-10 gap-10">
-      <div className="flex items-center justify-end drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
-        <button
-          type="button"
-          onClick={onEnterLogin}
-          className="shrink-0 h-10 px-6 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap shadow-xl shadow-black/30 bg-white/95 hover:bg-[#FFF3EA] text-[#E55F00] border border-white/80"
-        >
-          <LogIn className="w-4 h-4 text-[#E55F00] shrink-0" />
-          <span>Entrar</span>
-        </button>
+  useEffect(() => {
+    let swapTimer: number | null = null;
+    const interval = window.setInterval(() => {
+      setHeadlineVisible(false);
+      swapTimer = window.setTimeout(() => {
+        setHeadlineIndex((prev) => (prev + 1) % LOJA_PUBLIC_HEADLINES.length);
+        setHeadlineVisible(true);
+      }, 450);
+    }, 5000);
+    return () => {
+      window.clearInterval(interval);
+      if (swapTimer !== null) {
+        window.clearTimeout(swapTimer);
+      }
+    };
+  }, []);
+
+  return (
+    <div className="hidden lg:block relative min-h-screen w-full overflow-hidden bg-[#23140B]">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none select-none absolute inset-0 z-0 overflow-hidden bg-gradient-to-br from-[#3A1E0C] via-[#6B3310] to-[#B44D00]"
+      >
+        <img
+          src={lojaWelcomeHero}
+          alt=""
+          loading="eager"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover object-[55%_55%]"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/38 to-black/78" />
+        <div className="absolute inset-0 bg-gradient-to-r from-black/58 via-black/22 to-black/15" />
       </div>
 
-      <section
-        aria-label="Boas-vindas ao BTMFood"
-        className="flex-1 flex flex-col justify-center py-6 max-w-[680px] drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]"
-      >
-        <p className="text-xs font-semibold text-white/90 tracking-wide">
-          BTMFood para seus negócios
-        </p>
-        <h1 className="text-3xl xl:text-[42px] font-extrabold text-white tracking-tight leading-[1.12] mt-2 [text-wrap:balance]">
-          Bom trabalho hoje, BTMFood
-        </h1>
-        <p className="text-sm xl:text-[16px] text-white/92 leading-relaxed mt-3 max-w-[540px]">
-          Acompanhe seus pedidos, atualize o cardápio e gerencie sua loja pelo painel BTMFood.
-        </p>
-      </section>
+      <div className="relative z-10 min-h-screen flex flex-col justify-between pt-6 pb-6 px-8 xl:px-10 gap-10">
+        <div className="flex items-center justify-end drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
+          <button
+            type="button"
+            onClick={onEnterLogin}
+            className="shrink-0 h-10 px-6 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap shadow-xl shadow-black/30 bg-white/95 hover:bg-[#FFF3EA] text-[#E55F00] border border-white/80"
+          >
+            <LogIn className="w-4 h-4 text-[#E55F00] shrink-0" />
+            <span>Entrar</span>
+          </button>
+        </div>
 
-      <LojaQuickTipsSection />
+        <section
+          aria-label="Boas-vindas ao BTMFood"
+          className="flex-1 flex flex-col justify-center py-6 max-w-[680px] drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]"
+        >
+          <p className="text-xs font-semibold text-white/90 tracking-wide">
+            BTMFood para seus negócios
+          </p>
+          <h1
+            aria-live="polite"
+            className={`text-3xl xl:text-[42px] font-extrabold text-white tracking-tight leading-[1.12] mt-2 min-h-[2.3em] [text-wrap:balance] transition-all duration-500 ease-in-out motion-reduce:transition-none motion-reduce:transform-none ${
+              headlineVisible
+                ? 'opacity-100 translate-y-0'
+                : 'opacity-0 translate-y-1.5'
+            }`}
+          >
+            {LOJA_PUBLIC_HEADLINES[headlineIndex]}
+          </h1>
+          <p className="text-sm xl:text-[16px] text-white/92 leading-relaxed mt-3 max-w-[540px]">
+            Acompanhe seus pedidos, atualize o cardápio e gerencie sua loja pelo painel BTMFood.
+          </p>
+        </section>
+
+        <LojaQuickTipsSection />
+      </div>
     </div>
-  </div>
-);
+  );
+};
