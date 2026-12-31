@@ -4508,11 +4508,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               loading="eager"
               decoding="async"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-[55%_55%]"
+              className="w-full h-full object-cover object-[55%_55%] saturate-[1.15] contrast-[1.04] brightness-[1.03]"
             />
-            {/* Escurecimento gradual para garantir contraste alto no topo, no título e nos cartões */}
-            <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/38 to-black/78" />
-            <div className="absolute inset-0 bg-gradient-to-r from-black/58 via-black/22 to-black/15" />
+            {/* Degradê escuro suave vindo da esquerda para destacar o título sem apagar a foto */}
+            <div className="absolute inset-0 bg-gradient-to-r from-black/78 via-black/42 to-black/10" />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/16 to-black/58" />
           </div>
 
           <div className="relative z-10 pb-8 lg:min-h-screen lg:flex lg:flex-col lg:justify-between lg:pt-6 lg:pb-6 lg:pl-14 lg:pr-8 xl:pr-10">
@@ -4637,13 +4637,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             <div className="max-w-5xl lg:max-w-none mx-auto px-3.5 sm:px-6 lg:px-0 pt-4 sm:pt-5 lg:pt-0 space-y-4 lg:space-y-0 lg:flex-1 lg:flex lg:flex-col lg:justify-between lg:gap-8 w-full overflow-x-clip">
               {/* Versão PC: Status direto sobre a imagem quando aberta | Alerta elegante "Loja Fechada" sobre a imagem quando pausada */}
               {loja.ativa ? (
-                <div className="hidden lg:block space-y-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)] relative z-30">
+                <div className="hidden lg:block space-y-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)] relative z-30">
                   <div
                     data-inactivity-control="true"
                     className="flex items-center justify-between gap-4 min-w-0"
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1 flex-wrap">
-                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/95 px-2.5 py-1 text-xs font-extrabold tracking-tight text-white shadow-md shadow-black/25 whitespace-nowrap shrink-0">
+                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/80 backdrop-blur-md border border-white/25 px-2.5 py-1 text-xs font-extrabold tracking-tight text-white shadow-md shadow-black/20 whitespace-nowrap shrink-0">
                         <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
                         Loja Aberta
                       </span>
@@ -4661,7 +4661,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             ? 'Retomar contador'
                             : 'Pausar contador'
                         }
-                        className="h-7 px-2.5 rounded-lg bg-black/40 hover:bg-black/60 border border-white/25 backdrop-blur-xs text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                        className="h-7 px-2.5 rounded-lg bg-black/32 hover:bg-black/48 border border-white/28 backdrop-blur-md text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
                         {inactivityTimerPaused ? (
                           <>
@@ -4685,7 +4685,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           }
                           aria-label="Diminuir tempo de inatividade em 1 minuto"
                           title="Diminuir 1 minuto"
-                          className="w-7 h-7 rounded-lg bg-black/40 hover:bg-black/60 border border-white/25 backdrop-blur-xs disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
+                          className="w-7 h-7 rounded-lg bg-black/32 hover:bg-black/48 border border-white/28 backdrop-blur-md disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
                         >
                           <Minus className="w-3.5 h-3.5 stroke-[2.75]" />
                         </button>
@@ -4706,7 +4706,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               )
                             )
                           )}
-                          className="w-48 xl:w-80 2xl:w-96 h-1.5 rounded-full bg-white/30 backdrop-blur-xs overflow-hidden shadow-inner"
+                          className="w-48 xl:w-80 2xl:w-96 h-1.5 rounded-full bg-white/30 backdrop-blur-md overflow-hidden shadow-inner"
                         >
                           <div
                             className={`h-full w-full rounded-full bg-gradient-to-r from-[#FF9933] to-[#FF5E00] origin-left transition-transform duration-300 ease-linear ${
@@ -4736,7 +4736,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           }
                           aria-label="Aumentar tempo de inatividade em 1 minuto"
                           title="Aumentar 1 minuto"
-                          className="w-7 h-7 rounded-lg bg-black/40 hover:bg-black/60 border border-white/25 backdrop-blur-xs disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
+                          className="w-7 h-7 rounded-lg bg-black/32 hover:bg-black/48 border border-white/28 backdrop-blur-md disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
                         </button>
@@ -4757,7 +4757,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         cupons={data.cupons ?? []}
                         hideMenu
                         blinkWhenUnread
-                        bellButtonClassName="bg-black/40 hover:bg-black/60 border border-white/30 text-white shadow-xl shadow-black/25"
+                        bellButtonClassName="bg-black/32 hover:bg-black/48 backdrop-blur-md border border-white/28 text-white shadow-lg shadow-black/20"
                         onMarkNotificationsRead={
                           onMarkNotificationsRead ?? (async () => {})
                         }
@@ -4770,7 +4770,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => void handlePauseLoja()}
-                        className="shrink-0 h-10 px-5 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-xl shadow-black/30 bg-white/95 hover:bg-red-50 text-red-600 border border-white/80"
+                        className="shrink-0 h-10 px-5 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-lg shadow-black/20 bg-white/78 hover:bg-white/92 backdrop-blur-xl text-red-600 border border-white/70"
                       >
                         <PauseCircle className="w-4 h-4 text-red-600 shrink-0" />
                         <span>PAUSAR LOJA</span>
@@ -4778,7 +4778,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 text-xs text-white/92">
+                  <div className="inline-flex flex-wrap items-center gap-2.5 px-3 py-1.5 rounded-xl bg-black/32 backdrop-blur-md border border-white/20 text-xs text-white/95">
                     <button
                       type="button"
                       onClick={() => void requestProtectedSection('horario')}
@@ -4811,7 +4811,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="hidden lg:flex items-center justify-between gap-6 rounded-2xl px-6 py-4 bg-white/92 backdrop-blur-md border border-red-200/90 shadow-xl shadow-black/25 relative z-30">
+                <div className="hidden lg:flex items-center justify-between gap-6 rounded-2xl px-6 py-4 bg-white/78 backdrop-blur-xl border border-red-200/80 shadow-xl shadow-black/20 relative z-30">
                   <div className="flex items-center gap-4 min-w-0 flex-1">
                     <div className="w-11 h-11 rounded-2xl bg-red-50 border border-red-100 text-red-600 flex items-center justify-center shrink-0">
                       <PauseCircle className="w-5 h-5" />
@@ -5391,20 +5391,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             <div className="hidden lg:flex lg:flex-col lg:flex-1 lg:justify-between lg:gap-10">
               <section
                 aria-label="Boas-vindas à sua loja"
-                className="flex-1 flex flex-col justify-center py-6 max-w-[680px] drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]"
+                className="flex-1 flex flex-col justify-center py-6 max-w-[740px] drop-shadow-[0_4px_18px_rgba(0,0,0,0.55)]"
               >
-                <p className="text-xs font-semibold text-white/90 tracking-wide">
+                <p className="inline-flex items-center self-start rounded-full bg-[#FF6A00]/92 backdrop-blur-xs border border-white/25 px-3 py-1 text-[11px] font-bold text-white tracking-wide shadow-md shadow-black/25">
                   Painel da loja · {loja.cidade?.trim() || 'Sua unidade'}
                 </p>
-                <h2 className="text-3xl xl:text-[42px] font-extrabold text-white tracking-tight leading-[1.12] mt-2 [text-wrap:balance]">
+                <h2 className="text-4xl xl:text-[50px] font-black text-white tracking-[-0.02em] leading-[1.08] mt-3.5 [text-wrap:balance]">
                   Bom trabalho hoje, {loja.nome}
                 </h2>
-                <p className="text-sm xl:text-[16px] text-white/92 leading-relaxed mt-3 max-w-[540px]">
+                <p className="text-sm xl:text-[15px] font-medium text-white/88 leading-relaxed tracking-wide mt-4 max-w-[540px]">
                   Acompanhe seus pedidos, atualize o cardápio e gerencie sua loja pelo menu à esquerda.
                 </p>
               </section>
 
-              <LojaQuickTipsSection />
+              <LojaQuickTipsSection variant="glass" />
             </div>
           </div>
           </div>
@@ -10175,136 +10175,134 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   );
 };
 
-const LojaQuickTipsSection: React.FC = () => (
-  <section aria-label="Dicas rápidas para sua loja" className="space-y-3.5">
-    <div className="flex items-end justify-between gap-4 drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]">
-      <div>
-        <h3 className="text-lg xl:text-xl font-extrabold text-white tracking-tight leading-tight">
-          Dicas rápidas para vender melhor
-        </h3>
-        <p className="text-sm text-white/85 mt-0.5">
-          Cuidados simples do dia a dia usando os recursos já disponíveis no app
-        </p>
+const LojaQuickTipsSection: React.FC<{ variant?: 'default' | 'glass' }> = ({
+  variant = 'default',
+}) => {
+  const isGlass = variant === 'glass';
+  const cardClass = isGlass
+    ? 'bg-white/62 hover:bg-white/78 backdrop-blur-xl border border-white/70 rounded-3xl p-5 xl:p-6 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.22)] hover:shadow-[0_18px_38px_-10px_rgba(0,0,0,0.32)] hover:-translate-y-1 flex flex-col gap-3 transition-all duration-300 ease-out'
+    : 'bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors';
+  const numberClass = isGlass
+    ? 'text-xs font-black text-[#FF5E00] font-mono-num tabular-nums tracking-wider'
+    : 'text-xs font-bold text-[#CC5200] font-mono-num tabular-nums';
+  const iconWrapClass = isGlass
+    ? 'w-11 h-11 rounded-full bg-[#FFE8D6]/90 border border-[#FFD1B0]/80 text-[#E55F00] flex items-center justify-center shrink-0 shadow-xs'
+    : 'w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0';
+  const iconClass = isGlass ? 'w-5 h-5' : 'w-[17px] h-[17px]';
+  const titleClass = isGlass
+    ? 'text-[17px] font-extrabold text-neutral-950 leading-snug'
+    : 'text-[15px] font-extrabold text-neutral-900 leading-snug';
+  const bodyClass = isGlass
+    ? 'text-[13.5px] text-neutral-800 leading-[1.6] mt-1.5'
+    : 'text-[13px] text-neutral-700 leading-relaxed mt-1';
+
+  return (
+    <section aria-label="Dicas rápidas para sua loja" className="space-y-3.5">
+      <div className="flex items-end justify-between gap-4 drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]">
+        <div>
+          <h3 className="text-lg xl:text-xl font-extrabold text-white tracking-tight leading-tight">
+            Dicas rápidas para vender melhor
+          </h3>
+          <p className="text-sm text-white/85 mt-0.5">
+            Cuidados simples do dia a dia usando os recursos já disponíveis no app
+          </p>
+        </div>
       </div>
-    </div>
 
-    <div className="grid grid-cols-2 xl:grid-cols-3 gap-3.5 xl:gap-4">
-      <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
-            01.
-          </span>
-          <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
-            <Camera className="w-[17px] h-[17px]" />
+      <div className="grid grid-cols-2 xl:grid-cols-3 gap-3.5 xl:gap-4">
+        <article className={cardClass}>
+          <div className="flex items-center justify-between gap-3">
+            <span className={numberClass}>01.</span>
+            <div className={iconWrapClass}>
+              <Camera className={iconClass} />
+            </div>
           </div>
-        </div>
-        <div>
-          <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
-            Foto boa vende mais
-          </h4>
-          <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
-            No Cardápio, coloque fotos claras e bem enquadradas dos pratos. Imagens reais despertam o apetite e ajudam o cliente a escolher mais rápido.
-          </p>
-        </div>
-      </article>
+          <div>
+            <h4 className={titleClass}>Foto boa vende mais</h4>
+            <p className={bodyClass}>
+              No Cardápio, coloque fotos claras e bem enquadradas dos pratos. Imagens reais despertam o apetite e ajudam o cliente a escolher mais rápido.
+            </p>
+          </div>
+        </article>
 
-      <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
-            02.
-          </span>
-          <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
-            <UtensilsCrossed className="w-[17px] h-[17px]" />
+        <article className={cardClass}>
+          <div className="flex items-center justify-between gap-3">
+            <span className={numberClass}>02.</span>
+            <div className={iconWrapClass}>
+              <UtensilsCrossed className={iconClass} />
+            </div>
           </div>
-        </div>
-        <div>
-          <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
-            Mantenha o cardápio atualizado
-          </h4>
-          <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
-            Revise preços, descrições e produtos disponíveis no Cardápio sempre que mudar algo. Isso evita cancelamentos e mantém a vitrine confiável.
-          </p>
-        </div>
-      </article>
+          <div>
+            <h4 className={titleClass}>Mantenha o cardápio atualizado</h4>
+            <p className={bodyClass}>
+              Revise preços, descrições e produtos disponíveis no Cardápio sempre que mudar algo. Isso evita cancelamentos e mantém a vitrine confiável.
+            </p>
+          </div>
+        </article>
 
-      <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
-            03.
-          </span>
-          <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
-            <ShoppingBag className="w-[17px] h-[17px]" />
+        <article className={cardClass}>
+          <div className="flex items-center justify-between gap-3">
+            <span className={numberClass}>03.</span>
+            <div className={iconWrapClass}>
+              <ShoppingBag className={iconClass} />
+            </div>
           </div>
-        </div>
-        <div>
-          <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
-            Monte combos no cardápio
-          </h4>
-          <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
-            Cadastre um produto já reunindo lanche, acompanhamento e bebida em uma única opção. Combos facilitam a decisão e aumentam o valor do pedido.
-          </p>
-        </div>
-      </article>
+          <div>
+            <h4 className={titleClass}>Monte combos no cardápio</h4>
+            <p className={bodyClass}>
+              Cadastre um produto já reunindo lanche, acompanhamento e bebida em uma única opção. Combos facilitam a decisão e aumentam o valor do pedido.
+            </p>
+          </div>
+        </article>
 
-      <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
-            04.
-          </span>
-          <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
-            <Clock className="w-[17px] h-[17px]" />
+        <article className={cardClass}>
+          <div className="flex items-center justify-between gap-3">
+            <span className={numberClass}>04.</span>
+            <div className={iconWrapClass}>
+              <Clock className={iconClass} />
+            </div>
           </div>
-        </div>
-        <div>
-          <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
-            Confira o horário de funcionamento
-          </h4>
-          <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
-            Deixe os dias e horários ajustados na aba Horário da Loja para abrir e fechar no período certo, sem frustrar quem procura seu delivery.
-          </p>
-        </div>
-      </article>
+          <div>
+            <h4 className={titleClass}>Confira o horário de funcionamento</h4>
+            <p className={bodyClass}>
+              Deixe os dias e horários ajustados na aba Horário da Loja para abrir e fechar no período certo, sem frustrar quem procura seu delivery.
+            </p>
+          </div>
+        </article>
 
-      <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
-            05.
-          </span>
-          <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
-            <BellRing className="w-[17px] h-[17px]" />
+        <article className={cardClass}>
+          <div className="flex items-center justify-between gap-3">
+            <span className={numberClass}>05.</span>
+            <div className={iconWrapClass}>
+              <BellRing className={iconClass} />
+            </div>
           </div>
-        </div>
-        <div>
-          <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
-            Responda os pedidos rápido
-          </h4>
-          <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
-            Fique atento ao alerta sonoro na aba Pedidos e aceite assim que chegar. Responder no prazo evita a pausa automática e melhora a experiência do cliente.
-          </p>
-        </div>
-      </article>
+          <div>
+            <h4 className={titleClass}>Responda os pedidos rápido</h4>
+            <p className={bodyClass}>
+              Fique atento ao alerta sonoro na aba Pedidos e aceite assim que chegar. Responder no prazo evita a pausa automática e melhora a experiência do cliente.
+            </p>
+          </div>
+        </article>
 
-      <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
-            06.
-          </span>
-          <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
-            <CloudSun className="w-[17px] h-[17px]" />
+        <article className={cardClass}>
+          <div className="flex items-center justify-between gap-3">
+            <span className={numberClass}>06.</span>
+            <div className={iconWrapClass}>
+              <CloudSun className={iconClass} />
+            </div>
           </div>
-        </div>
-        <div>
-          <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
-            Acompanhe clima e repasses
-          </h4>
-          <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
-            Consulte o Clima Sincronizado para se preparar em dias de chuva ou calor e acompanhe seus valores a receber e pagos na aba Financeiro.
-          </p>
-        </div>
-      </article>
-    </div>
-  </section>
-);
+          <div>
+            <h4 className={titleClass}>Acompanhe clima e repasses</h4>
+            <p className={bodyClass}>
+              Consulte o Clima Sincronizado para se preparar em dias de chuva ou calor e acompanhe seus valores a receber e pagos na aba Financeiro.
+            </p>
+          </div>
+        </article>
+      </div>
+    </section>
+  );
+};
 
 const LOJA_PUBLIC_HEADLINES = [
   'Sua loja vendendo mais, todo dia',
