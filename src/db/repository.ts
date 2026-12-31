@@ -60,8 +60,7 @@ import {
   summarizeRegionalWeather,
 } from '../lib/weather.ts';
 import {
-  AGUA_E_GAS_COMMISSION_PCT,
-  AGUA_E_GAS_DELIVERY_FEE_CONFIG_KEY,
+  LOJA_DELIVERY_FEE_CONFIG_KEY,
   type AppMode,
   BLOCKED_DELIVERED_CANCEL_LOG,
   CAIXA_MOVIMENTACOES_CONFIG_KEY,
@@ -92,14 +91,13 @@ import {
   getPlatformPixConfig,
   getVehicleMaxKm,
   normalizeDriverVehicleType,
-  isAguaEGasCategory,
   isDeliveryCategory,
   isEmailLikePixKey,
   isSupermercadoCategory,
   isValidCpf,
   isValidCpfOrCnpj,
   isValidEmail,
-  type LojaAguaGasEntregaConfig,
+  type LojaTaxaEntregaConfig,
   type LojaTaxaEntregaModo,
   maskCpf,
   maskCpfOrCnpj,
@@ -231,17 +229,17 @@ export async function deleteAccountBirthDate(key: string): Promise<void> {
     });
 }
 
-export function parseAguaGasDeliveryFeeMap(
+export function parseLojaDeliveryFeeMap(
   allConfigs: Array<{ chave: string; valor: string }>
-): Record<string, LojaAguaGasEntregaConfig> {
+): Record<string, LojaTaxaEntregaConfig> {
   const row = allConfigs.find(
-    (c) => c.chave === AGUA_E_GAS_DELIVERY_FEE_CONFIG_KEY
+    (c) => c.chave === LOJA_DELIVERY_FEE_CONFIG_KEY
   );
   if (!row?.valor) return {};
   try {
     const parsed = JSON.parse(row.valor);
     if (!parsed || typeof parsed !== 'object') return {};
-    const out: Record<string, LojaAguaGasEntregaConfig> = {};
+    const out: Record<string, LojaTaxaEntregaConfig> = {};
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
       if (!v || typeof v !== 'object') continue;
       const rec = v as Record<string, unknown>;
@@ -257,10 +255,10 @@ export function parseAguaGasDeliveryFeeMap(
   }
 }
 
-export function resolveAguaGasDeliveryFeeForLoja(
+export function resolveLojaDeliveryFeeForLoja(
   loja: { id: number; taxaEntrega?: string | number | null },
-  feeMap: Record<string, LojaAguaGasEntregaConfig>
-): LojaAguaGasEntregaConfig {
+  feeMap: Record<string, LojaTaxaEntregaConfig>
+): LojaTaxaEntregaConfig {
   const saved = feeMap[String(loja.id)];
   if (saved) return saved;
   const fallbackVal = Number(loja.taxaEntrega);
@@ -273,16 +271,16 @@ export function resolveAguaGasDeliveryFeeForLoja(
   };
 }
 
-export async function saveAguaGasDeliveryFeeConfig(
+export async function saveLojaDeliveryFeeConfig(
   lojaId: number,
-  config: LojaAguaGasEntregaConfig
+  config: LojaTaxaEntregaConfig
 ): Promise<void> {
   const [row] = await db
     .select()
     .from(configuracoes)
-    .where(eq(configuracoes.chave, AGUA_E_GAS_DELIVERY_FEE_CONFIG_KEY))
+    .where(eq(configuracoes.chave, LOJA_DELIVERY_FEE_CONFIG_KEY))
     .limit(1);
-  const current = parseAguaGasDeliveryFeeMap(row ? [row] : []);
+  const current = parseLojaDeliveryFeeMap(row ? [row] : []);
   current[String(lojaId)] = {
     modo: config.modo === 'PERCENTUAL' ? 'PERCENTUAL' : 'FIXO',
     valor: Math.max(0, Math.round((Number(config.valor) || 0) * 100) / 100),
@@ -292,7 +290,7 @@ export async function saveAguaGasDeliveryFeeConfig(
   await db
     .insert(configuracoes)
     .values({
-      chave: AGUA_E_GAS_DELIVERY_FEE_CONFIG_KEY,
+      chave: LOJA_DELIVERY_FEE_CONFIG_KEY,
       valor: serialized,
       updatedAt: now,
     })
@@ -1611,10 +1609,10 @@ export async function getBootstrapData(
 
     const isAdmCaller = callerPortal === 'ADM';
     const lockedCity = String(options?.allowedCity ?? '').trim();
-    const aguaGasFeeMap = parseAguaGasDeliveryFeeMap(allConfigs);
+    const lojaFeeMap = parseLojaDeliveryFeeMap(allConfigs);
 
     let allLojas = allLojasRaw.map(({ senhaHash: _s, ...safe }) => {
-      const feeCfg = resolveAguaGasDeliveryFeeForLoja(safe, aguaGasFeeMap);
+      const feeCfg = resolveLojaDeliveryFeeForLoja(safe, lojaFeeMap);
       return {
         ...safe,
         usaEntregadorProprio: false,
@@ -2035,13 +2033,12 @@ export async function getPublicCatalogBootstrapData() {
       db.select().from(notificacoes).orderBy(desc(notificacoes.id)).limit(40),
     ]);
 
-  const aguaGasFeeMap = parseAguaGasDeliveryFeeMap(allConfigs);
+  const lojaFeeMap = parseLojaDeliveryFeeMap(allConfigs);
 
   const publicLojas = allLojasRaw
     .filter((l) => l.aprovadoAdm !== false)
     .map((l) => {
-      const isAguaGas = isAguaEGasCategory(l.categoria);
-      const feeCfg = resolveAguaGasDeliveryFeeForLoja(l, aguaGasFeeMap);
+      const feeCfg = resolveLojaDeliveryFeeForLoja(l, lojaFeeMap);
       return {
         id: l.id,
         nome: l.nome,
@@ -2058,9 +2055,7 @@ export async function getPublicCatalogBootstrapData() {
         taxaEntrega: l.taxaEntrega,
         taxaEntregaModo: feeCfg.modo,
         taxaEntregaValor: feeCfg.valor,
-        comissaoPct: isAguaGas
-          ? AGUA_E_GAS_COMMISSION_PCT.toFixed(2)
-          : l.comissaoPct,
+        comissaoPct: l.comissaoPct,
         saldoReceber: '0.00',
         saldoDevedor: '0.00',
         totalPago: '0.00',
@@ -2273,16 +2268,13 @@ export async function createLoja(input: {
     const catOutro = isOutro ? String(input.categoriaOutro ?? '').trim() : '';
     const resolvedCategoria =
       isOutro && catOutro ? `Outro: ${catOutro}` : input.categoria.trim();
-    const isAguaGas = isAguaEGasCategory(resolvedCategoria);
     const usaEntregadorProprio = false;
     const resolvedLimitePesoKg = null;
 
     const sanitizedCardapio = sanitizeCardapioItems(input.cardapio);
     const defaultMenu: MenuItem[] = sanitizedCardapio;
 
-    const resolvedComissaoPct = isAguaGas
-      ? AGUA_E_GAS_COMMISSION_PCT.toFixed(2)
-      : toMoneyString(input.comissaoPct);
+    const resolvedComissaoPct = toMoneyString(input.comissaoPct);
 
     const senhaHash = rawSenha.length >= 6 ? hashPasswordScrypt(rawSenha) : '';
     const now = new Date();
@@ -2343,13 +2335,6 @@ export async function createLoja(input: {
         ativa: isAdmQuickCreate && !isOutro,
       })
       .returning();
-
-    if (isAguaGas && created) {
-      await saveAguaGasDeliveryFeeConfig(created.id, {
-        modo: 'FIXO',
-        valor: Math.max(0, Number(input.taxaEntrega) || 5),
-      });
-    }
 
     await logRegistro(
       'CADASTRO',
@@ -2463,7 +2448,6 @@ export async function updateLojaConfig(
         ? input.categoria.trim()
         : loja.categoria;
 
-    const nextIsAguaGas = isAguaEGasCategory(nextCategoria);
     const nextUsaProprio = false;
     const nextLimitePesoKg: number | null = null;
 
@@ -2481,7 +2465,7 @@ export async function updateLojaConfig(
         ? Boolean(input.planoMensalista)
         : Boolean(loja.planoMensalista);
 
-    let nextTaxaEntregaCfg: LojaAguaGasEntregaConfig | null = null;
+    let nextTaxaEntregaCfg: LojaTaxaEntregaConfig | null = null;
     if (
       input.taxaEntregaModo !== undefined ||
       input.taxaEntregaValor !== undefined
@@ -2557,9 +2541,7 @@ export async function updateLojaConfig(
         ...(input.cidade !== undefined ? { cidade: input.cidade.trim() } : {}),
         ...(input.estado !== undefined ? { estado: input.estado.trim().toUpperCase() } : {}),
         ...(nextGeoPatch ? { lat: nextGeoPatch.lat, lng: nextGeoPatch.lng } : {}),
-        ...(nextIsAguaGas
-          ? { comissaoPct: AGUA_E_GAS_COMMISSION_PCT.toFixed(2) }
-          : input.comissaoPct !== undefined && Number.isFinite(Number(input.comissaoPct))
+        ...(input.comissaoPct !== undefined && Number.isFinite(Number(input.comissaoPct))
           ? { comissaoPct: Math.min(100, Math.max(0, Number(input.comissaoPct))).toFixed(2) }
           : {}),
         ...(nextTaxaEntregaCfg && nextTaxaEntregaCfg.modo === 'FIXO'
@@ -2578,7 +2560,7 @@ export async function updateLojaConfig(
       .returning();
 
     if (updated && nextTaxaEntregaCfg) {
-      await saveAguaGasDeliveryFeeConfig(updated.id, nextTaxaEntregaCfg);
+      await saveLojaDeliveryFeeConfig(updated.id, nextTaxaEntregaCfg);
     }
 
     if (updated) {
@@ -2601,9 +2583,9 @@ export async function updateLojaConfig(
       }
     }
     const allConfigsAfter = await db.select().from(configuracoes);
-    const feeCfg = resolveAguaGasDeliveryFeeForLoja(
+    const feeCfg = resolveLojaDeliveryFeeForLoja(
       updated,
-      parseAguaGasDeliveryFeeMap(allConfigsAfter)
+      parseLojaDeliveryFeeMap(allConfigsAfter)
     );
     return {
       ...updated,

@@ -76,7 +76,6 @@ export const STORE_CATEGORY_PRESETS = [
   'Delivery',
   'Supermercado',
   'Farmácia',
-  'Água e Gás',
 ] as const;
 
 export type StoreCategoryPreset = (typeof STORE_CATEGORY_PRESETS)[number];
@@ -94,13 +93,12 @@ export const DELIVERY_MENU_CATEGORY_PRESETS = [
   'Outro',
 ] as const;
 
-export const AGUA_E_GAS_COMMISSION_PCT = 4.9;
 export const DELIVERY_OWN_DRIVER_COMMISSION_PCT = 4.9;
-export const AGUA_E_GAS_DELIVERY_FEE_CONFIG_KEY = 'loja_agua_gas_entrega_cfg';
+export const LOJA_DELIVERY_FEE_CONFIG_KEY = 'loja_agua_gas_entrega_cfg';
 
 export type LojaTaxaEntregaModo = 'FIXO' | 'PERCENTUAL';
 
-export interface LojaAguaGasEntregaConfig {
+export interface LojaTaxaEntregaConfig {
   modo: LojaTaxaEntregaModo;
   valor: number;
 }
@@ -1456,30 +1454,12 @@ export function isFarmaciaCategory(
   return /\b(farmacia|drogaria)\b/.test(norm);
 }
 
-export function isAguaEGasCategory(
-  categoria: string | null | undefined
-): boolean {
-  const norm = String(categoria ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim()
-    .toLowerCase();
-  if (!norm) return false;
-  return (
-    norm === 'agua e gas' ||
-    (norm.includes('agua') && norm.includes('gas')) ||
-    norm === 'agua/gas' ||
-    norm === 'gas e agua'
-  );
-}
-
 export function isDeliveryCategory(
   categoria: string | null | undefined
 ): boolean {
   if (!categoria) return true;
   if (isSupermercadoCategory(categoria)) return false;
   if (isFarmaciaCategory(categoria)) return false;
-  if (isAguaEGasCategory(categoria)) return false;
   return true;
 }
 
@@ -1488,7 +1468,6 @@ export function normalizeStoreSignupCategory(
 ): StoreCategoryPreset {
   if (isSupermercadoCategory(categoria)) return 'Supermercado';
   if (isFarmaciaCategory(categoria)) return 'Farmácia';
-  if (isAguaEGasCategory(categoria)) return 'Água e Gás';
   return 'Delivery';
 }
 
@@ -2619,7 +2598,6 @@ export function calculateOrderPricing(params: {
   entregadorOrigem?: EntregadorOrigem;
   descontoCupom?: number;
   mensalista?: boolean;
-  isAguaEGas?: boolean;
   isDeliveryOwnDriver?: boolean;
   customDeliveryFeeMode?: LojaTaxaEntregaModo;
   customDeliveryFeeValue?: number;
@@ -2636,7 +2614,6 @@ export function calculateOrderPricing(params: {
     entregadorOrigem = 'APP',
     descontoCupom = 0,
     mensalista = false,
-    isAguaEGas = false,
     isDeliveryOwnDriver = false,
     customDeliveryFeeMode = 'FIXO',
     customDeliveryFeeValue = 0,
@@ -2661,7 +2638,7 @@ export function calculateOrderPricing(params: {
 
   // Mantém suporte apenas a leitura/cálculo de pedidos históricos antigos (entregadorOrigem === 'PROPRIO').
   // Novos pedidos sempre entram como entregadorOrigem === 'APP'.
-  if (entregadorOrigem === 'PROPRIO' && !isAguaEGas && !isDeliveryOwnDriver) {
+  if (entregadorOrigem === 'PROPRIO' && !isDeliveryOwnDriver) {
     const resolvedInicial =
       valorInicialFrete !== undefined && Number.isFinite(Number(valorInicialFrete))
         ? Math.max(0, Number(valorInicialFrete))

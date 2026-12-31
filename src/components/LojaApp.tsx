@@ -30,6 +30,7 @@ import {
   Link2,
   Loader2,
   Lock,
+  LogIn,
   LogOut,
   Mail,
   MapPin,
@@ -149,7 +150,6 @@ import {
   fromCents,
   getAvailableDriversForStore,
   getPedidoAdmFinalizacaoInfo,
-  isAguaEGasCategory,
   isDeliveryCategory,
   isFarmaciaCategory,
   isPedidoConfirmedPaid,
@@ -558,9 +558,36 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [pcAjustesTab, setPcAjustesTab] = useState<
     'perfil' | 'endereco' | 'senha'
   >('perfil');
-  const [pcSidebarCollapsed, setPcSidebarCollapsed] = useState(false);
+  const [pcSidebarCollapsed, setPcSidebarCollapsed] = useState(true);
   const pcSidebarRef = useRef<HTMLElement | null>(null);
   const pcReopenBtnRef = useRef<HTMLButtonElement | null>(null);
+  const pcSidebarCloseTimerRef = useRef<number | null>(null);
+
+  const clearPcSidebarCloseTimer = useCallback(() => {
+    if (pcSidebarCloseTimerRef.current !== null) {
+      window.clearTimeout(pcSidebarCloseTimerRef.current);
+      pcSidebarCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const openPcSidebar = useCallback(() => {
+    clearPcSidebarCloseTimer();
+    setPcSidebarCollapsed(false);
+  }, [clearPcSidebarCloseTimer]);
+
+  const scheduleClosePcSidebar = useCallback(() => {
+    clearPcSidebarCloseTimer();
+    pcSidebarCloseTimerRef.current = window.setTimeout(() => {
+      pcSidebarCloseTimerRef.current = null;
+      setPcSidebarCollapsed(true);
+    }, 150);
+  }, [clearPcSidebarCloseTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearPcSidebarCloseTimer();
+    };
+  }, [clearPcSidebarCloseTimer]);
 
   useEffect(() => {
     onPcChromeHiddenChange?.(pcSidebarCollapsed);
@@ -585,17 +612,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           return;
         }
       }
+      clearPcSidebarCloseTimer();
       setPcSidebarCollapsed(true);
     };
     document.addEventListener('click', handleOutsideClick);
     return () => {
       document.removeEventListener('click', handleOutsideClick);
     };
-  }, [pcSidebarCollapsed]);
+  }, [pcSidebarCollapsed, clearPcSidebarCloseTimer]);
 
   const navigateToSection = useCallback((next: LojaSectionKey) => {
     setActiveSection(next);
-    setPcSidebarCollapsed(true);
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -2415,6 +2442,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     pedidoId: number;
     message: string;
   } | null>(null);
+  const [dismissedNewOrderAlertIds, setDismissedNewOrderAlertIds] = useState<
+    number[]
+  >([]);
+  const [highlightedPedidoId, setHighlightedPedidoId] = useState<number | null>(
+    null
+  );
+  const highlightTimerRef = useRef<number | null>(null);
   const [deleteConfirmPedido, setDeleteConfirmPedido] = useState<Pedido | null>(null);
   const [deletingPedidoId, setDeletingPedidoId] = useState<number | null>(null);
   const [dispatchNowMs, setDispatchNowMs] = useState<number>(() => Date.now());
@@ -2424,6 +2458,67 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     Map<number, { status: PedidoStatus; entregadorId: number | null }>
   >(new Map());
   const initializedOrdersWatchRef = useRef(false);
+
+  useEffect(() => {
+    setDismissedNewOrderAlertIds([]);
+    setHighlightedPedidoId(null);
+  }, [loja?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const alertNewPedidos = useMemo(() => {
+    const dismissedSet = new Set(dismissedNewOrderAlertIds);
+    return pedidosNovos
+      .filter((p) => !dismissedSet.has(p.id))
+      .slice()
+      .sort((a, b) => Number(b.id) - Number(a.id));
+  }, [pedidosNovos, dismissedNewOrderAlertIds]);
+
+  const handleDismissNewOrderAlert = useCallback(() => {
+    if (alertNewPedidos.length === 0) return;
+    setDismissedNewOrderAlertIds((prev) => {
+      const next = new Set(prev);
+      for (const p of alertNewPedidos) {
+        next.add(p.id);
+      }
+      return Array.from(next);
+    });
+  }, [alertNewPedidos]);
+
+  const handleOpenNewOrderFromAlert = useCallback(() => {
+    if (alertNewPedidos.length === 0) return;
+    const targetPedidoId = alertNewPedidos[0].id;
+    setDismissedNewOrderAlertIds((prev) => {
+      const next = new Set(prev);
+      for (const p of alertNewPedidos) {
+        next.add(p.id);
+      }
+      return Array.from(next);
+    });
+    setPedidosViewTab('ativos');
+    navigateToSection('pedidos');
+    setHighlightedPedidoId(targetPedidoId);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    const scrollToOrder = () => {
+      const el = document.getElementById(`loja-novo-pedido-${targetPedidoId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    };
+    window.setTimeout(scrollToOrder, 120);
+    window.setTimeout(scrollToOrder, 380);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedPedidoId((cur) => (cur === targetPedidoId ? null : cur));
+    }, 4500);
+  }, [alertNewPedidos, navigateToSection]);
 
   // Sincroniza o rascunho de horários semanais ao carregar/trocar de loja
   useEffect(() => {
@@ -3230,7 +3325,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const maxSupermarketKg = platformRules.limitePesoSupermercadoKg;
   const weightRestrictedCats = platformRules.categoriasLimitePeso;
-  const lojaIsAguaGas = isAguaEGasCategory(loja?.categoria);
   const configIsFarmacia = isFarmaciaCategory(configCategoria);
   const isDeliveryMenuEnabled = isDeliveryCategory(
     configCategoria || loja?.categoria
@@ -4166,27 +4260,41 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         <div className="absolute inset-0 bg-gradient-to-br from-white/76 via-[#FFF7F0]/78 to-[#FFEBD9]/82" />
       </div>
 
-      {/* Botão pequeno e laranja com 3 pontinhos no topo esquerdo no PC para reabrir a aba lateral e a barra laranja superior */}
+      {/* Barrinha fina laranja no canto esquerdo com os 3 pontinhos laranja (gatilho de hover no PC) */}
       {pcSidebarCollapsed && (
-        <button
-          ref={pcReopenBtnRef}
-          type="button"
-          onClick={() => setPcSidebarCollapsed(false)}
-          aria-label="Abrir menu e barra superior"
-          title="Abrir menu"
-          className="hidden lg:inline-flex fixed top-3 left-3 z-40 w-8 h-8 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white shadow-md shadow-[#FF6A00]/35 border border-white/80 items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer"
+        <div
+          onMouseEnter={openPcSidebar}
+          onMouseLeave={scheduleClosePcSidebar}
+          className="hidden lg:block fixed top-0 left-0 bottom-0 w-10 z-40 pointer-events-none"
         >
-          <MoreVertical className="w-4 h-4 stroke-[2.5]" />
-        </button>
+          <div
+            aria-hidden="true"
+            className="pointer-events-auto absolute top-0 left-0 bottom-0 w-2 bg-gradient-to-b from-[#FF6A00] via-[#F25C00] to-[#D94A00] shadow-md shadow-[#FF6A00]/30"
+          />
+          <button
+            ref={pcReopenBtnRef}
+            type="button"
+            onMouseEnter={openPcSidebar}
+            onFocus={openPcSidebar}
+            onClick={openPcSidebar}
+            aria-label="Abrir menu lateral"
+            title="Passe o mouse para abrir o menu"
+            className="pointer-events-auto absolute top-3 left-2 w-8 h-8 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white shadow-md shadow-[#FF6A00]/35 border border-white/80 inline-flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+          >
+            <MoreVertical className="w-4 h-4 stroke-[2.5]" />
+          </button>
+        </div>
       )}
 
-      {/* Menu lateral fixo de abas no PC (mesmas opções já existentes no Menu da Loja) */}
+      {/* Menu lateral flutuante de abas no PC (abre ao passar o mouse nos 3 pontinhos laranja e fecha ao tirar o mouse da lateral) */}
       <aside
         ref={pcSidebarRef}
         aria-label="Menu da Loja"
+        onMouseEnter={openPcSidebar}
+        onMouseLeave={scheduleClosePcSidebar}
         className={`hidden ${
           pcSidebarCollapsed ? 'lg:hidden' : 'lg:flex'
-        } lg:flex-col lg:w-64 xl:w-[272px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-gradient-to-b from-[#FF6A00] via-[#F25C00] to-[#D94A00] text-white shadow-xl z-20`}
+        } lg:flex-col lg:w-64 xl:w-[272px] lg:fixed lg:top-0 lg:left-0 lg:bottom-0 lg:h-screen bg-gradient-to-b from-[#FF6A00] via-[#F25C00] to-[#D94A00] text-white shadow-2xl shadow-black/35 z-40`}
       >
         <div className="px-4 py-4 border-b border-white/20 flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/30 p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
@@ -4407,11 +4515,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             <div className="absolute inset-0 bg-gradient-to-r from-black/58 via-black/22 to-black/15" />
           </div>
 
-          <div
-            className={`relative z-10 pb-8 lg:min-h-screen lg:flex lg:flex-col lg:justify-between lg:pt-6 lg:pb-6 lg:pr-8 xl:pr-10 ${
-              pcSidebarCollapsed ? 'lg:pl-14' : 'lg:pl-8 xl:pl-10'
-            }`}
-          >
+          <div className="relative z-10 pb-8 lg:min-h-screen lg:flex lg:flex-col lg:justify-between lg:pt-6 lg:pb-6 lg:pl-14 lg:pr-8 xl:pr-10">
             {/* Cabeçalho Principal Laranja Profissional (visível apenas no celular; no PC o nome já está na lateral e o saldo fica em Financeiro) */}
             <div className="lg:hidden bg-gradient-to-br from-[#FF6A00]/96 via-[#F25600]/96 to-[#CC3E00]/96 backdrop-blur-xs text-white pt-3 pb-5 sm:pb-6 px-3.5 sm:px-6 rounded-b-[28px] shadow-xl shadow-black/15 border-b border-white/15">
               <div className="max-w-5xl lg:max-w-none mx-auto space-y-3.5 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-6">
@@ -5300,134 +5404,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </p>
               </section>
 
-              <section aria-label="Dicas rápidas para sua loja" className="space-y-3.5">
-                <div className="flex items-end justify-between gap-4 drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]">
-                  <div>
-                    <h3 className="text-lg xl:text-xl font-extrabold text-white tracking-tight leading-tight">
-                      Dicas rápidas para vender melhor
-                    </h3>
-                    <p className="text-sm text-white/85 mt-0.5">
-                      Cuidados simples do dia a dia usando os recursos já disponíveis no app
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 xl:grid-cols-3 gap-3.5 xl:gap-4">
-                  <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
-                        01.
-                      </span>
-                      <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
-                        <Camera className="w-[17px] h-[17px]" />
-                      </div>
-                    </div>
-                    <div>
-                      <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
-                        Foto boa vende mais
-                      </h4>
-                      <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
-                        No Cardápio, coloque fotos claras e bem enquadradas dos pratos. Imagens reais despertam o apetite e ajudam o cliente a escolher mais rápido.
-                      </p>
-                    </div>
-                  </article>
-
-                  <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
-                        02.
-                      </span>
-                      <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
-                        <UtensilsCrossed className="w-[17px] h-[17px]" />
-                      </div>
-                    </div>
-                    <div>
-                      <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
-                        Mantenha o cardápio atualizado
-                      </h4>
-                      <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
-                        Revise preços, descrições e produtos disponíveis no Cardápio sempre que mudar algo. Isso evita cancelamentos e mantém a vitrine confiável.
-                      </p>
-                    </div>
-                  </article>
-
-                  <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
-                        03.
-                      </span>
-                      <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
-                        <ShoppingBag className="w-[17px] h-[17px]" />
-                      </div>
-                    </div>
-                    <div>
-                      <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
-                        Monte combos no cardápio
-                      </h4>
-                      <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
-                        Cadastre um produto já reunindo lanche, acompanhamento e bebida em uma única opção. Combos facilitam a decisão e aumentam o valor do pedido.
-                      </p>
-                    </div>
-                  </article>
-
-                  <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
-                        04.
-                      </span>
-                      <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
-                        <Clock className="w-[17px] h-[17px]" />
-                      </div>
-                    </div>
-                    <div>
-                      <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
-                        Confira o horário de funcionamento
-                      </h4>
-                      <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
-                        Deixe os dias e horários ajustados na aba Horário da Loja para abrir e fechar no período certo, sem frustrar quem procura seu delivery.
-                      </p>
-                    </div>
-                  </article>
-
-                  <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
-                        05.
-                      </span>
-                      <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
-                        <BellRing className="w-[17px] h-[17px]" />
-                      </div>
-                    </div>
-                    <div>
-                      <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
-                        Responda os pedidos rápido
-                      </h4>
-                      <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
-                        Fique atento ao alerta sonoro na aba Pedidos e aceite assim que chegar. Responder no prazo evita a pausa automática e melhora a experiência do cliente.
-                      </p>
-                    </div>
-                  </article>
-
-                  <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
-                        06.
-                      </span>
-                      <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
-                        <CloudSun className="w-[17px] h-[17px]" />
-                      </div>
-                    </div>
-                    <div>
-                      <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
-                        Acompanhe clima e repasses
-                      </h4>
-                      <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
-                        Consulte o Clima Sincronizado para se preparar em dias de chuva ou calor e acompanhe seus valores a receber e pagos na aba Financeiro.
-                      </p>
-                    </div>
-                  </article>
-                </div>
-              </section>
+              <LojaQuickTipsSection />
             </div>
           </div>
           </div>
@@ -5438,13 +5415,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           <div
             className="sticky top-0 lg:top-0 z-30 bg-white/95 lg:bg-white/88 backdrop-blur-md border-b border-[#FFD6BA] shadow-2xs"
           >
-            <div
-              className={`max-w-5xl mx-auto px-3 sm:px-6 h-16 lg:h-14 flex items-center justify-between gap-3 ${
-                pcSidebarCollapsed
-                  ? 'lg:max-w-none lg:pl-14 lg:pr-6'
-                  : 'lg:max-w-6xl'
-              }`}
-            >
+            <div className="max-w-5xl mx-auto px-3 sm:px-6 h-16 lg:h-14 flex items-center justify-between gap-3 lg:max-w-none lg:pl-14 lg:pr-6">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="min-w-0">
                   <h1 className="text-sm sm:text-base font-extrabold text-neutral-900 truncate leading-tight">
@@ -5573,11 +5544,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </div>
           </div>
 
-          <div
-            className={`max-w-5xl mx-auto px-3.5 sm:px-6 pt-5 space-y-5 w-full overflow-x-clip ${
-              pcSidebarCollapsed ? 'lg:max-w-none lg:px-8' : 'lg:max-w-6xl'
-            }`}
-          >
+          <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-5 space-y-5 w-full overflow-x-clip lg:max-w-none lg:pl-14 lg:pr-8">
             {!loja.ativa && activePauseReason && (
               <div className="lg:hidden rounded-2xl px-4 py-3.5 bg-white border-2 border-red-500 text-red-700 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm font-bold shadow-xs">
                 <div className="flex items-start gap-2.5 min-w-0">
@@ -8408,7 +8375,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     return (
                       <div
                         key={p.id}
-                        className="bg-white border-2 border-[#FF6A00]/40 rounded-2xl p-5 space-y-4 shadow-xs"
+                        id={`loja-novo-pedido-${p.id}`}
+                        className={`bg-white border-2 rounded-2xl p-5 space-y-4 transition-all ${
+                          highlightedPedidoId === p.id
+                            ? 'border-[#FF6A00] ring-4 ring-[#FF6A00]/45 shadow-lg shadow-[#FF6A00]/20'
+                            : 'border-[#FF6A00]/40 shadow-xs'
+                        }`}
                       >
                         <div className="flex items-start justify-between">
                           <div>
@@ -10143,6 +10115,55 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           onConfirm={handleConfirmLogoCrop}
         />
 
+        {alertNewPedidos.length > 0 &&
+          createPortal(
+            <div
+              className="pointer-events-none fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] sm:left-auto sm:right-5 sm:bottom-5 sm:w-[348px] z-[9990] flex justify-center sm:justify-end"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="pointer-events-auto w-full max-w-[380px] sm:max-w-none bg-white border-2 border-[#FF6A00] rounded-2xl shadow-2xl shadow-[#FF6A00]/25 overflow-hidden flex items-stretch">
+                <button
+                  type="button"
+                  onClick={handleOpenNewOrderFromAlert}
+                  className="flex-1 min-w-0 p-3.5 text-left flex items-center gap-3 hover:bg-[#FFF6EE] active:bg-[#FFEDE0] transition-colors cursor-pointer"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0 shadow-sm btm-bell-blink">
+                    <BellRing className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-extrabold text-[#FF6A00] leading-tight">
+                      {alertNewPedidos.length === 1
+                        ? 'Novo pedido!'
+                        : `${alertNewPedidos.length} novos pedidos!`}
+                    </p>
+                    <p className="text-xs font-extrabold text-neutral-900 font-mono-num truncate mt-0.5">
+                      {alertNewPedidos.length === 1
+                        ? `Pedido #${alertNewPedidos[0].id}`
+                        : `Mais recente #${alertNewPedidos[0].id} · ${alertNewPedidos
+                            .slice(0, 4)
+                            .map((o) => `#${o.id}`)
+                            .join(', ')}${alertNewPedidos.length > 4 ? '…' : ''}`}
+                    </p>
+                    <p className="text-[11px] font-semibold text-neutral-500 mt-0.5">
+                      Clique para abrir direto em Pedidos
+                    </p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDismissNewOrderAlert}
+                  aria-label="Fechar alerta de novo pedido"
+                  title="Fechar"
+                  className="w-10 shrink-0 border-l border-[#FFE2CC] text-neutral-500 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>,
+            document.body
+          )}
+
         <EmailVerificationModal
           pending={pendingVerify}
           busy={busy}
@@ -10153,3 +10174,186 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     </div>
   );
 };
+
+const LojaQuickTipsSection: React.FC = () => (
+  <section aria-label="Dicas rápidas para sua loja" className="space-y-3.5">
+    <div className="flex items-end justify-between gap-4 drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]">
+      <div>
+        <h3 className="text-lg xl:text-xl font-extrabold text-white tracking-tight leading-tight">
+          Dicas rápidas para vender melhor
+        </h3>
+        <p className="text-sm text-white/85 mt-0.5">
+          Cuidados simples do dia a dia usando os recursos já disponíveis no app
+        </p>
+      </div>
+    </div>
+
+    <div className="grid grid-cols-2 xl:grid-cols-3 gap-3.5 xl:gap-4">
+      <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
+            01.
+          </span>
+          <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
+            <Camera className="w-[17px] h-[17px]" />
+          </div>
+        </div>
+        <div>
+          <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
+            Foto boa vende mais
+          </h4>
+          <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
+            No Cardápio, coloque fotos claras e bem enquadradas dos pratos. Imagens reais despertam o apetite e ajudam o cliente a escolher mais rápido.
+          </p>
+        </div>
+      </article>
+
+      <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
+            02.
+          </span>
+          <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
+            <UtensilsCrossed className="w-[17px] h-[17px]" />
+          </div>
+        </div>
+        <div>
+          <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
+            Mantenha o cardápio atualizado
+          </h4>
+          <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
+            Revise preços, descrições e produtos disponíveis no Cardápio sempre que mudar algo. Isso evita cancelamentos e mantém a vitrine confiável.
+          </p>
+        </div>
+      </article>
+
+      <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
+            03.
+          </span>
+          <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
+            <ShoppingBag className="w-[17px] h-[17px]" />
+          </div>
+        </div>
+        <div>
+          <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
+            Monte combos no cardápio
+          </h4>
+          <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
+            Cadastre um produto já reunindo lanche, acompanhamento e bebida em uma única opção. Combos facilitam a decisão e aumentam o valor do pedido.
+          </p>
+        </div>
+      </article>
+
+      <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
+            04.
+          </span>
+          <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
+            <Clock className="w-[17px] h-[17px]" />
+          </div>
+        </div>
+        <div>
+          <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
+            Confira o horário de funcionamento
+          </h4>
+          <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
+            Deixe os dias e horários ajustados na aba Horário da Loja para abrir e fechar no período certo, sem frustrar quem procura seu delivery.
+          </p>
+        </div>
+      </article>
+
+      <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
+            05.
+          </span>
+          <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
+            <BellRing className="w-[17px] h-[17px]" />
+          </div>
+        </div>
+        <div>
+          <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
+            Responda os pedidos rápido
+          </h4>
+          <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
+            Fique atento ao alerta sonoro na aba Pedidos e aceite assim que chegar. Responder no prazo evita a pausa automática e melhora a experiência do cliente.
+          </p>
+        </div>
+      </article>
+
+      <article className="bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-bold text-[#CC5200] font-mono-num tabular-nums">
+            06.
+          </span>
+          <div className="w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0">
+            <CloudSun className="w-[17px] h-[17px]" />
+          </div>
+        </div>
+        <div>
+          <h4 className="text-[15px] font-extrabold text-neutral-900 leading-snug">
+            Acompanhe clima e repasses
+          </h4>
+          <p className="text-[13px] text-neutral-700 leading-relaxed mt-1">
+            Consulte o Clima Sincronizado para se preparar em dias de chuva ou calor e acompanhe seus valores a receber e pagos na aba Financeiro.
+          </p>
+        </div>
+      </article>
+    </div>
+  </section>
+);
+
+export const LojaPublicWelcomeScreen: React.FC<{ onEnterLogin: () => void }> = ({
+  onEnterLogin,
+}) => (
+  <div className="hidden lg:block relative min-h-screen w-full overflow-hidden bg-[#23140B]">
+    <div
+      aria-hidden="true"
+      className="pointer-events-none select-none absolute inset-0 z-0 overflow-hidden bg-gradient-to-br from-[#3A1E0C] via-[#6B3310] to-[#B44D00]"
+    >
+      <img
+        src={lojaWelcomeHero}
+        alt=""
+        loading="eager"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        className="w-full h-full object-cover object-[55%_55%]"
+      />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/38 to-black/78" />
+      <div className="absolute inset-0 bg-gradient-to-r from-black/58 via-black/22 to-black/15" />
+    </div>
+
+    <div className="relative z-10 min-h-screen flex flex-col justify-between pt-6 pb-6 px-8 xl:px-10 gap-10">
+      <div className="flex items-center justify-end drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
+        <button
+          type="button"
+          onClick={onEnterLogin}
+          className="shrink-0 h-10 px-6 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap shadow-xl shadow-black/30 bg-white/95 hover:bg-[#FFF3EA] text-[#E55F00] border border-white/80"
+        >
+          <LogIn className="w-4 h-4 text-[#E55F00] shrink-0" />
+          <span>Entrar</span>
+        </button>
+      </div>
+
+      <section
+        aria-label="Boas-vindas ao BTMFood"
+        className="flex-1 flex flex-col justify-center py-6 max-w-[680px] drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]"
+      >
+        <p className="text-xs font-semibold text-white/90 tracking-wide">
+          BTMFood para seus negócios
+        </p>
+        <h1 className="text-3xl xl:text-[42px] font-extrabold text-white tracking-tight leading-[1.12] mt-2 [text-wrap:balance]">
+          Bom trabalho hoje, BTMFood
+        </h1>
+        <p className="text-sm xl:text-[16px] text-white/92 leading-relaxed mt-3 max-w-[540px]">
+          Acompanhe seus pedidos, atualize o cardápio e gerencie sua loja pelo painel BTMFood.
+        </p>
+      </section>
+
+      <LojaQuickTipsSection />
+    </div>
+  </div>
+);

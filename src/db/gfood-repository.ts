@@ -69,7 +69,6 @@ import {
   validateUploadedDataUrl,
 } from '../lib/signature-review.ts';
 import {
-  AGUA_E_GAS_COMMISSION_PCT,
   ADM_SIDEBAR_TABS,
   applySignedDeltaToReceberDevedor,
   CAIXA_MOVIMENTACOES_CONFIG_KEY,
@@ -111,7 +110,6 @@ import {
   getDriverVehicleDisplayLabel,
   getVehicleMaxKm,
   normalizeDriverVehicleType,
-  isAguaEGasCategory,
   isMercadoPagoProdToken,
   isMercadoPagoTestToken,
   isOwnerBypassEmail,
@@ -501,12 +499,11 @@ export async function portalSignup(input: {
     const allowedSignupCategories: readonly string[] = STORE_CATEGORY_PRESETS;
     if (!allowedSignupCategories.includes(rawCategoria)) {
       throw new ValidationError(
-        'Selecione uma categoria válida: Delivery, Supermercado, Farmácia ou Água e Gás.'
+        'Selecione uma categoria válida: Delivery, Supermercado ou Farmácia.'
       );
     }
     const categoria = rawCategoria;
     const categoriaOutro = '';
-    const isAguaGas = isAguaEGasCategory(categoria);
 
     const logoDataUrl = validateUploadedDataUrl(input.logoDataUrl, {
       allowPdf: false,
@@ -577,11 +574,9 @@ export async function portalSignup(input: {
         lng: geocoded?.lng ?? 0,
         tempoEntrega: '30-45 min',
         taxaEntrega: '5.00',
-        comissaoPct: isAguaGas
-          ? AGUA_E_GAS_COMMISSION_PCT.toFixed(2)
-          : rules.taxaLojaAppPct.toFixed(2),
+        comissaoPct: rules.taxaLojaAppPct.toFixed(2),
         ativa: false,
-        usaEntregadorProprio: isAguaGas,
+        usaEntregadorProprio: false,
         documento: formattedDoc,
         email: emailNorm,
         emailVerificado: autoVerified,

@@ -139,7 +139,6 @@ import {
   calculateBatchAdditionalOrderPayout,
   isSecondaryBatchPedido,
   orderBatchDeliveriesByProximity,
-  isAguaEGasCategory,
   isDeliveryCategory,
   isMercadoPagoProdToken,
   isMercadoPagoTestToken,

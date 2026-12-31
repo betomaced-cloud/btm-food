@@ -109,7 +109,6 @@ import {
   getMaxCardInstallmentsForAmount,
   getPlatformPixConfig,
   haversineKm,
-  isAguaEGasCategory,
   isDeliveryAutoConfirmedByApp,
   isDeliveryCategory,
   isFarmaciaCategory,
