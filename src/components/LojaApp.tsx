@@ -22,6 +22,8 @@ import {
   CloudRain,
   CloudSun,
   Droplets,
+  Eye,
+  EyeOff,
   Home,
   Image as ImageIcon,
   KeyRound,
@@ -621,6 +623,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [forgotPinConfirm, setForgotPinConfirm] = useState('');
   const [forgotPinBusy, setForgotPinBusy] = useState(false);
   const [forgotPinError, setForgotPinError] = useState<string | null>(null);
+  const [ganhosDoDiaVisible, setGanhosDoDiaVisible] = useState(false);
+  useEffect(() => {
+    if (activeSection !== 'pedidos') {
+      setGanhosDoDiaVisible(false);
+    }
+  }, [activeSection]);
+  useEffect(() => {
+    setGanhosDoDiaVisible(false);
+  }, [loja?.id]);
   const [lastRetiradaReceipt, setLastRetiradaReceipt] = useState<{
     pedidoId: number;
     clienteNome: string;
@@ -656,6 +667,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setStorePanelPinLockedUntil(null);
     void loadStorePanelPinStatus(loja.id);
   }, [loja?.id, loja?.hasLojaPin, loadStorePanelPinStatus]);
+
+  const handleToggleGanhosDoDiaVisibility = useCallback(async () => {
+    if (ganhosDoDiaVisible) {
+      setGanhosDoDiaVisible(false);
+      return;
+    }
+    if (!loja?.id) return;
+    const status = await loadStorePanelPinStatus(loja.id);
+    setPinGateModal({
+      mode: status.hasPin ? 'verify' : 'create',
+      targetLabel: 'Ganhos do dia',
+      afterUnlock: () => setGanhosDoDiaVisible(true),
+    });
+  }, [ganhosDoDiaVisible, loadStorePanelPinStatus, loja?.id]);
 
   const SECTION_PIN_LABELS: Partial<Record<LojaSectionKey, string>> = {
     cardapio: 'Cardápio',
@@ -4510,83 +4535,46 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             <div className="max-w-5xl lg:max-w-none mx-auto px-3.5 sm:px-6 lg:px-0 pt-4 sm:pt-5 lg:pt-0 space-y-4 lg:space-y-0 lg:flex-1 lg:flex lg:flex-col lg:justify-between lg:gap-8 w-full overflow-x-clip">
               {/* Versão PC: Status direto sobre a imagem quando aberta | Alerta elegante "Loja Fechada" sobre a imagem quando pausada */}
               {loja.ativa ? (
-                <div className="hidden lg:flex items-start justify-between gap-6">
-                  <div className="min-w-0 flex-1 space-y-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
-                    <div className="flex flex-wrap items-center gap-3 min-w-0">
+                <div className="hidden lg:block space-y-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
+                  <div
+                    data-inactivity-control="true"
+                    className="flex items-center justify-between gap-4 min-w-0"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
                       <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/95 px-2.5 py-1 text-xs font-extrabold tracking-tight text-white shadow-md shadow-black/25 whitespace-nowrap shrink-0">
                         <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
                         Loja Aberta
                       </span>
 
-                      {loja.abertaForaDoHorario && (
-                        <span className="text-xs font-semibold text-white/95 whitespace-nowrap">
-                          · Fora do horário normal
-                        </span>
-                      )}
-
-                      <span aria-hidden="true" className="text-white/50 text-xs">
-                        ·
-                      </span>
-
                       <button
                         type="button"
-                        onClick={() => void requestProtectedSection('horario')}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/95 hover:text-white transition-colors cursor-pointer whitespace-nowrap min-w-0"
+                        onClick={handleTogglePauseInactivityTimer}
+                        aria-label={
+                          inactivityTimerPaused
+                            ? 'Retomar contagem de inatividade'
+                            : 'Pausar contagem de inatividade'
+                        }
+                        title={
+                          inactivityTimerPaused
+                            ? 'Retomar contador'
+                            : 'Pausar contador'
+                        }
+                        className="h-7 px-2.5 rounded-lg bg-black/40 hover:bg-black/60 border border-white/25 backdrop-blur-xs text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <Clock className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{lojaTodayScheduleLabel}</span>
-                        <Lock className="w-3 h-3 text-white/80 shrink-0" />
-                      </button>
-                    </div>
-
-                    <div
-                      data-inactivity-control="true"
-                      className="flex flex-wrap items-center gap-2.5 text-xs text-white/92"
-                    >
-                      <span className="leading-snug font-medium">
                         {inactivityTimerPaused ? (
                           <>
-                            Fechamento por inatividade <strong className="font-bold text-white">pausado</strong> ({formatLojaCountdownMMSS(inactivityRemainingMs)})
+                            <PlayCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>Play</span>
                           </>
                         ) : (
                           <>
-                            Fechamento por inatividade em{' '}
-                            <strong className="font-mono-num tabular-nums font-bold text-white">
-                              {formatLojaCountdownMMSS(inactivityRemainingMs)}
-                            </strong>{' '}
-                            (limite: {inactivityDurationMin} min)
+                            <PauseCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>Pause</span>
                           </>
                         )}
-                      </span>
+                      </button>
 
-                      <div className="inline-flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={handleTogglePauseInactivityTimer}
-                          aria-label={
-                            inactivityTimerPaused
-                              ? 'Retomar contagem de inatividade'
-                              : 'Pausar contagem de inatividade'
-                          }
-                          title={
-                            inactivityTimerPaused
-                              ? 'Retomar contador'
-                              : 'Pausar contador'
-                          }
-                          className="h-6 px-2 rounded-md bg-black/35 hover:bg-black/55 border border-white/25 backdrop-blur-xs text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          {inactivityTimerPaused ? (
-                            <>
-                              <PlayCircle className="w-3 h-3 shrink-0" />
-                              <span>Play</span>
-                            </>
-                          ) : (
-                            <>
-                              <PauseCircle className="w-3 h-3 shrink-0" />
-                              <span>Pause</span>
-                            </>
-                          )}
-                        </button>
+                      <div className="inline-flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => handleAdjustInactivityMinutes(-1)}
@@ -4595,10 +4583,49 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           }
                           aria-label="Diminuir tempo de inatividade em 1 minuto"
                           title="Diminuir 1 minuto"
-                          className="w-6 h-6 rounded-md bg-black/35 hover:bg-black/55 border border-white/25 backdrop-blur-xs disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
+                          className="w-7 h-7 rounded-lg bg-black/40 hover:bg-black/60 border border-white/25 backdrop-blur-xs disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
                         >
-                          <Minus className="w-3 h-3 stroke-[2.75]" />
+                          <Minus className="w-3.5 h-3.5 stroke-[2.75]" />
                         </button>
+
+                        <div
+                          role="progressbar"
+                          aria-label="Tempo restante para fechamento por inatividade"
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={Math.round(
+                            Math.max(
+                              0,
+                              Math.min(
+                                100,
+                                (inactivityRemainingMs /
+                                  Math.max(60_000, inactivityDurationMin * 60_000)) *
+                                  100
+                              )
+                            )
+                          )}
+                          className="w-28 xl:w-40 h-1.5 rounded-full bg-white/30 backdrop-blur-xs overflow-hidden shadow-inner"
+                        >
+                          <div
+                            className={`h-full w-full rounded-full bg-gradient-to-r from-[#FF9933] to-[#FF5E00] origin-left transition-transform duration-300 ease-linear ${
+                              inactivityTimerPaused ? 'opacity-55' : ''
+                            }`}
+                            style={{
+                              transform: `scaleX(${Math.max(
+                                0,
+                                Math.min(
+                                  1,
+                                  inactivityRemainingMs /
+                                    Math.max(
+                                      60_000,
+                                      inactivityDurationMin * 60_000
+                                    )
+                                )
+                              )})`,
+                            }}
+                          />
+                        </div>
+
                         <button
                           type="button"
                           onClick={() => handleAdjustInactivityMinutes(1)}
@@ -4607,23 +4634,61 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           }
                           aria-label="Aumentar tempo de inatividade em 1 minuto"
                           title="Aumentar 1 minuto"
-                          className="w-6 h-6 rounded-md bg-black/35 hover:bg-black/55 border border-white/25 backdrop-blur-xs disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
+                          className="w-7 h-7 rounded-lg bg-black/40 hover:bg-black/60 border border-white/25 backdrop-blur-xs disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer"
                         >
-                          <Plus className="w-3 h-3 stroke-[2.75]" />
+                          <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
                         </button>
                       </div>
+
+                      {loja.abertaForaDoHorario && (
+                        <span className="text-[11px] font-semibold text-white/90 whitespace-nowrap">
+                          · Fora do horário normal
+                        </span>
+                      )}
                     </div>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handlePauseLoja()}
+                      className="shrink-0 h-10 px-5 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-xl shadow-black/30 bg-white/95 hover:bg-red-50 text-red-600 border border-white/80"
+                    >
+                      <PauseCircle className="w-4 h-4 text-red-600 shrink-0" />
+                      <span>PAUSAR LOJA</span>
+                    </button>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handlePauseLoja()}
-                    className="shrink-0 h-11 px-5 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-xl shadow-black/30 bg-white/95 hover:bg-red-50 text-red-600 border border-white/80"
-                  >
-                    <PauseCircle className="w-4 h-4 text-red-600 shrink-0" />
-                    <span>PAUSAR LOJA</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2.5 text-xs text-white/92">
+                    <button
+                      type="button"
+                      onClick={() => void requestProtectedSection('horario')}
+                      className="inline-flex items-center gap-1.5 font-semibold text-white/95 hover:text-white transition-colors cursor-pointer whitespace-nowrap min-w-0"
+                    >
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{lojaTodayScheduleLabel}</span>
+                      <Lock className="w-3 h-3 text-white/80 shrink-0" />
+                    </button>
+
+                    <span aria-hidden="true" className="text-white/50">
+                      ·
+                    </span>
+
+                    <span className="leading-snug font-medium">
+                      {inactivityTimerPaused ? (
+                        <>
+                          Fechamento por inatividade <strong className="font-bold text-white">pausado</strong> ({formatLojaCountdownMMSS(inactivityRemainingMs)})
+                        </>
+                      ) : (
+                        <>
+                          Fechamento por inatividade em{' '}
+                          <strong className="font-mono-num tabular-nums font-bold text-white">
+                            {formatLojaCountdownMMSS(inactivityRemainingMs)}
+                          </strong>{' '}
+                          (limite: {inactivityDurationMin} min)
+                        </>
+                      )}
+                    </span>
+                  </div>
                 </div>
               ) : (
                 <div className="hidden lg:flex items-center justify-between gap-6 rounded-2xl px-6 py-4 bg-white/92 backdrop-blur-md border border-red-200/90 shadow-xl shadow-black/25">
@@ -8151,7 +8216,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             )}
 
-            {/* Resumo "Ganhos do dia" no topo da tela de Pedidos (PC) — sempre visível sem o olhinho */}
+            {/* Resumo "Ganhos do dia" no topo da tela de Pedidos (PC) — protegido pelo PIN da loja */}
             <div className="hidden lg:flex items-center justify-between gap-4 bg-white border border-[#FFD6BA] rounded-2xl px-5 py-3.5 shadow-xs">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-[#FFF3EA] text-[#E55F00] flex items-center justify-center shrink-0">
@@ -8161,12 +8226,37 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   <p className="text-xs font-bold text-neutral-600 leading-tight">
                     Ganhos do dia
                   </p>
-                  <p className="text-xl font-black text-neutral-900 font-mono-num tabular-nums leading-tight mt-0.5">
-                    {(ganhosDoDia.cents / 100).toLocaleString('pt-BR', {
-                      style: 'currency',
-                      currency: 'BRL',
-                    })}
-                  </p>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <p className="text-xl font-black text-neutral-900 font-mono-num tabular-nums leading-tight">
+                      {ganhosDoDiaVisible
+                        ? (ganhosDoDia.cents / 100).toLocaleString('pt-BR', {
+                            style: 'currency',
+                            currency: 'BRL',
+                          })
+                        : '••••'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleGanhosDoDiaVisibility()}
+                      aria-label={
+                        ganhosDoDiaVisible
+                          ? 'Esconder ganhos do dia'
+                          : 'Mostrar ganhos do dia (requer PIN)'
+                      }
+                      title={
+                        ganhosDoDiaVisible
+                          ? 'Esconder valor'
+                          : 'Mostrar valor (requer PIN)'
+                      }
+                      className="w-8 h-8 rounded-lg bg-[#FFF3EA] hover:bg-[#FFE4D1] text-[#E55F00] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                    >
+                      {ganhosDoDiaVisible ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
               <p className="text-xs font-semibold text-neutral-500 whitespace-nowrap shrink-0">
@@ -9787,8 +9877,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               }
               if (modalData.targetSection) {
                 navigateToSection(modalData.targetSection);
-                modalData.afterUnlock?.();
               }
+              modalData.afterUnlock?.();
             }}
           />
         )}
