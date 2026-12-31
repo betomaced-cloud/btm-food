@@ -559,6 +559,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     'perfil' | 'endereco' | 'senha'
   >('perfil');
   const [pcSidebarCollapsed, setPcSidebarCollapsed] = useState(true);
+  const [confirmSignOutOpen, setConfirmSignOutOpen] = useState(false);
   const pcSidebarRef = useRef<HTMLElement | null>(null);
   const pcReopenBtnRef = useRef<HTMLButtonElement | null>(null);
   const pcSidebarCloseTimerRef = useRef<number | null>(null);
@@ -4440,19 +4441,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </button>
           ))}
         </nav>
-
-        {onSignOut && (
-          <div className="p-3 border-t border-[rgba(255,255,255,0.15)] shrink-0">
-            <button
-              type="button"
-              onClick={() => void onSignOut()}
-              className="w-full h-10 px-3 rounded-xl bg-[rgba(255,255,255,0.12)] hover:bg-[rgba(255,255,255,0.20)] border border-[rgba(255,255,255,0.18)] text-white text-xs font-extrabold flex items-center justify-center gap-2 transition-colors duration-200 cursor-pointer"
-            >
-              <LogOut className="w-4 h-4 text-white shrink-0" />
-              <span>Sair</span>
-            </button>
-          </div>
-        )}
       </aside>
 
       {/* Área de conteúdo ao lado das abas */}
@@ -4775,6 +4763,26 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         <PauseCircle className="w-4 h-4 text-red-600 shrink-0" />
                         <span>PAUSAR LOJA</span>
                       </button>
+
+                      {onSignOut && (
+                        <div className="relative group shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmSignOutOpen(true)}
+                            aria-label="Sair"
+                            title="Sair"
+                            className="w-10 h-10 rounded-xl bg-black/32 hover:bg-black/48 backdrop-blur-md border border-white/28 text-white shadow-lg shadow-black/20 inline-flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            <LogOut className="w-4 h-4 shrink-0" />
+                          </button>
+                          <span
+                            role="tooltip"
+                            className="pointer-events-none absolute top-full right-0 mt-1.5 px-2.5 py-1 rounded-lg bg-black/80 backdrop-blur-md border border-white/20 text-white text-[11px] font-bold whitespace-nowrap opacity-0 translate-y-0.5 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 transition-all duration-150 shadow-lg z-40"
+                          >
+                            Sair
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -4871,6 +4879,26 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       <PlayCircle className="w-4 h-4 text-white shrink-0" />
                       <span>ABRIR LOJA</span>
                     </button>
+
+                    {onSignOut && (
+                      <div className="relative group shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmSignOutOpen(true)}
+                          aria-label="Sair"
+                          title="Sair"
+                          className="w-11 h-11 rounded-xl bg-[#FFF3EA] hover:bg-[#FFE4D1] border border-[#FFD6BA] text-[#E55F00] shadow-xs inline-flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <LogOut className="w-4 h-4 shrink-0" />
+                        </button>
+                        <span
+                          role="tooltip"
+                          className="pointer-events-none absolute top-full right-0 mt-1.5 px-2.5 py-1 rounded-lg bg-neutral-900/90 text-white text-[11px] font-bold whitespace-nowrap opacity-0 translate-y-0.5 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 transition-all duration-150 shadow-lg z-40"
+                        >
+                          Sair
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -10168,6 +10196,61 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           onVerifyCode={onVerifyEmailCode}
           onResendCode={onResendEmailCode}
         />
+
+        {confirmSignOutOpen &&
+          onSignOut &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="loja-confirm-signout-title"
+              onClick={() => setConfirmSignOutOpen(false)}
+              className="fixed inset-0 z-[10050] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-sm rounded-2xl bg-white border border-[#FFD6BA] shadow-2xl p-6 space-y-5"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-full bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center shrink-0">
+                    <LogOut className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3
+                      id="loja-confirm-signout-title"
+                      className="text-base font-extrabold text-neutral-900 leading-snug"
+                    >
+                      Quer sair da sua conta?
+                    </h3>
+                    <p className="text-xs text-neutral-600 mt-1 leading-relaxed">
+                      Você precisará entrar novamente para acessar o painel da loja.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmSignOutOpen(false)}
+                    className="h-10 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-extrabold transition-colors cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmSignOutOpen(false);
+                      void onSignOut();
+                    }}
+                    className="h-10 px-5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold transition-colors cursor-pointer"
+                  >
+                    Sair
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )}
     </div>
   );
 };
