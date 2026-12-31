@@ -4245,20 +4245,36 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         />
       )}
 
-      {/* Fundo representativo de loja (balcão/cozinha) somente no PC — suave, desfocado e com véu claro */}
+      {/* Fundo no PC: escuro desfocado na tela de Pedidos (combinando com Início); claro nas demais abas internas */}
       <div
         aria-hidden="true"
         className="hidden lg:block fixed inset-0 z-0 pointer-events-none select-none overflow-hidden"
       >
-        <img
-          src={lojaDesktopBackdrop}
-          alt=""
-          loading="eager"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-center scale-105 blur-[3px]"
-        />
-        <div className="absolute inset-0 bg-gradient-to-br from-white/76 via-[#FFF7F0]/78 to-[#FFEBD9]/82" />
+        {activeSection === 'pedidos' ? (
+          <>
+            <img
+              src={lojaWelcomeHero}
+              alt=""
+              loading="eager"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-center scale-105 blur-[7px] saturate-[1.08] brightness-[0.82]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-br from-black/74 via-black/66 to-[#1A0C04]/78" />
+          </>
+        ) : (
+          <>
+            <img
+              src={lojaDesktopBackdrop}
+              alt=""
+              loading="eager"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-center scale-105 blur-[3px]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-br from-white/76 via-[#FFF7F0]/78 to-[#FFEBD9]/82" />
+          </>
+        )}
       </div>
 
       {/* Área invisível de hover no canto esquerdo com apenas os 3 pontinhos laranja visíveis (PC) */}
@@ -4446,7 +4462,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       {/* Área de conteúdo ao lado das abas */}
       <div
         className={`relative z-10 flex-1 min-w-0 w-full ${
-          activeSection === 'home' ? '' : 'pb-8'
+          activeSection === 'home'
+            ? ''
+            : activeSection === 'pedidos' && pedidosViewTab === 'ativos'
+            ? 'btm-loja-home-no-orange-bar pb-8 lg:pb-0 lg:h-screen lg:flex lg:flex-col lg:overflow-hidden'
+            : activeSection === 'pedidos'
+            ? 'pb-8 lg:min-h-screen lg:flex lg:flex-col'
+            : 'pb-8'
         }`}
       >
       {storeMaintenance.inMaintenance && hasActiveStoreOrders && (
@@ -5438,15 +5460,31 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         <>
           {/* Barra Superior de Página Interna */}
           <div
-            className="sticky top-0 lg:top-0 z-30 bg-white/95 lg:bg-white/88 backdrop-blur-md border-b border-[#FFD6BA] shadow-2xs"
+            className={`sticky top-0 lg:top-0 z-30 backdrop-blur-md border-b shadow-2xs shrink-0 ${
+              activeSection === 'pedidos'
+                ? 'bg-white/95 border-[#FFD6BA] lg:bg-[rgba(15,15,15,0.58)] lg:backdrop-blur-[14px] lg:border-[rgba(255,255,255,0.14)] lg:shadow-none'
+                : 'bg-white/95 lg:bg-white/88 border-[#FFD6BA]'
+            }`}
           >
             <div className="max-w-5xl mx-auto px-3 sm:px-6 h-16 lg:h-14 flex items-center justify-between gap-3 lg:max-w-none lg:pl-14 lg:pr-6">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="min-w-0">
-                  <h1 className="text-sm sm:text-base font-extrabold text-neutral-900 truncate leading-tight">
+                  <h1
+                    className={`text-sm sm:text-base font-extrabold truncate leading-tight ${
+                      activeSection === 'pedidos'
+                        ? 'text-neutral-900 lg:text-white'
+                        : 'text-neutral-900'
+                    }`}
+                  >
                     {currentPageMeta[activeSection].title}
                   </h1>
-                  <p className="text-[11px] sm:text-xs text-neutral-500 truncate leading-tight mt-0.5">
+                  <p
+                    className={`text-[11px] sm:text-xs truncate leading-tight mt-0.5 ${
+                      activeSection === 'pedidos'
+                        ? 'text-neutral-500 lg:text-white/70'
+                        : 'text-neutral-500'
+                    }`}
+                  >
                     {currentPageMeta[activeSection].subtitle}
                   </p>
                 </div>
@@ -5466,6 +5504,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     const compactAlert =
                       inactivityRemainingMs <=
                       Math.min(2 * 60 * 1000, Math.round(compactTotalMs * 0.2));
+                    const isPedidosTop = activeSection === 'pedidos';
                     return (
                       <div
                         data-inactivity-control="true"
@@ -5476,9 +5515,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         }
                         className={`h-10 px-1.5 rounded-xl border inline-flex items-center gap-1.5 ${
                           inactivityTimerPaused
-                            ? 'bg-amber-50 border-amber-400 text-amber-800'
+                            ? isPedidosTop
+                              ? 'bg-amber-50 border-amber-400 text-amber-800 lg:bg-amber-500/20 lg:border-amber-400/50 lg:text-amber-200'
+                              : 'bg-amber-50 border-amber-400 text-amber-800'
                             : compactAlert
-                            ? 'bg-red-50 border-red-400 text-red-700'
+                            ? isPedidosTop
+                              ? 'bg-red-50 border-red-400 text-red-700 lg:bg-red-500/20 lg:border-red-400/50 lg:text-red-200'
+                              : 'bg-red-50 border-red-400 text-red-700'
+                            : isPedidosTop
+                            ? 'bg-[#FFF8F3] border-[#FFD6BA] text-[#FF6A00] lg:bg-[rgba(15,15,15,0.45)] lg:border-[rgba(255,255,255,0.18)] lg:text-white'
                             : 'bg-[#FFF8F3] border-[#FFD6BA] text-[#FF6A00]'
                         }`}
                       >
@@ -5494,6 +5539,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 cursor-pointer border ${
                             inactivityTimerPaused
                               ? 'bg-emerald-600 border-emerald-700 text-white'
+                              : isPedidosTop
+                              ? 'bg-white border-amber-400 text-amber-700 hover:bg-amber-50 lg:bg-white/10 lg:border-white/20 lg:text-[#FF7A00] lg:hover:bg-white/20'
                               : 'bg-white border-amber-400 text-amber-700 hover:bg-amber-50'
                           }`}
                         >
@@ -5510,7 +5557,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             inactivityDurationMin <= LOJA_INACTIVITY_MIN_MINUTES
                           }
                           aria-label="Diminuir 1 minuto de inatividade"
-                          className="w-7 h-7 rounded-lg bg-white hover:bg-[#FFF0E6] border border-[#FF6A00]/40 text-[#FF6A00] flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer"
+                          className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer ${
+                            isPedidosTop
+                              ? 'bg-white hover:bg-[#FFF0E6] border-[#FF6A00]/40 text-[#FF6A00] lg:bg-white/10 lg:hover:bg-white/20 lg:border-white/20 lg:text-white'
+                              : 'bg-white hover:bg-[#FFF0E6] border-[#FF6A00]/40 text-[#FF6A00]'
+                          }`}
                         >
                           <Minus className="w-3.5 h-3.5 stroke-[2.5]" />
                         </button>
@@ -5519,7 +5570,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             <Clock className="w-3 h-3 shrink-0" />
                             {formatLojaCountdownMMSS(inactivityRemainingMs)}
                           </span>
-                          <div className="w-full h-1.5 mt-1 rounded-full bg-[#FFE2CC] overflow-hidden">
+                          <div
+                            className={`w-full h-1.5 mt-1 rounded-full overflow-hidden ${
+                              isPedidosTop
+                                ? 'bg-[#FFE2CC] lg:bg-white/20'
+                                : 'bg-[#FFE2CC]'
+                            }`}
+                          >
                             <div
                               className={`h-full w-full rounded-full origin-left transition-transform duration-200 ease-linear ${
                                 inactivityTimerPaused
@@ -5539,7 +5596,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             inactivityDurationMin >= LOJA_INACTIVITY_MAX_MINUTES
                           }
                           aria-label="Aumentar 1 minuto de inatividade"
-                          className="w-7 h-7 rounded-lg bg-white hover:bg-[#FFF0E6] border border-[#FF6A00]/40 text-[#FF6A00] flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer"
+                          className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer ${
+                            isPedidosTop
+                              ? 'bg-white hover:bg-[#FFF0E6] border-[#FF6A00]/40 text-[#FF6A00] lg:bg-white/10 lg:hover:bg-white/20 lg:border-white/20 lg:text-white'
+                              : 'bg-white hover:bg-[#FFF0E6] border-[#FF6A00]/40 text-[#FF6A00]'
+                          }`}
                         >
                           <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                         </button>
@@ -5569,7 +5630,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </div>
           </div>
 
-          <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-5 space-y-5 w-full overflow-x-clip lg:max-w-none lg:pl-14 lg:pr-8">
+          <div
+            className={`max-w-5xl mx-auto px-3.5 sm:px-6 w-full overflow-x-clip lg:max-w-none lg:pl-14 lg:pr-6 ${
+              activeSection === 'pedidos' && pedidosViewTab === 'ativos'
+                ? 'pt-5 space-y-5 lg:pt-3.5 lg:pb-4 lg:space-y-3 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden'
+                : 'pt-5 space-y-5 lg:pr-8'
+            }`}
+          >
             {!loja.ativa && activePauseReason && (
               <div className="lg:hidden rounded-2xl px-4 py-3.5 bg-white border-2 border-red-500 text-red-700 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm font-bold shadow-xs">
                 <div className="flex items-start gap-2.5 min-w-0">
@@ -8220,19 +8287,19 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           <>
             {/* Aviso bem visível na aba Pedidos (PC) quando a loja estiver fechada */}
             {!loja.ativa && (
-              <div className="hidden lg:flex items-center justify-between gap-4 bg-red-50 border-2 border-red-400 rounded-2xl px-5 py-3.5 shadow-xs">
+              <div className="hidden lg:flex items-center justify-between gap-4 bg-[rgba(127,29,29,0.58)] backdrop-blur-[14px] border border-red-400/50 rounded-2xl px-5 py-3 shadow-lg shrink-0">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
-                    <AlertTriangle className="w-5 h-5" />
+                  <div className="w-9 h-9 rounded-xl bg-red-500/25 border border-red-400/40 text-red-200 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-4.5 h-4.5" />
                   </div>
-                  <p className="text-sm font-extrabold text-red-800 leading-snug">
+                  <p className="text-sm font-extrabold text-white leading-snug">
                     Você não pode receber pedidos, a loja está fechada
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => navigateToSection('home')}
-                  className="shrink-0 h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap transition-colors"
+                  className="shrink-0 h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap transition-colors"
                 >
                   <Home className="w-4 h-4 shrink-0" />
                   <span>Ir para Início abrir loja</span>
@@ -8240,106 +8307,109 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             )}
 
-            {/* Resumo "Ganhos do dia" no topo da tela de Pedidos (PC) — protegido pelo PIN da loja */}
-            <div className="hidden lg:flex items-center justify-between gap-4 bg-white border border-[#FFD6BA] rounded-2xl px-5 py-3.5 shadow-xs">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-[#FFF3EA] text-[#E55F00] flex items-center justify-center shrink-0">
-                  <Wallet className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-neutral-600 leading-tight">
-                    Ganhos do dia
-                  </p>
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <p className="text-xl font-black text-neutral-900 font-mono-num tabular-nums leading-tight">
-                      {ganhosDoDiaVisible
-                        ? (ganhosDoDia.cents / 100).toLocaleString('pt-BR', {
-                            style: 'currency',
-                            currency: 'BRL',
-                          })
-                        : '••••'}
+            {/* Barra de topo na aba Pedidos (PC): Ganhos do dia + Ativos/Histórico + Atualizar em vidro escuro */}
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-3 shrink-0">
+              {/* Resumo "Ganhos do dia" no topo da tela de Pedidos (PC) — protegido pelo PIN da loja */}
+              <div className="hidden lg:flex items-center justify-between gap-4 bg-[rgba(15,15,15,0.55)] backdrop-blur-[14px] border border-[rgba(255,255,255,0.18)] rounded-2xl px-4 py-2.5 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.4)] flex-1 min-w-0 max-w-md">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[rgba(255,122,0,0.18)] border border-[#FF7A00]/30 text-[#FF7A00] flex items-center justify-center shrink-0">
+                    <Wallet className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-white/75 leading-tight">
+                      Ganhos do dia
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleGanhosDoDiaVisibility()}
-                      aria-label={
-                        ganhosDoDiaVisible
-                          ? 'Esconder ganhos do dia'
-                          : 'Mostrar ganhos do dia (requer PIN)'
-                      }
-                      title={
-                        ganhosDoDiaVisible
-                          ? 'Esconder valor'
-                          : 'Mostrar valor (requer PIN)'
-                      }
-                      className="w-8 h-8 rounded-lg bg-[#FFF3EA] hover:bg-[#FFE4D1] text-[#E55F00] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                    >
-                      {ganhosDoDiaVisible ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <p className="text-lg font-black text-white font-mono-num tabular-nums leading-tight">
+                        {ganhosDoDiaVisible
+                          ? (ganhosDoDia.cents / 100).toLocaleString('pt-BR', {
+                              style: 'currency',
+                              currency: 'BRL',
+                            })
+                          : '••••'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleGanhosDoDiaVisibility()}
+                        aria-label={
+                          ganhosDoDiaVisible
+                            ? 'Esconder ganhos do dia'
+                            : 'Mostrar ganhos do dia (requer PIN)'
+                        }
+                        title={
+                          ganhosDoDiaVisible
+                            ? 'Esconder valor'
+                            : 'Mostrar valor (requer PIN)'
+                        }
+                        className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[#FF7A00] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                      >
+                        {ganhosDoDiaVisible ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
+                <p className="text-[11px] font-semibold text-white/70 whitespace-nowrap shrink-0">
+                  {ganhosDoDia.count === 1
+                    ? '1 pedido pago hoje'
+                    : `${ganhosDoDia.count} pedidos pagos hoje`}
+                </p>
               </div>
-              <p className="text-xs font-semibold text-neutral-500 whitespace-nowrap shrink-0">
-                {ganhosDoDia.count === 1
-                  ? '1 pedido pago hoje'
-                  : `${ganhosDoDia.count} pedidos pagos hoje`}
-              </p>
-            </div>
 
-            {/* Filtro interno de Pedidos: Ativos vs Histórico */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white border border-[#FFD6BA] rounded-2xl p-2 shadow-2xs">
-              <div className="grid grid-cols-2 flex-1 sm:flex-none sm:inline-flex gap-1 bg-[#FFF0E6] rounded-xl p-1">
+              {/* Filtro interno de Pedidos: Ativos vs Histórico */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white border border-[#FFD6BA] rounded-2xl p-2 shadow-2xs lg:bg-[rgba(15,15,15,0.55)] lg:backdrop-blur-[14px] lg:border-[rgba(255,255,255,0.18)] lg:shadow-[0_8px_24px_-8px_rgba(0,0,0,0.4)] lg:p-1.5">
+                <div className="grid grid-cols-2 flex-1 sm:flex-none sm:inline-flex gap-1 bg-[#FFF0E6] lg:bg-white/10 rounded-xl p-1">
+                  <button
+                    type="button"
+                    onClick={() => setPedidosViewTab('ativos')}
+                    className={`min-h-[40px] lg:min-h-[36px] px-4 rounded-lg text-xs font-extrabold transition-all whitespace-nowrap cursor-pointer ${
+                      pedidosViewTab === 'ativos'
+                        ? 'bg-[#FF6A00] text-white shadow-xs'
+                        : 'text-[#FF6A00] hover:bg-white/70 lg:text-white/80 lg:hover:bg-white/10 lg:hover:text-white'
+                    }`}
+                  >
+                    Ativos ({totalPedidosAtivos})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPedidosViewTab('historico')}
+                    className={`min-h-[40px] lg:min-h-[36px] px-4 rounded-lg text-xs font-extrabold transition-all whitespace-nowrap cursor-pointer ${
+                      pedidosViewTab === 'historico'
+                        ? 'bg-[#FF6A00] text-white shadow-xs'
+                        : 'text-[#FF6A00] hover:bg-white/70 lg:text-white/80 lg:hover:bg-white/10 lg:hover:text-white'
+                    }`}
+                  >
+                    Histórico ({pedidosHistoricoFinalizados.length})
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setPedidosViewTab('ativos')}
-                  className={`min-h-[40px] px-4 rounded-lg text-xs font-extrabold transition-all whitespace-nowrap cursor-pointer ${
-                    pedidosViewTab === 'ativos'
-                      ? 'bg-[#FF6A00] text-white shadow-xs'
-                      : 'text-[#FF6A00] hover:bg-white/70'
-                  }`}
+                  disabled={manualRefreshingPedidos}
+                  onClick={async () => {
+                    setManualRefreshingPedidos(true);
+                    try {
+                      await onRefresh();
+                    } finally {
+                      setManualRefreshingPedidos(false);
+                    }
+                  }}
+                  className="h-10 lg:h-9 px-3.5 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] lg:bg-white/10 lg:hover:bg-white/18 lg:border-white/18 lg:text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
                 >
-                  Ativos ({totalPedidosAtivos})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPedidosViewTab('historico')}
-                  className={`min-h-[40px] px-4 rounded-lg text-xs font-extrabold transition-all whitespace-nowrap cursor-pointer ${
-                    pedidosViewTab === 'historico'
-                      ? 'bg-[#FF6A00] text-white shadow-xs'
-                      : 'text-[#FF6A00] hover:bg-white/70'
-                  }`}
-                >
-                  Histórico ({pedidosHistoricoFinalizados.length})
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      manualRefreshingPedidos ? 'animate-spin' : ''
+                    }`}
+                  />
+                  {manualRefreshingPedidos ? 'Atualizando...' : 'Atualizar'}
                 </button>
               </div>
-              <button
-                type="button"
-                disabled={manualRefreshingPedidos}
-                onClick={async () => {
-                  setManualRefreshingPedidos(true);
-                  try {
-                    await onRefresh();
-                  } finally {
-                    setManualRefreshingPedidos(false);
-                  }
-                }}
-                className="h-10 px-3.5 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${
-                    manualRefreshingPedidos ? 'animate-spin' : ''
-                  }`}
-                />
-                {manualRefreshingPedidos ? 'Atualizando...' : 'Atualizar'}
-              </button>
             </div>
 
             {driverAcceptedBanner && (
-              <div className="bg-emerald-600 text-white rounded-2xl p-4 shadow-md flex items-center justify-between gap-3">
+              <div className="bg-emerald-600/95 lg:backdrop-blur-[14px] text-white rounded-2xl p-4 lg:py-2.5 lg:px-4 shadow-md flex items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <BellRing className="w-5 h-5 shrink-0" />
                   <p className="text-sm font-extrabold leading-snug">
@@ -8357,1147 +8427,1208 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             )}
 
-            {/* Pedidos Novos (apenas pedidos com pagamento realmente aprovado ou Retirada em Dinheiro) */}
-            {pedidosViewTab === 'ativos' && (
-            <>
-            <section className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-bold text-[#FF6A00]">
-                  Pedidos Novos ({pedidosNovos.length})
-                </h2>
-                <div className="flex flex-wrap items-center gap-2">
-                  {pedidosNovos.length > 0 && orderRingMinRemainingMs !== null && (
-                    <span className="h-8 px-3 rounded-xl bg-red-600 text-white text-xs font-extrabold inline-flex items-center gap-1.5 font-mono-num tabular-nums">
-                      <Clock className="w-3.5 h-3.5" />
-                      Aceite em {formatLojaCountdownMMSS(orderRingMinRemainingMs)}
-                    </span>
-                  )}
-                  {pedidosNovos.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => stopLojaOrderBellAlert()}
-                      className="h-8 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <BellRing className="w-3.5 h-3.5" />
-                      Silenciar campainha
-                    </button>
-                  )}
-                  <span className="text-xs text-neutral-500">
-                    Entregas realizadas pelos entregadores do app BTMFood
-                  </span>
-                </div>
-              </div>
-
-              {pedidosNovos.length === 0 ? (
-                <div className="bg-[#FFF0E6]/60 border border-[#FFD6BA] rounded-2xl p-6 text-center text-sm text-neutral-600">
-                  Nenhum pedido novo aguardando aceite.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {pedidosNovos.map((p) => {
-                    const isRetirada = p.tipoEntrega === 'RETIRADA';
-                    const paySummary = computePedidoStorePaymentSummary(p);
-                    return (
-                      <div
-                        key={p.id}
-                        id={`loja-novo-pedido-${p.id}`}
-                        className={`bg-white border-2 rounded-2xl p-5 space-y-4 transition-all ${
-                          highlightedPedidoId === p.id
-                            ? 'border-[#FF6A00] ring-4 ring-[#FF6A00]/45 shadow-lg shadow-[#FF6A00]/20'
-                            : 'border-[#FF6A00]/40 shadow-xs'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono-num font-bold text-base text-[#FF6A00]">
-                                Pedido #{p.id}
-                              </span>
-                              <span className="text-neutral-300">·</span>
-                              <span className="text-xs font-bold px-2 py-0.5 rounded-md border text-emerald-800 bg-emerald-100 border-emerald-200">
-                                Pago
-                              </span>
-                              {p.isBrindeBtm && (
-                                <span className="text-xs font-extrabold text-white bg-[#FF6A00] px-2 py-0.5 rounded-md border border-[#EA580C]">
-                                  🎁 BRINDE BTM
-                                </span>
-                              )}
-                              {isRetirada && (
-                                <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
-                                  RETIRAR NA LOJA · TAXA R$ 0,00
-                                </span>
-                              )}
-                            </div>
-                            {p.isBrindeBtm && (
-                              <p className="text-xs font-bold text-[#C24A00] bg-[#FFF4EC] border border-[#FFD6BA] rounded-lg px-2.5 py-1.5 mt-1.5">
-                                Brinde enviado pelo BTM Food: a loja recebe {formatBRL(p.valorLoja)} normalmente.
-                              </p>
-                            )}
-                            <p className="text-xs text-neutral-600 mt-1">
-                              <strong className="text-neutral-900 font-bold">
-                                Cliente: {p.clienteNome || 'Cliente'}
-                              </strong>{' '}
-                              · {formatDateTime(p.createdAt)}
-                            </p>
-                          </div>
-                          <div className="text-right">
-                            <p className="font-mono-num font-bold text-base text-emerald-700">
-                              {formatBRL(p.valorLoja)}
-                            </p>
-                            <p className="text-[11px] text-neutral-500">
-                              Você recebe
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="border-t border-b border-[#FFF0E6] py-3 space-y-1">
-                          {p.itens.map((it, idx) => (
-                            <div
-                              key={idx}
-                              className="flex justify-between text-sm text-neutral-700 gap-2"
-                            >
-                              <span>
-                                <strong className="font-mono-num text-[#FF6A00]">
-                                  {it.qtd}x
-                                </strong>{' '}
-                                {it.nome}
-                                {it.montagemEscolha ? (
-                                  <span className="block text-[11px] text-[#FF6A00] font-semibold">
-                                    Montagem: {it.montagemEscolha}
-                                  </span>
-                                ) : null}
-                                {it.pesoKg && it.pesoKg > 0 ? (
-                                  <span className="text-[11px] text-neutral-500 ml-1">
-                                    ({formatWeightKg(it.pesoKg * it.qtd)})
-                                  </span>
-                                ) : null}
-                              </span>
-                              <span className="font-mono-num shrink-0">
-                                {formatBRL(it.preco * it.qtd)}
-                              </span>
-                            </div>
-                          ))}
-                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                            <p className="text-xs text-neutral-500">
-                              {isRetirada
-                                ? 'Retirada no balcão (sem entrega)'
-                                : `Entrega (${Number(p.distanciaKm ?? 0).toFixed(1)} km): ${p.enderecoEntrega}`}
-                            </p>
-                            {renderTipoEnderecoBadge(p)}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 bg-[#FFF0E6] border border-[#FFD6BA] rounded-xl px-3 py-2.5 text-xs">
-                          <span className="inline-flex items-center gap-1.5 font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            Pago
-                          </span>
-                          <div className="text-right">
-                            <span className="text-neutral-500 mr-1.5">
-                              Loja recebe:
-                            </span>
-                            <strong className="font-mono-num text-sm text-emerald-700">
-                              {formatBRL(p.valorLoja)}
-                            </strong>
-                          </div>
-                        </div>
-
-                        {renderOrderActionError(p.id)}
-
-                        {isRetirada ? (
-                          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                            <button
-                              type="button"
-                              disabled={Boolean(orderBusyById[p.id])}
-                              onClick={() =>
-                                void runOrderAction(p.id, 'Aceitar pedido', () =>
-                                  onUpdatePedidoStatus(p.id, 'ACEITO', 'APP')
-                                )
-                              }
-                              className="w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50"
-                            >
-                              <Check className="w-4 h-4 shrink-0" />
-                              {orderBusyById[p.id]
-                                ? 'Aceitando...'
-                                : 'ACEITAR PEDIDO (RETIRADA - SEM TAXA)'}
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                            <button
-                              type="button"
-                              disabled={Boolean(orderBusyById[p.id])}
-                              onClick={() =>
-                                void runOrderAction(
-                                  p.id,
-                                  'Aceitar pedido',
-                                  () =>
-                                    onUpdatePedidoStatus(
-                                      p.id,
-                                      'ACEITO',
-                                      'APP'
-                                    )
-                                )
-                              }
-                              className="w-full sm:flex-1 h-11 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-sm disabled:opacity-50"
-                            >
-                              <Check className="w-4 h-4 shrink-0" />
-                              {orderBusyById[p.id]
-                                ? 'Aceitando...'
-                                : 'ACEITAR PEDIDO'}
-                            </button>
-                          </div>
-                        )}
-
-                        {renderClimaProofAndUnlock(p)}
-
-                        <OrderChatBox
-                          pedidoId={p.id}
-                          mensagens={data.pedidoMensagens ?? []}
-                          remetenteTipo="LOJA"
-                          remetenteNome={loja.nome}
-                          clienteFotoUrl={
-                            data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
-                          }
-                          onSendMessage={handleSendChatMessage}
-                          climaRegistro={p.climaRegistro}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            {/* Em Preparo -> Marcar Pronto / Chamar Entregador */}
-            <section className="space-y-3">
-              <h2 className="text-lg font-bold text-[#FF6A00]">
-                Em Preparo ({pedidosAceitos.length})
-              </h2>
-
-              {pedidosAceitos.length === 0 ? (
-                <div className="bg-[#FFF0E6]/60 border border-[#FFD6BA] rounded-2xl p-6 text-center text-sm text-neutral-600">
-                  Nenhum pedido em preparo no momento.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {pedidosAceitos.map((p) => {
-                    const ent = p.entregadorId
-                      ? entregadorById[p.entregadorId]
-                      : null;
-                    const isRetirada = p.tipoEntrega === 'RETIRADA';
-                    const isProprio = p.entregadorOrigem === 'PROPRIO';
-                    return (
-                      <div
-                        key={p.id}
-                        className="bg-white border border-[#FFD6BA] rounded-2xl p-5 space-y-4"
-                      >
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <ChefHat className="w-4 h-4 text-[#FF6A00]" />
-                              <span className="font-mono-num font-bold text-[#FF6A00]">
-                                Pedido #{p.id}
-                              </span>
-                              <span className="text-neutral-300">·</span>
-                              <span className="text-xs font-bold text-[#FF6A00]">
-                                EM PREPARO
-                              </span>
-                              <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md">
-                                Pago
-                              </span>
-                              {isRetirada && (
-                                <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md">
-                                  RETIRADA · TAXA R$ 0,00
-                                </span>
-                              )}
-                              {isProprio && !isRetirada && (
-                                <span className="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md">
-                                  PEDIDO ANTIGO · ENTREGA PRÓPRIA
-                                </span>
-                              )}
-                              {renderTipoEnderecoBadge(p)}
-                            </div>
-                            <p className="text-xs text-neutral-600 mt-1">
-                              <strong className="text-neutral-900 font-bold">
-                                Cliente: {p.clienteNome || 'Cliente'}
-                              </strong>
-                            </p>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <span className="font-mono-num font-bold text-emerald-700 block">
-                              {formatBRL(p.valorLoja)}
-                            </span>
-                            <span className="text-[10px] text-neutral-500">
-                              Você recebe
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="text-sm text-neutral-700 space-y-1">
-                          {p.itens.map((it, idx) => (
-                            <div key={idx}>
-                              <strong className="font-mono-num text-[#FF6A00]">
-                                {it.qtd}x
-                              </strong>{' '}
-                              {it.nome}
-                              {it.montagemEscolha
-                                ? ` (${it.montagemEscolha})`
-                                : ''}
-                            </div>
-                          ))}
-                        </div>
-
-                        {!isRetirada && !isProprio && (
-                          <div className="bg-[#FFF0E6] border border-[#FF6A00]/40 rounded-xl px-3 py-2 text-xs font-bold text-[#FF6A00]">
-                            Ao clicar em &ldquo;Chamar Entregador&rdquo;, o pedido
-                            toca para o entregador mais próximo e ele informará
-                            o número{' '}
-                            <span className="font-mono-num">#{p.id}</span> e o
-                            nome <strong>{p.clienteNome}</strong> no balcão.
-                          </div>
-                        )}
-
-                        {isProprio && !isRetirada && (
-                          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-950 space-y-1">
-                            <p className="font-extrabold text-emerald-800">
-                              Pedido histórico (entrega própria anterior)
-                            </p>
-                            <p className="flex items-start gap-1">
-                              <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
-                              <span>
-                                <strong>Endereço:</strong> {p.enderecoEntrega}{' '}
-                                ({Number(p.distanciaKm ?? 0).toFixed(1)} km)
-                              </span>
-                            </p>
-                            <p>
-                              <strong>Cliente:</strong> {p.clienteNome} ·{' '}
-                              <span className="font-bold text-emerald-700">Pago</span>
-                            </p>
-                          </div>
-                        )}
-
-                        {ent && <DriverAvatarCard entregador={ent} />}
-
-                        {renderClimaProofAndUnlock(p)}
-
-                        <OrderChatBox
-                          pedidoId={p.id}
-                          mensagens={data.pedidoMensagens ?? []}
-                          remetenteTipo="LOJA"
-                          remetenteNome={loja.nome}
-                          clienteFotoUrl={
-                            data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
-                          }
-                          onSendMessage={handleSendChatMessage}
-                          climaRegistro={p.climaRegistro}
-                        />
-
-                        {renderOrderActionError(p.id)}
-
-                        {!isPedidoLockedByAppDriver(p) ? (
-                          <div className="flex flex-col sm:flex-row sm:items-center flex-wrap gap-2">
-                            {isProprio && !isRetirada ? (
-                              <button
-                                type="button"
-                                disabled={Boolean(orderBusyById[p.id])}
-                                onClick={() =>
-                                  void runOrderAction(
-                                    p.id,
-                                    'Enviar para entrega',
-                                    () =>
-                                      onUpdatePedidoStatus(
-                                        p.id,
-                                        'EM_ENTREGA',
-                                        'PROPRIO'
-                                      )
-                                  )
-                                }
-                                className="w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50"
-                              >
-                                <Bike className="w-4 h-4 text-white shrink-0" />
-                                {orderBusyById[p.id]
-                                  ? 'Atualizando...'
-                                  : 'Saiu para entrega (Meu Entregador)'}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={
-                                  Boolean(orderBusyById[p.id]) ||
-                                  (!isRetirada && Boolean(callingDriverMap[p.id]))
-                                }
-                                onClick={() =>
-                                  isRetirada
-                                    ? void runOrderAction(
-                                        p.id,
-                                        'Marcar pronto',
-                                        () => onUpdatePedidoStatus(p.id, 'PRONTO')
-                                      )
-                                    : void handleChamarEntregadorClick(p)
-                                }
-                                className={`w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50 ${
-                                  !isRetirada && Boolean(callingDriverMap[p.id])
-                                    ? 'bg-neutral-200 border border-neutral-300 text-neutral-500 cursor-not-allowed'
-                                    : 'bg-[#FF6A00] hover:bg-[#E55F00] text-white'
-                                }`}
-                              >
-                                {!isRetirada && Boolean(callingDriverMap[p.id]) ? (
-                                  <>
-                                    <Clock className="w-4 h-4 shrink-0" />
-                                    Aguardando Entregador...
-                                  </>
-                                ) : (
-                                  <>
-                                    <PackageCheck className="w-4 h-4 text-white shrink-0" />
-                                    {isRetirada
-                                      ? 'MARCAR PRONTO P/ RETIRADA'
-                                      : 'Chamar Entregador'}
-                                  </>
-                                )}
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <div
-                            className={`rounded-xl px-3 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 border ${
-                              p.coletadoLojaEm
-                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                                : 'bg-amber-50 border-amber-300 text-amber-900'
-                            }`}
-                          >
-                            <Bike className="w-4 h-4 shrink-0" />
-                            {p.coletadoLojaEm
-                              ? 'Com o entregador — saiu para entrega'
-                              : p.chegouLojaEm
-                              ? 'Entregador chegou na loja — aguardando retirada'
-                              : 'Entregador indo buscar na loja'}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-            </>
-            )}
-
-            {/* Prontos / Em Rota (Ativos) ou Histórico */}
-            <section className="space-y-3">
-              <h2 className="text-lg font-bold text-[#FF6A00]">
-                {pedidosViewTab === 'ativos'
-                  ? `Prontos & Em Rota (${pedidosAtivosOutros.length})`
-                  : `Histórico de Pedidos (${pedidosHistoricoFinalizados.length})`}
-              </h2>
-
-              {lastRetiradaReceipt && (
-                <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 shadow-sm flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                    <div className="space-y-1 text-xs text-emerald-950">
-                      <p className="font-extrabold text-sm text-emerald-800">
-                        Retirada #{lastRetiradaReceipt.pedidoId} confirmada ·{' '}
-                        {lastRetiradaReceipt.clienteNome}
-                      </p>
-                      {lastRetiradaReceipt.cashDueCents > 0 ? (
-                        <>
-                          <p className="font-mono-num">
-                            Recebido do cliente em dinheiro:{' '}
-                            <strong className="text-neutral-900">
-                              {formatCentsBRL(lastRetiradaReceipt.cashDueCents)}
-                            </strong>{' '}
-                            · Seu líquido:{' '}
-                            <strong className="text-emerald-700">
-                              {formatCentsBRL(lastRetiradaReceipt.valorLojaCents)}
-                            </strong>
+            {(() => {
+              const renderProntosOuHistoricoContent = () => (
+                <>
+                  {lastRetiradaReceipt && (
+                    <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 lg:bg-emerald-950/75 lg:border-emerald-400/60 p-4 shadow-sm flex items-start justify-between gap-3 shrink-0">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-600 lg:text-emerald-300 shrink-0 mt-0.5" />
+                        <div className="space-y-1 text-xs text-emerald-950 lg:text-emerald-50">
+                          <p className="font-extrabold text-sm text-emerald-800 lg:text-emerald-200">
+                            Retirada #{lastRetiradaReceipt.pedidoId} confirmada ·{' '}
+                            {lastRetiradaReceipt.clienteNome}
                           </p>
-                          {lastRetiradaReceipt.feeDeductedFromSaldoCents > 0 ? (
-                            <p className="font-bold text-[#B83200]">
-                              Foi descontada uma taxa de{' '}
-                              <span className="font-mono-num">
-                                {formatCentsBRL(lastRetiradaReceipt.feeDeductedFromSaldoCents)}
-                              </span>{' '}
+                          {lastRetiradaReceipt.cashDueCents > 0 ? (
+                            <>
+                              <p className="font-mono-num">
+                                Recebido do cliente em dinheiro:{' '}
+                                <strong className="text-neutral-900 lg:text-white">
+                                  {formatCentsBRL(lastRetiradaReceipt.cashDueCents)}
+                                </strong>{' '}
+                                · Seu líquido:{' '}
+                                <strong className="text-emerald-700 lg:text-emerald-300">
+                                  {formatCentsBRL(lastRetiradaReceipt.valorLojaCents)}
+                                </strong>
+                              </p>
+                              {lastRetiradaReceipt.feeDeductedFromSaldoCents > 0 ? (
+                                <p className="font-bold text-[#B83200] lg:text-orange-300">
+                                  Foi descontada uma taxa de{' '}
+                                  <span className="font-mono-num">
+                                    {formatCentsBRL(lastRetiradaReceipt.feeDeductedFromSaldoCents)}
+                                  </span>{' '}
+                                  no seu saldo.
+                                </p>
+                              ) : lastRetiradaReceipt.creditToSaldoCents > 0 ? (
+                                <p className="font-bold text-emerald-800 lg:text-emerald-200">
+                                  +{formatCentsBRL(lastRetiradaReceipt.creditToSaldoCents)} creditado no seu saldo (taxa de{' '}
+                                  {formatCentsBRL(lastRetiradaReceipt.taxaLojaCents)} já descontada).
+                                </p>
+                              ) : null}
+                            </>
+                          ) : (
+                            <p className="font-mono-num">
+                              <strong>Pago</strong> · Entrou{' '}
+                              <strong className="text-emerald-700 lg:text-emerald-300">
+                                {formatCentsBRL(lastRetiradaReceipt.valorLojaCents)}
+                              </strong>{' '}
                               no seu saldo.
                             </p>
-                          ) : lastRetiradaReceipt.creditToSaldoCents > 0 ? (
-                            <p className="font-bold text-emerald-800">
-                              +{formatCentsBRL(lastRetiradaReceipt.creditToSaldoCents)} creditado no seu saldo (taxa de{' '}
-                              {formatCentsBRL(lastRetiradaReceipt.taxaLojaCents)} já descontada).
-                            </p>
-                          ) : null}
-                        </>
-                      ) : (
-                        <p className="font-mono-num">
-                          <strong>Pago</strong> · Entrou{' '}
-                          <strong className="text-emerald-700">
-                            {formatCentsBRL(lastRetiradaReceipt.valorLojaCents)}
-                          </strong>{' '}
-                          no seu saldo.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setLastRetiradaReceipt(null)}
-                    className="p-1 rounded-lg text-emerald-700 hover:bg-emerald-100 shrink-0 cursor-pointer"
-                    aria-label="Fechar resumo da retirada"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              )}
-
-              <div className="bg-white border border-[#FFD6BA] rounded-2xl divide-y divide-[#FFF0E6]">
-                {(pedidosViewTab === 'ativos'
-                  ? pedidosAtivosOutros
-                  : pedidosHistoricoFinalizados
-                ).map((p) => {
-                  const ent = p.entregadorId
-                    ? entregadorById[p.entregadorId]
-                    : null;
-                  const isRetirada = p.tipoEntrega === 'RETIRADA';
-                  const paySummary = computePedidoStorePaymentSummary(p);
-                  const isCashRetiradaPendingConfirm =
-                    p.status === 'PRONTO' && isRetirada && paySummary.cashDueCents > 0;
-                  const isPaidRetiradaPendingConfirm =
-                    p.status === 'PRONTO' && isRetirada && paySummary.cashDueCents === 0;
-                  const isProprio =
-                    !p.entregadorId && p.entregadorOrigem === 'PROPRIO';
-                  const optimisticCallTs = callingDriverMap[p.id];
-                  const isAwaitingDriver =
-                    !isRetirada &&
-                    !isProprio &&
-                    !p.entregadorId &&
-                    !p.chegouLojaEm &&
-                    (p.status === 'AGUARDANDO_ENTREGADOR' ||
-                      (p.status === 'PRONTO' && Boolean(optimisticCallTs)));
-                  const effectiveStatus: PedidoStatus = isAwaitingDriver
-                    ? 'AGUARDANDO_ENTREGADOR'
-                    : p.status;
-                  const callStartMs = isAwaitingDriver
-                    ? optimisticCallTs ??
-                      new Date(
-                        p.chamadaIniciadaEm ?? p.updatedAt ?? p.createdAt
-                      ).getTime()
-                    : 0;
-                  const remainingCallSec = isAwaitingDriver
-                    ? Math.max(
-                        0,
-                        Math.ceil(
-                          (DRIVER_CALL_TIMEOUT_MS -
-                            Math.max(0, dispatchNowMs - callStartMs)) /
-                            1000
-                        )
-                      )
-                    : 0;
-                  const remMin = Math.floor(remainingCallSec / 60);
-                  const remSec = String(remainingCallSec % 60).padStart(2, '0');
-                  return (
-                    <div
-                      key={p.id}
-                      className="p-4 space-y-3 hover:bg-[#FFF0E6]/40"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2 text-sm">
-                            <span className="font-mono-num font-bold text-[#FF6A00]">
-                              #{p.id}
-                            </span>
-                            <span className="text-neutral-300">·</span>
-                            <span className="font-semibold text-neutral-900">
-                              {p.clienteNome}
-                            </span>
-                            <span className="text-neutral-300">·</span>
-                            <span
-                              className={`text-xs font-bold ${
-                                effectiveStatus === 'ENTREGUE'
-                                  ? 'text-emerald-600'
-                                  : effectiveStatus === 'NAO_DEVOLVIDO'
-                                  ? 'text-red-600'
-                                  : effectiveStatus === 'DEVOLVIDO'
-                                  ? 'text-amber-700'
-                                  : effectiveStatus === 'AGUARDANDO_ENTREGADOR' ||
-                                    (effectiveStatus === 'EM_ENTREGA' &&
-                                      !isProprio &&
-                                      !p.coletadoLojaEm)
-                                  ? 'text-amber-600'
-                                  : 'text-[#FF6A00]'
-                              }`}
-                            >
-                              {formatOrderStatusLabel(effectiveStatus, p)}
-                            </span>
-                            <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md">
-                              Pago
-                            </span>
-                            {getPedidoAdmFinalizacaoInfo(p, data.registros).finalizadoPorAdm && (
-                              <span className="text-[10px] font-extrabold bg-amber-100 border border-amber-300 text-amber-900 px-2 py-0.5 rounded-md">
-                                Finalizado pelo ADM
-                              </span>
-                            )}
-                            {isRetirada && (
-                              <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md">
-                                RETIRAR NA LOJA · TAXA R$ 0,00
-                              </span>
-                            )}
-                            {isProprio && !isRetirada && (
-                              <span className="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md">
-                                PEDIDO ANTIGO · ENTREGA PRÓPRIA
-                              </span>
-                            )}
-                            {p.isBrindeBtm && (
-                              <span className="text-[10px] font-extrabold bg-[#FF6A00] text-white px-2 py-0.5 rounded-md">
-                                🎁 BRINDE BTM · SEM CÓDIGO
-                              </span>
-                            )}
-                            {renderTipoEnderecoBadge(p)}
-                            {p.codigoEntrega && !p.isBrindeBtm && !isProprio && !isRetirada && (
-                              <>
-                                <span className="text-neutral-300">·</span>
-                                <span className="text-xs font-mono-num font-bold bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] px-2 py-0.5 rounded-md">
-                                  Cód Entrega: {p.codigoEntrega}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                          <p className="text-xs text-neutral-500 mt-0.5">
-                            {p.itens
-                              .map(
-                                (i) =>
-                                  `${i.qtd}x ${i.nome}${i.montagemEscolha ? ` (${i.montagemEscolha})` : ''}`
-                              )
-                              .join(', ')}
-                          </p>
-                          {!isCashRetiradaPendingConfirm && (
-                            <p className="text-[11px] font-mono-num text-neutral-600 mt-1">
-                              Loja recebe{' '}
-                              <strong className="text-emerald-700">
-                                {formatBRL(p.valorLoja)}
-                              </strong>
-                            </p>
                           )}
                         </div>
-
-                        {!isCashRetiradaPendingConfirm && !isPaidRetiradaPendingConfirm && (
-                          <div className="flex flex-wrap items-center gap-2.5">
-                            <div className="text-right mr-1">
-                              <p className="font-mono-num font-bold text-sm text-emerald-700">
-                                {formatBRL(p.valorLoja)}
-                              </p>
-                              <p className="text-[11px] text-neutral-500">
-                                {p.pagoLoja
-                                  ? 'Repasse pago'
-                                  : 'Valor que a loja recebe'}
-                              </p>
-                            </div>
-                          </div>
-                        )}
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setLastRetiradaReceipt(null)}
+                        className="p-1 rounded-lg text-emerald-700 hover:bg-emerald-100 lg:text-emerald-200 lg:hover:bg-white/10 shrink-0 cursor-pointer"
+                        aria-label="Fechar resumo da retirada"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
 
-                      {isCashRetiradaPendingConfirm && (
-                        <div className="rounded-2xl border-2 border-[#FF6A00] bg-gradient-to-br from-[#FFF4EB] via-amber-50 to-orange-100/80 p-4 space-y-3 shadow-md ring-2 ring-[#FF6A00]/25">
-                          <div className="animate-pulse rounded-xl bg-[#FF6A00] text-white px-4 py-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                            <div className="flex items-center gap-2.5">
-                              <span className="relative flex h-3.5 w-3.5 shrink-0">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90" />
-                                <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-amber-200" />
-                              </span>
-                              <div>
-                                <p className="text-[11px] font-black uppercase tracking-wider text-amber-100">
-                                  Cobrar do cliente no dinheiro
+                  {(pedidosViewTab === 'ativos'
+                    ? pedidosAtivosOutros
+                    : pedidosHistoricoFinalizados
+                  ).length === 0 ? (
+                    <div className="bg-white border border-[#FFD6BA] rounded-2xl p-6 text-center text-sm text-neutral-500 lg:flex-1 lg:flex lg:flex-col lg:items-center lg:justify-center lg:gap-2.5 lg:bg-transparent lg:border-0 lg:text-white/55 lg:py-12">
+                      <PackageCheck className="hidden lg:block w-10 h-10 text-white/35" />
+                      <span>
+                        {pedidosViewTab === 'ativos'
+                          ? 'Nenhum pedido pronto ou em rota por aqui.'
+                          : 'Nenhum pedido finalizado no histórico ainda.'}
+                      </span>
+                    </div>
+                  ) : (
+                    <div
+                      className={
+                        pedidosViewTab === 'ativos'
+                          ? 'bg-white border border-[#FFD6BA] rounded-2xl divide-y divide-[#FFF0E6] lg:bg-transparent lg:border-0 lg:divide-y-0 lg:space-y-3'
+                          : 'bg-white border border-[#FFD6BA] rounded-2xl divide-y divide-[#FFF0E6] lg:bg-[rgba(15,15,15,0.55)] lg:backdrop-blur-[14px] lg:border-[rgba(255,255,255,0.18)] lg:divide-y-0 lg:space-y-3 lg:p-4 lg:rounded-[20px]'
+                      }
+                    >
+                      {(pedidosViewTab === 'ativos'
+                        ? pedidosAtivosOutros
+                        : pedidosHistoricoFinalizados
+                      ).map((p) => {
+                        const ent = p.entregadorId
+                          ? entregadorById[p.entregadorId]
+                          : null;
+                        const isRetirada = p.tipoEntrega === 'RETIRADA';
+                        const paySummary = computePedidoStorePaymentSummary(p);
+                        const isCashRetiradaPendingConfirm =
+                          p.status === 'PRONTO' && isRetirada && paySummary.cashDueCents > 0;
+                        const isPaidRetiradaPendingConfirm =
+                          p.status === 'PRONTO' && isRetirada && paySummary.cashDueCents === 0;
+                        const isProprio =
+                          !p.entregadorId && p.entregadorOrigem === 'PROPRIO';
+                        const optimisticCallTs = callingDriverMap[p.id];
+                        const isAwaitingDriver =
+                          !isRetirada &&
+                          !isProprio &&
+                          !p.entregadorId &&
+                          !p.chegouLojaEm &&
+                          (p.status === 'AGUARDANDO_ENTREGADOR' ||
+                            (p.status === 'PRONTO' && Boolean(optimisticCallTs)));
+                        const effectiveStatus: PedidoStatus = isAwaitingDriver
+                          ? 'AGUARDANDO_ENTREGADOR'
+                          : p.status;
+                        const callStartMs = isAwaitingDriver
+                          ? optimisticCallTs ??
+                            new Date(
+                              p.chamadaIniciadaEm ?? p.updatedAt ?? p.createdAt
+                            ).getTime()
+                          : 0;
+                        const remainingCallSec = isAwaitingDriver
+                          ? Math.max(
+                              0,
+                              Math.ceil(
+                                (DRIVER_CALL_TIMEOUT_MS -
+                                  Math.max(0, dispatchNowMs - callStartMs)) /
+                                  1000
+                              )
+                            )
+                          : 0;
+                        const remMin = Math.floor(remainingCallSec / 60);
+                        const remSec = String(remainingCallSec % 60).padStart(2, '0');
+                        return (
+                          <div
+                            key={p.id}
+                            className="p-4 space-y-3 hover:bg-[#FFF0E6]/40 lg:bg-[rgba(255,255,255,0.11)] lg:hover:bg-[rgba(255,255,255,0.14)] lg:border lg:border-[rgba(255,255,255,0.18)] lg:rounded-2xl lg:transition-colors"
+                          >
+                            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2 text-sm">
+                                  <span className="font-mono-num font-bold text-[#FF6A00] lg:text-[#FF9E42]">
+                                    #{p.id}
+                                  </span>
+                                  <span className="text-neutral-300 lg:text-white/30">·</span>
+                                  <span className="font-semibold text-neutral-900 lg:text-white lg:font-bold">
+                                    {p.clienteNome}
+                                  </span>
+                                  <span className="text-neutral-300 lg:text-white/30">·</span>
+                                  <span
+                                    className={`text-xs font-bold ${
+                                      effectiveStatus === 'ENTREGUE'
+                                        ? 'text-emerald-600 lg:text-emerald-300'
+                                        : effectiveStatus === 'NAO_DEVOLVIDO'
+                                        ? 'text-red-600 lg:text-red-300'
+                                        : effectiveStatus === 'DEVOLVIDO'
+                                        ? 'text-amber-700 lg:text-amber-300'
+                                        : effectiveStatus === 'AGUARDANDO_ENTREGADOR' ||
+                                          (effectiveStatus === 'EM_ENTREGA' &&
+                                            !isProprio &&
+                                            !p.coletadoLojaEm)
+                                        ? 'text-amber-600 lg:text-amber-300'
+                                        : 'text-[#FF6A00] lg:text-[#FF9E42]'
+                                    }`}
+                                  >
+                                    {formatOrderStatusLabel(effectiveStatus, p)}
+                                  </span>
+                                  <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md">
+                                    Pago
+                                  </span>
+                                  {getPedidoAdmFinalizacaoInfo(p, data.registros).finalizadoPorAdm && (
+                                    <span className="text-[10px] font-extrabold bg-amber-100 border border-amber-300 text-amber-900 px-2 py-0.5 rounded-md">
+                                      Finalizado pelo ADM
+                                    </span>
+                                  )}
+                                  {isRetirada && (
+                                    <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md">
+                                      RETIRAR NA LOJA · TAXA R$ 0,00
+                                    </span>
+                                  )}
+                                  {isProprio && !isRetirada && (
+                                    <span className="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md">
+                                      PEDIDO ANTIGO · ENTREGA PRÓPRIA
+                                    </span>
+                                  )}
+                                  {p.isBrindeBtm && (
+                                    <span className="text-[10px] font-extrabold bg-[#FF6A00] text-white px-2 py-0.5 rounded-md">
+                                      🎁 BRINDE BTM · SEM CÓDIGO
+                                    </span>
+                                  )}
+                                  {renderTipoEnderecoBadge(p)}
+                                  {p.codigoEntrega && !p.isBrindeBtm && !isProprio && !isRetirada && (
+                                    <>
+                                      <span className="text-neutral-300 lg:text-white/30">·</span>
+                                      <span className="text-xs font-mono-num font-bold bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] lg:bg-[#FF7A00]/20 lg:border-[#FF7A00]/45 lg:text-[#FFD2A6] px-2 py-0.5 rounded-md">
+                                        Cód Entrega: {p.codigoEntrega}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-neutral-400 lg:text-white/60 mt-1">
+                                  {formatDateTime(p.createdAt)}
                                 </p>
-                                <p className="text-xs text-white/95 font-semibold">
-                                  {paySummary.hasPartialCredit
-                                    ? `Saldo BTM já pago: ${formatCentsBRL(paySummary.creditoUsadoCents)} · Receba o restante no caixa`
-                                    : 'Receba este valor do cliente antes de entregar'}
+                                <p className="text-xs text-neutral-500 lg:text-white/85 mt-1 leading-relaxed">
+                                  {p.itens
+                                    .map(
+                                      (i) =>
+                                        `${i.qtd}x ${i.nome}${i.montagemEscolha ? ` (${i.montagemEscolha})` : ''}`
+                                    )
+                                    .join(', ')}
+                                </p>
+                                {!isCashRetiradaPendingConfirm && (
+                                  <p className="text-[11px] font-mono-num text-neutral-600 lg:text-white/75 mt-1">
+                                    Loja recebe{' '}
+                                    <strong className="text-emerald-700 lg:text-emerald-300">
+                                      {formatBRL(p.valorLoja)}
+                                    </strong>
+                                  </p>
+                                )}
+                              </div>
+
+                              {!isCashRetiradaPendingConfirm && !isPaidRetiradaPendingConfirm && (
+                                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                                  <div className="text-right mr-1">
+                                    <p className="font-mono-num font-bold text-sm text-emerald-700 lg:text-emerald-300">
+                                      {formatBRL(p.valorLoja)}
+                                    </p>
+                                    <p className="text-[11px] text-neutral-500 lg:text-white/65">
+                                      {p.pagoLoja
+                                        ? 'Repasse pago'
+                                        : 'Valor que a loja recebe'}
+                                    </p>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+
+                            {isCashRetiradaPendingConfirm && (
+                              <div className="rounded-2xl border-2 border-[#FF6A00] bg-gradient-to-br from-[#FFF4EB] via-amber-50 to-orange-100/80 p-4 space-y-3 shadow-md ring-2 ring-[#FF6A00]/25">
+                                <div className="animate-pulse rounded-xl bg-[#FF6A00] text-white px-4 py-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                  <div className="flex items-center gap-2.5">
+                                    <span className="relative flex h-3.5 w-3.5 shrink-0">
+                                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90" />
+                                      <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-amber-200" />
+                                    </span>
+                                    <div>
+                                      <p className="text-[11px] font-black uppercase tracking-wider text-amber-100">
+                                        Cobrar do cliente no dinheiro
+                                      </p>
+                                      <p className="text-xs text-white/95 font-semibold">
+                                        {paySummary.hasPartialCredit
+                                          ? `Saldo BTM já pago: ${formatCentsBRL(paySummary.creditoUsadoCents)} · Receba o restante no caixa`
+                                          : 'Receba este valor do cliente antes de entregar'}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2 sm:text-right">
+                                    <Banknote className="w-6 h-6 text-amber-200 shrink-0" />
+                                    <span className="font-mono-num tabular-nums text-2xl sm:text-3xl font-black tracking-tight text-white">
+                                      {formatCentsBRL(paySummary.cashDueCents)}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={Boolean(orderBusyById[p.id])}
+                                  onClick={() =>
+                                    void runOrderAction(
+                                      p.id,
+                                      'Confirmar retirada',
+                                      async () => {
+                                        await onUpdatePedidoStatus(p.id, 'ENTREGUE');
+                                        setLastRetiradaReceipt({
+                                          pedidoId: p.id,
+                                          clienteNome: p.clienteNome || 'Cliente',
+                                          paymentMethodLabel: paySummary.paymentMethodLabel,
+                                          cashDueCents: paySummary.cashDueCents,
+                                          valorLojaCents: paySummary.valorLojaCents,
+                                          feeDeductedFromSaldoCents:
+                                            paySummary.feeDeductedFromSaldoCents,
+                                          creditToSaldoCents: paySummary.creditToSaldoCents,
+                                          taxaLojaCents: paySummary.taxaLojaCents,
+                                        });
+                                        onNotify?.(
+                                          'ok',
+                                          paySummary.feeDeductedFromSaldoCents > 0
+                                            ? `Retirada #${p.id} confirmada! Recebido ${formatCentsBRL(
+                                                paySummary.cashDueCents
+                                              )} em dinheiro · Líquido ${formatCentsBRL(
+                                                paySummary.valorLojaCents
+                                              )} (taxa de ${formatCentsBRL(
+                                                paySummary.feeDeductedFromSaldoCents
+                                              )} descontada do seu saldo).`
+                                            : `Retirada #${p.id} confirmada! Recebido ${formatCentsBRL(
+                                                paySummary.cashDueCents
+                                              )} em dinheiro · Líquido ${formatCentsBRL(
+                                                paySummary.valorLojaCents
+                                              )}.`
+                                        );
+                                      }
+                                    )
+                                  }
+                                  className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-5 h-5 shrink-0" />
+                                  {orderBusyById[p.id]
+                                    ? 'Finalizando retirada...'
+                                    : `Confirmar Retirada · ${formatCentsBRL(paySummary.cashDueCents)}`}
+                                </button>
+
+                                <div className="rounded-xl bg-white/90 border border-[#FFD6BA] px-3 py-2 text-[11px] text-neutral-700 leading-relaxed">
+                                  {paySummary.feeDeductedFromSaldoCents > 0 ? (
+                                    <p>
+                                      Após confirmar: seu valor líquido será{' '}
+                                      <strong className="font-mono-num text-emerald-700">
+                                        {formatCentsBRL(paySummary.valorLojaCents)}
+                                      </strong>{' '}
+                                      e será descontada uma taxa de{' '}
+                                      <strong className="font-mono-num text-[#FF6A00]">
+                                        {formatCentsBRL(paySummary.feeDeductedFromSaldoCents)}
+                                      </strong>{' '}
+                                      no seu saldo.
+                                    </p>
+                                  ) : paySummary.creditToSaldoCents > 0 ? (
+                                    <p>
+                                      Após confirmar: você recebe{' '}
+                                      <strong className="font-mono-num text-neutral-900">
+                                        {formatCentsBRL(paySummary.cashDueCents)}
+                                      </strong>{' '}
+                                      em dinheiro e entra{' '}
+                                      <strong className="font-mono-num text-emerald-700">
+                                        +{formatCentsBRL(paySummary.creditToSaldoCents)}
+                                      </strong>{' '}
+                                      no seu saldo (líquido{' '}
+                                      <strong className="font-mono-num text-emerald-700">
+                                        {formatCentsBRL(paySummary.valorLojaCents)}
+                                      </strong>
+                                      , taxa de {formatCentsBRL(paySummary.taxaLojaCents)} já descontada).
+                                    </p>
+                                  ) : (
+                                    <p>
+                                      Após confirmar: seu valor líquido será{' '}
+                                      <strong className="font-mono-num text-emerald-700">
+                                        {formatCentsBRL(paySummary.valorLojaCents)}
+                                      </strong>{' '}
+                                      (sem desconto adicional no saldo).
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+
+                            {isPaidRetiradaPendingConfirm && (
+                              <div className="rounded-2xl border border-emerald-300 bg-emerald-50/90 p-3.5 space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wide text-emerald-800 bg-emerald-100 border border-emerald-300 px-2.5 py-0.5 rounded-md">
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      Pago · Não cobrar
+                                    </span>
+                                    <p className="text-xs text-emerald-950 mt-1 font-mono-num">
+                                      Loja recebe:{' '}
+                                      <strong className="text-emerald-700 text-sm">
+                                        {formatCentsBRL(paySummary.valorLojaCents)}
+                                      </strong>
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(orderBusyById[p.id])}
+                                    onClick={() =>
+                                      void runOrderAction(
+                                        p.id,
+                                        'Confirmar retirada',
+                                        async () => {
+                                          await onUpdatePedidoStatus(p.id, 'ENTREGUE');
+                                          setLastRetiradaReceipt({
+                                            pedidoId: p.id,
+                                            clienteNome: p.clienteNome || 'Cliente',
+                                            paymentMethodLabel: 'Pago',
+                                            cashDueCents: 0,
+                                            valorLojaCents: paySummary.valorLojaCents,
+                                            feeDeductedFromSaldoCents: 0,
+                                            creditToSaldoCents: paySummary.creditToSaldoCents,
+                                            taxaLojaCents: paySummary.taxaLojaCents,
+                                          });
+                                          onNotify?.(
+                                            'ok',
+                                            `Retirada #${p.id} confirmada! Pago · ${formatCentsBRL(
+                                              paySummary.valorLojaCents
+                                            )} creditado no seu saldo.`
+                                          );
+                                        }
+                                      )
+                                    }
+                                    className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                                  >
+                                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                    {orderBusyById[p.id]
+                                      ? 'Finalizando...'
+                                      : 'Confirmar Retirada (Pago)'}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              {effectiveStatus === 'PRONTO' &&
+                                !isRetirada &&
+                                !isProprio && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(orderBusyById[p.id])}
+                                    onClick={() => void handleChamarEntregadorClick(p)}
+                                    className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-50"
+                                  >
+                                    <Bike className="w-3.5 h-3.5 shrink-0" />
+                                    Chamar Entregador
+                                  </button>
+                                )}
+
+                              {isAwaitingDriver && (
+                                <>
+                                  <span className="h-9 px-3 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 text-xs font-extrabold inline-flex items-center gap-1.5">
+                                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                                    Aguardando ({remMin}:{remSec})
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(orderBusyById[p.id])}
+                                    onClick={() =>
+                                      void runOrderAction(
+                                        p.id,
+                                        'Destravar chamada',
+                                        async () => {
+                                          setCallingDriverMap((prev) => {
+                                            const next = { ...prev };
+                                            delete next[p.id];
+                                            return next;
+                                          });
+                                          if (onExpirarChamadaEntregador) {
+                                            await onExpirarChamadaEntregador(
+                                              p.id,
+                                              true
+                                            );
+                                          } else {
+                                            await onUpdatePedidoStatus(p.id, 'PRONTO');
+                                          }
+                                        }
+                                      )
+                                    }
+                                    className="h-9 px-3 rounded-lg bg-white hover:bg-[#FFF0E6] border border-[#FF6A00]/40 text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                                    Cancelar Chamada
+                                  </button>
+                                </>
+                              )}
+
+                              {p.status === 'PRONTO' &&
+                                isProprio &&
+                                !isRetirada && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(orderBusyById[p.id])}
+                                    onClick={() =>
+                                      void runOrderAction(
+                                        p.id,
+                                        'Saiu para entrega',
+                                        () =>
+                                          onUpdatePedidoStatus(
+                                            p.id,
+                                            'EM_ENTREGA',
+                                            'PROPRIO'
+                                          )
+                                      )
+                                    }
+                                    className="min-h-[36px] py-1.5 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold disabled:opacity-50"
+                                  >
+                                    Saiu para entrega
+                                  </button>
+                                )}
+
+                              {p.status === 'EM_ENTREGA' &&
+                                isProprio &&
+                                !isRetirada &&
+                                !isPedidoLockedByAppDriver(p) && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(orderBusyById[p.id])}
+                                    onClick={() =>
+                                      void runOrderAction(
+                                        p.id,
+                                        'Finalizar entrega',
+                                        () =>
+                                          onUpdatePedidoStatus(
+                                            p.id,
+                                            'ENTREGUE',
+                                            'PROPRIO'
+                                          )
+                                      )
+                                    }
+                                    className="min-h-[36px] py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-50"
+                                  >
+                                    {orderBusyById[p.id]
+                                      ? 'Finalizando...'
+                                      : 'Finalizar Entrega (Sem Senha)'}
+                                  </button>
+                                )}
+
+                              {isPedidoLockedByAppDriver(p) && (
+                                <span
+                                  className={`h-9 px-3 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 border ${
+                                    p.coletadoLojaEm
+                                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                      : 'bg-amber-50 border-amber-300 text-amber-900'
+                                  }`}
+                                >
+                                  <Bike className="w-3.5 h-3.5 shrink-0" />
+                                  {p.coletadoLojaEm
+                                    ? 'Saiu para entrega (com entregador)'
+                                    : p.chegouLojaEm
+                                    ? 'Entregador chegou na loja'
+                                    : 'Entregador indo buscar na loja'}
+                                </span>
+                              )}
+                            </div>
+
+                            {renderOrderActionError(p.id)}
+
+                            {Boolean(p.chegouLojaEm) &&
+                              !p.coletadoLojaEm &&
+                              p.status !== 'ENTREGUE' &&
+                              p.status !== 'CANCELADO' &&
+                              p.status !== 'REEMBOLSADO' &&
+                              calculateStoreWaitFee(p.chegouLojaEm, dispatchNowMs).overFreeLimit && (
+                                <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs font-extrabold text-amber-900 flex items-center gap-2">
+                                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                                  <span>{LOJA_WAIT_OVER_15_MIN_WARNING}</span>
+                                </div>
+                              )}
+
+                            {isAwaitingDriver && (
+                              <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs text-amber-950 space-y-1">
+                                <p className="font-extrabold text-amber-900 flex items-center gap-1.5">
+                                  <BellRing className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+                                  {driverCallNoticeByPedido[p.id] ||
+                                    'Entregador chamado! Aguardando ele aceitar.'}
+                                </p>
+                                <p className="text-[11px] text-amber-800">
+                                  Se nenhum entregador aceitar em{' '}
+                                  <strong className="font-mono-num">
+                                    {remMin}:{remSec}
+                                  </strong>
+                                  , o botão &ldquo;Chamar Entregador&rdquo; volta automaticamente para tentar de novo.
                                 </p>
                               </div>
-                            </div>
-                            <div className="flex items-center gap-2 sm:text-right">
-                              <Banknote className="w-6 h-6 text-amber-200 shrink-0" />
-                              <span className="font-mono-num tabular-nums text-2xl sm:text-3xl font-black tracking-tight text-white">
-                                {formatCentsBRL(paySummary.cashDueCents)}
-                              </span>
-                            </div>
-                          </div>
+                            )}
 
+                            {effectiveStatus === 'PRONTO' && !isRetirada && !isProprio && (
+                              <div className="bg-[#FFF0E6] border border-[#FF6A00]/40 rounded-xl px-3 py-2 text-xs font-bold text-[#FF6A00]">
+                                Pedido pronto para coleta — clique em &ldquo;Chamar Entregador&rdquo; para avisar o entregador mais próximo (ele falará{' '}
+                                <span className="font-mono-num">#{p.id}</span> e{' '}
+                                <strong>{p.clienteNome}</strong> no balcão).
+                              </div>
+                            )}
+
+                            {p.status === 'EM_ENTREGA' &&
+                              !isRetirada &&
+                              !isProprio && (
+                                <div
+                                  className={`rounded-xl px-3 py-2 text-xs font-bold border ${
+                                    p.coletadoLojaEm
+                                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                      : 'bg-amber-50 border-amber-300 text-amber-900'
+                                  }`}
+                                >
+                                  {p.coletadoLojaEm
+                                    ? 'Pedido coletado na loja — entregador a caminho do cliente.'
+                                    : p.chegouLojaEm
+                                    ? `Entregador chegou na loja! Confirme o número #${p.id} (${p.clienteNome}) ao entregar a sacola.`
+                                    : `Entregador aceitou e está indo buscar na loja — ainda não retirou o pedido #${p.id} (${p.clienteNome}).`}
+                                </div>
+                              )}
+
+                            {/* Código de devolução de 4 dígitos para a loja receber de volta (somente após o entregador coletar) */}
+                            {p.status === 'EM_ENTREGA' &&
+                              !isProprio &&
+                              !isRetirada &&
+                              (Boolean(p.coletadoLojaEm) || Boolean(p.codigoDevolucaoLoja)) && (
+                                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-3 space-y-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5">
+                                      <RotateCcw className="w-4 h-4 shrink-0" />
+                                      Devolução na Loja (Código de 4 dígitos)
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={busy || returnCodeBusyId === p.id}
+                                      onClick={() =>
+                                        void handleGenerateReturnCode(p.id)
+                                      }
+                                      className="min-h-[34px] py-1.5 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold text-center leading-tight disabled:opacity-50"
+                                    >
+                                      {returnCodeBusyId === p.id
+                                        ? 'Gerando...'
+                                        : p.codigoDevolucaoLoja
+                                        ? 'Ver / Manter Código'
+                                        : 'Gerar Código de Devolução (4 dígitos)'}
+                                    </button>
+                                  </div>
+                                  {p.codigoDevolucaoLoja && (
+                                    <div className="bg-white border-2 border-[#FF6A00] rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                                      <span className="font-bold text-neutral-700">
+                                        Informe este código ao entregador somente ao
+                                        receber a encomenda de volta:
+                                      </span>
+                                      <span className="font-mono-num text-lg font-extrabold tracking-widest text-[#FF6A00]">
+                                        {p.codigoDevolucaoLoja}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                            {p.status === 'EM_ENTREGA' &&
+                              p.trocaVeiculoStatus === 'PENDENTE' && (
+                                <div className="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold text-amber-900 inline-flex items-center gap-2">
+                                  <Wrench className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                                  Entregador informou veículo quebrado e pediu repasse
+                                  ao Suporte. Aguardando decisão do Suporte.
+                                </div>
+                              )}
+
+                            {p.status === 'EM_ENTREGA' &&
+                              !isProprio &&
+                              !isRetirada &&
+                              (p.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO' ||
+                                Boolean(p.chegouClienteEm)) &&
+                              onResolveOrderReturn && (
+                                <div className="bg-red-50 border border-red-300 rounded-xl p-3 space-y-2.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <span className="font-extrabold text-red-800 inline-flex items-center gap-1.5">
+                                      <RotateCcw className="w-4 h-4 shrink-0" />
+                                      {p.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO'
+                                        ? 'Cliente não localizado após 15 min — Devolução em andamento'
+                                        : 'Entregador chegou no endereço e aguarda cliente (15 min)'}
+                                    </span>
+                                    <span className="font-mono-num font-bold text-emerald-800">
+                                      Taxa 75%:{' '}
+                                      {formatBRL(
+                                        fromCents(
+                                          Math.round(
+                                            (toCents(p.valorEntregador) * 75) / 100
+                                          )
+                                        )
+                                      )}
+                                    </span>
+                                  </div>
+                                  <div className="flex flex-wrap gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        onResolveOrderReturn(p.id, 'DEVOLVIDO')
+                                      }
+                                      className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                                    >
+                                      Confirmar Encomenda Devolvida
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        onResolveOrderReturn(p.id, 'NAO_DEVOLVIDO')
+                                      }
+                                      className="h-9 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold"
+                                    >
+                                      Reportar: Entregador Não Devolveu
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                            {p.status === 'DEVOLVIDO' && (
+                              <div className="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold text-amber-900">
+                                Encomenda devolvida à loja — pagamento do entregador
+                                calculado ({formatBRL(p.valorEntregador)}).
+                              </div>
+                            )}
+
+                            {p.status === 'NAO_DEVOLVIDO' && (
+                              <div className="bg-red-50 border border-red-300 rounded-xl px-3 py-2 text-xs font-bold text-red-800">
+                                Devolução não realizada pelo entregador — ocorrência
+                                registrada com desconto e suspensão.
+                              </div>
+                            )}
+
+                            {isProprio && !isRetirada && !isPedidoLockedByAppDriver(p) && p.status !== 'ENTREGUE' && (
+                              <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs text-emerald-900">
+                                <strong>
+                                  Entrega Própria (Taxa App {String(activeCommissionPct).replace('.', ',')}%{' '}
+                                  · 100% do frete é da loja · Sem código de 4 dígitos):
+                                </strong>{' '}
+                                {p.enderecoEntrega} · <strong className="text-emerald-700">Pago</strong>
+                              </div>
+                            )}
+
+                            {ent && <DriverAvatarCard entregador={ent} />}
+
+                            {renderClimaProofAndUnlock(p)}
+
+                            <OrderChatBox
+                              pedidoId={p.id}
+                              mensagens={data.pedidoMensagens ?? []}
+                              remetenteTipo="LOJA"
+                              remetenteNome={loja.nome}
+                              clienteFotoUrl={
+                                data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
+                              }
+                              onSendMessage={handleSendChatMessage}
+                              climaRegistro={p.climaRegistro}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+
+              if (pedidosViewTab === 'historico') {
+                return (
+                  <section className="space-y-3">
+                    <div className="flex items-center gap-2.5">
+                      <h2 className="text-lg font-extrabold text-[#FF6A00] lg:text-white">
+                        Histórico de Pedidos
+                      </h2>
+                      <span className="inline-flex items-center justify-center min-w-[26px] h-6 px-2 rounded-full bg-[#FF6A00]/15 text-[#FF6A00] lg:bg-[#FF7A00] lg:text-white text-xs font-black font-mono-num">
+                        {pedidosHistoricoFinalizados.length}
+                      </span>
+                    </div>
+                    {renderProntosOuHistoricoContent()}
+                  </section>
+                );
+              }
+
+              return (
+                <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-3 lg:gap-4 lg:flex-1 lg:min-h-0 lg:items-stretch">
+                  {/* Coluna 1: Pedidos Novos */}
+                  <section className="space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:bg-[rgba(15,15,15,0.55)] lg:backdrop-blur-[14px] lg:border lg:border-[rgba(255,255,255,0.18)] lg:rounded-[20px] lg:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.45)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 lg:flex-nowrap lg:px-4 lg:py-3.5 lg:border-b lg:border-white/12 lg:shrink-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <h2 className="text-lg lg:text-[15px] font-bold lg:font-extrabold text-[#FF6A00] lg:text-white truncate">
+                          Pedidos Novos
+                        </h2>
+                        <span className="inline-flex items-center justify-center min-w-[26px] h-6 px-2 rounded-full bg-[#FF6A00]/15 text-[#FF6A00] lg:bg-[#FF7A00] lg:text-white text-xs font-black font-mono-num shrink-0">
+                          {pedidosNovos.length}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                        {pedidosNovos.length > 0 && orderRingMinRemainingMs !== null && (
+                          <span className="h-8 lg:h-7 px-3 lg:px-2.5 rounded-xl lg:rounded-lg bg-red-600 text-white text-xs lg:text-[11px] font-extrabold inline-flex items-center gap-1.5 font-mono-num tabular-nums">
+                            <Clock className="w-3.5 h-3.5" />
+                            Aceite em {formatLojaCountdownMMSS(orderRingMinRemainingMs)}
+                          </span>
+                        )}
+                        {pedidosNovos.length > 0 && (
                           <button
                             type="button"
-                            disabled={Boolean(orderBusyById[p.id])}
-                            onClick={() =>
-                              void runOrderAction(
-                                p.id,
-                                'Confirmar retirada',
-                                async () => {
-                                  await onUpdatePedidoStatus(p.id, 'ENTREGUE');
-                                  setLastRetiradaReceipt({
-                                    pedidoId: p.id,
-                                    clienteNome: p.clienteNome || 'Cliente',
-                                    paymentMethodLabel: paySummary.paymentMethodLabel,
-                                    cashDueCents: paySummary.cashDueCents,
-                                    valorLojaCents: paySummary.valorLojaCents,
-                                    feeDeductedFromSaldoCents:
-                                      paySummary.feeDeductedFromSaldoCents,
-                                    creditToSaldoCents: paySummary.creditToSaldoCents,
-                                    taxaLojaCents: paySummary.taxaLojaCents,
-                                  });
-                                  onNotify?.(
-                                    'ok',
-                                    paySummary.feeDeductedFromSaldoCents > 0
-                                      ? `Retirada #${p.id} confirmada! Recebido ${formatCentsBRL(
-                                          paySummary.cashDueCents
-                                        )} em dinheiro · Líquido ${formatCentsBRL(
-                                          paySummary.valorLojaCents
-                                        )} (taxa de ${formatCentsBRL(
-                                          paySummary.feeDeductedFromSaldoCents
-                                        )} descontada do seu saldo).`
-                                      : `Retirada #${p.id} confirmada! Recebido ${formatCentsBRL(
-                                          paySummary.cashDueCents
-                                        )} em dinheiro · Líquido ${formatCentsBRL(
-                                          paySummary.valorLojaCents
-                                        )}.`
-                                  );
-                                }
-                              )
-                            }
-                            className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+                            onClick={() => stopLojaOrderBellAlert()}
+                            className="h-8 lg:h-7 px-3 lg:px-2.5 rounded-xl lg:rounded-lg bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] lg:bg-white/12 lg:hover:bg-white/20 lg:border-white/20 lg:text-white text-xs lg:text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                           >
-                            <CheckCircle2 className="w-5 h-5 shrink-0" />
-                            {orderBusyById[p.id]
-                              ? 'Finalizando retirada...'
-                              : `Confirmar Retirada · ${formatCentsBRL(paySummary.cashDueCents)}`}
+                            <BellRing className="w-3.5 h-3.5" />
+                            Silenciar campainha
                           </button>
-
-                          <div className="rounded-xl bg-white/90 border border-[#FFD6BA] px-3 py-2 text-[11px] text-neutral-700 leading-relaxed">
-                            {paySummary.feeDeductedFromSaldoCents > 0 ? (
-                              <p>
-                                Após confirmar: seu valor líquido será{' '}
-                                <strong className="font-mono-num text-emerald-700">
-                                  {formatCentsBRL(paySummary.valorLojaCents)}
-                                </strong>{' '}
-                                e será descontada uma taxa de{' '}
-                                <strong className="font-mono-num text-[#FF6A00]">
-                                  {formatCentsBRL(paySummary.feeDeductedFromSaldoCents)}
-                                </strong>{' '}
-                                no seu saldo.
-                              </p>
-                            ) : paySummary.creditToSaldoCents > 0 ? (
-                              <p>
-                                Após confirmar: você recebe{' '}
-                                <strong className="font-mono-num text-neutral-900">
-                                  {formatCentsBRL(paySummary.cashDueCents)}
-                                </strong>{' '}
-                                em dinheiro e entra{' '}
-                                <strong className="font-mono-num text-emerald-700">
-                                  +{formatCentsBRL(paySummary.creditToSaldoCents)}
-                                </strong>{' '}
-                                no seu saldo (líquido{' '}
-                                <strong className="font-mono-num text-emerald-700">
-                                  {formatCentsBRL(paySummary.valorLojaCents)}
-                                </strong>
-                                , taxa de {formatCentsBRL(paySummary.taxaLojaCents)} já descontada).
-                              </p>
-                            ) : (
-                              <p>
-                                Após confirmar: seu valor líquido será{' '}
-                                <strong className="font-mono-num text-emerald-700">
-                                  {formatCentsBRL(paySummary.valorLojaCents)}
-                                </strong>{' '}
-                                (sem desconto adicional no saldo).
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      {isPaidRetiradaPendingConfirm && (
-                        <div className="rounded-2xl border border-emerald-300 bg-emerald-50/90 p-3.5 space-y-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wide text-emerald-800 bg-emerald-100 border border-emerald-300 px-2.5 py-0.5 rounded-md">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Pago · Não cobrar
-                              </span>
-                              <p className="text-xs text-emerald-950 mt-1 font-mono-num">
-                                Loja recebe:{' '}
-                                <strong className="text-emerald-700 text-sm">
-                                  {formatCentsBRL(paySummary.valorLojaCents)}
-                                </strong>
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              disabled={Boolean(orderBusyById[p.id])}
-                              onClick={() =>
-                                void runOrderAction(
-                                  p.id,
-                                  'Confirmar retirada',
-                                  async () => {
-                                    await onUpdatePedidoStatus(p.id, 'ENTREGUE');
-                                    setLastRetiradaReceipt({
-                                      pedidoId: p.id,
-                                      clienteNome: p.clienteNome || 'Cliente',
-                                      paymentMethodLabel: 'Pago',
-                                      cashDueCents: 0,
-                                      valorLojaCents: paySummary.valorLojaCents,
-                                      feeDeductedFromSaldoCents: 0,
-                                      creditToSaldoCents: paySummary.creditToSaldoCents,
-                                      taxaLojaCents: paySummary.taxaLojaCents,
-                                    });
-                                    onNotify?.(
-                                      'ok',
-                                      `Retirada #${p.id} confirmada! Pago · ${formatCentsBRL(
-                                        paySummary.valorLojaCents
-                                      )} creditado no seu saldo.`
-                                    );
-                                  }
-                                )
-                              }
-                              className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-4 h-4 shrink-0" />
-                              {orderBusyById[p.id]
-                                ? 'Finalizando...'
-                                : 'Confirmar Retirada (Pago)'}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-2.5">
-
-                          {effectiveStatus === 'PRONTO' &&
-                            !isRetirada &&
-                            !isProprio && (
-                              <button
-                                type="button"
-                                disabled={Boolean(orderBusyById[p.id])}
-                                onClick={() => void handleChamarEntregadorClick(p)}
-                                className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-50"
-                              >
-                                <Bike className="w-3.5 h-3.5 shrink-0" />
-                                Chamar Entregador
-                              </button>
-                            )}
-
-                          {isAwaitingDriver && (
-                            <>
-                              <span className="h-9 px-3 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 text-xs font-extrabold inline-flex items-center gap-1.5">
-                                <Clock className="w-3.5 h-3.5 shrink-0" />
-                                Aguardando ({remMin}:{remSec})
-                              </span>
-                              <button
-                                type="button"
-                                disabled={Boolean(orderBusyById[p.id])}
-                                onClick={() =>
-                                  void runOrderAction(
-                                    p.id,
-                                    'Destravar chamada',
-                                    async () => {
-                                      setCallingDriverMap((prev) => {
-                                        const next = { ...prev };
-                                        delete next[p.id];
-                                        return next;
-                                      });
-                                      if (onExpirarChamadaEntregador) {
-                                        await onExpirarChamadaEntregador(
-                                          p.id,
-                                          true
-                                        );
-                                      } else {
-                                        await onUpdatePedidoStatus(p.id, 'PRONTO');
-                                      }
-                                    }
-                                  )
-                                }
-                                className="h-9 px-3 rounded-lg bg-white hover:bg-[#FFF0E6] border border-[#FF6A00]/40 text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
-                              >
-                                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                                Cancelar Chamada
-                              </button>
-                            </>
-                          )}
-
-                          {p.status === 'PRONTO' &&
-                            isProprio &&
-                            !isRetirada && (
-                              <button
-                                type="button"
-                                disabled={Boolean(orderBusyById[p.id])}
-                                onClick={() =>
-                                  void runOrderAction(
-                                    p.id,
-                                    'Saiu para entrega',
-                                    () =>
-                                      onUpdatePedidoStatus(
-                                        p.id,
-                                        'EM_ENTREGA',
-                                        'PROPRIO'
-                                      )
-                                  )
-                                }
-                                className="min-h-[36px] py-1.5 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold disabled:opacity-50"
-                              >
-                                Saiu para entrega
-                              </button>
-                            )}
-
-                          {p.status === 'EM_ENTREGA' &&
-                            isProprio &&
-                            !isRetirada &&
-                            !isPedidoLockedByAppDriver(p) && (
-                              <button
-                                type="button"
-                                disabled={Boolean(orderBusyById[p.id])}
-                                onClick={() =>
-                                  void runOrderAction(
-                                    p.id,
-                                    'Finalizar entrega',
-                                    () =>
-                                      onUpdatePedidoStatus(
-                                        p.id,
-                                        'ENTREGUE',
-                                        'PROPRIO'
-                                      )
-                                  )
-                                }
-                                className="min-h-[36px] py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-50"
-                              >
-                                {orderBusyById[p.id]
-                                  ? 'Finalizando...'
-                                  : 'Finalizar Entrega (Sem Senha)'}
-                              </button>
-                            )}
-
-                          {isPedidoLockedByAppDriver(p) && (
-                            <span
-                              className={`h-9 px-3 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 border ${
-                                p.coletadoLojaEm
-                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                                  : 'bg-amber-50 border-amber-300 text-amber-900'
-                              }`}
-                            >
-                              <Bike className="w-3.5 h-3.5 shrink-0" />
-                              {p.coletadoLojaEm
-                                ? 'Saiu para entrega (com entregador)'
-                                : p.chegouLojaEm
-                                ? 'Entregador chegou na loja'
-                                : 'Entregador indo buscar na loja'}
-                            </span>
-                          )}
+                        )}
+                        <span className="text-xs text-neutral-500 lg:hidden">
+                          Entregas realizadas pelos entregadores do app BTMFood
+                        </span>
                       </div>
-
-                      {renderOrderActionError(p.id)}
-
-                      {Boolean(p.chegouLojaEm) &&
-                        !p.coletadoLojaEm &&
-                        p.status !== 'ENTREGUE' &&
-                        p.status !== 'CANCELADO' &&
-                        p.status !== 'REEMBOLSADO' &&
-                        calculateStoreWaitFee(p.chegouLojaEm, dispatchNowMs).overFreeLimit && (
-                          <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs font-extrabold text-amber-900 flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                            <span>{LOJA_WAIT_OVER_15_MIN_WARNING}</span>
-                          </div>
-                        )}
-
-                      {isAwaitingDriver && (
-                        <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs text-amber-950 space-y-1">
-                          <p className="font-extrabold text-amber-900 flex items-center gap-1.5">
-                            <BellRing className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-                            {driverCallNoticeByPedido[p.id] ||
-                              'Entregador chamado! Aguardando ele aceitar.'}
-                          </p>
-                          <p className="text-[11px] text-amber-800">
-                            Se nenhum entregador aceitar em{' '}
-                            <strong className="font-mono-num">
-                              {remMin}:{remSec}
-                            </strong>
-                            , o botão &ldquo;Chamar Entregador&rdquo; volta automaticamente para tentar de novo.
-                          </p>
-                        </div>
-                      )}
-
-                      {effectiveStatus === 'PRONTO' && !isRetirada && !isProprio && (
-                        <div className="bg-[#FFF0E6] border border-[#FF6A00]/40 rounded-xl px-3 py-2 text-xs font-bold text-[#FF6A00]">
-                          Pedido pronto para coleta — clique em &ldquo;Chamar Entregador&rdquo; para avisar o entregador mais próximo (ele falará{' '}
-                          <span className="font-mono-num">#{p.id}</span> e{' '}
-                          <strong>{p.clienteNome}</strong> no balcão).
-                        </div>
-                      )}
-
-                      {p.status === 'EM_ENTREGA' &&
-                        !isRetirada &&
-                        !isProprio && (
-                          <div
-                            className={`rounded-xl px-3 py-2 text-xs font-bold border ${
-                              p.coletadoLojaEm
-                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                                : 'bg-amber-50 border-amber-300 text-amber-900'
-                            }`}
-                          >
-                            {p.coletadoLojaEm
-                              ? 'Pedido coletado na loja — entregador a caminho do cliente.'
-                              : p.chegouLojaEm
-                              ? `Entregador chegou na loja! Confirme o número #${p.id} (${p.clienteNome}) ao entregar a sacola.`
-                              : `Entregador aceitou e está indo buscar na loja — ainda não retirou o pedido #${p.id} (${p.clienteNome}).`}
-                          </div>
-                        )}
-
-                      {/* Código de devolução de 4 dígitos para a loja receber de volta (somente após o entregador coletar) */}
-                      {p.status === 'EM_ENTREGA' &&
-                        !isProprio &&
-                        !isRetirada &&
-                        (Boolean(p.coletadoLojaEm) || Boolean(p.codigoDevolucaoLoja)) && (
-                          <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-3 space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5">
-                                <RotateCcw className="w-4 h-4 shrink-0" />
-                                Devolução na Loja (Código de 4 dígitos)
-                              </span>
-                              <button
-                                type="button"
-                                disabled={busy || returnCodeBusyId === p.id}
-                                onClick={() =>
-                                  void handleGenerateReturnCode(p.id)
-                                }
-                                className="min-h-[34px] py-1.5 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold text-center leading-tight disabled:opacity-50"
-                              >
-                                {returnCodeBusyId === p.id
-                                  ? 'Gerando...'
-                                  : p.codigoDevolucaoLoja
-                                  ? 'Ver / Manter Código'
-                                  : 'Gerar Código de Devolução (4 dígitos)'}
-                              </button>
-                            </div>
-                            {p.codigoDevolucaoLoja && (
-                              <div className="bg-white border-2 border-[#FF6A00] rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                                <span className="font-bold text-neutral-700">
-                                  Informe este código ao entregador somente ao
-                                  receber a encomenda de volta:
-                                </span>
-                                <span className="font-mono-num text-lg font-extrabold tracking-widest text-[#FF6A00]">
-                                  {p.codigoDevolucaoLoja}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                      {p.status === 'EM_ENTREGA' &&
-                        p.trocaVeiculoStatus === 'PENDENTE' && (
-                          <div className="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold text-amber-900 inline-flex items-center gap-2">
-                            <Wrench className="w-4 h-4 text-[#FF6A00] shrink-0" />
-                            Entregador informou veículo quebrado e pediu repasse
-                            ao Suporte. Aguardando decisão do Suporte.
-                          </div>
-                        )}
-
-                      {p.status === 'EM_ENTREGA' &&
-                        !isProprio &&
-                        !isRetirada &&
-                        (p.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO' ||
-                          Boolean(p.chegouClienteEm)) &&
-                        onResolveOrderReturn && (
-                          <div className="bg-red-50 border border-red-300 rounded-xl p-3 space-y-2.5">
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                              <span className="font-extrabold text-red-800 inline-flex items-center gap-1.5">
-                                <RotateCcw className="w-4 h-4 shrink-0" />
-                                {p.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO'
-                                  ? 'Cliente não localizado após 15 min — Devolução em andamento'
-                                  : 'Entregador chegou no endereço e aguarda cliente (15 min)'}
-                              </span>
-                              <span className="font-mono-num font-bold text-emerald-800">
-                                Taxa 75%:{' '}
-                                {formatBRL(
-                                  fromCents(
-                                    Math.round(
-                                      (toCents(p.valorEntregador) * 75) / 100
-                                    )
-                                  )
-                                )}
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  onResolveOrderReturn(p.id, 'DEVOLVIDO')
-                                }
-                                className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
-                              >
-                                Confirmar Encomenda Devolvida
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  onResolveOrderReturn(p.id, 'NAO_DEVOLVIDO')
-                                }
-                                className="h-9 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold"
-                              >
-                                Reportar: Entregador Não Devolveu
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                      {p.status === 'DEVOLVIDO' && (
-                        <div className="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold text-amber-900">
-                          Encomenda devolvida à loja — pagamento do entregador
-                          calculado ({formatBRL(p.valorEntregador)}).
-                        </div>
-                      )}
-
-                      {p.status === 'NAO_DEVOLVIDO' && (
-                        <div className="bg-red-50 border border-red-300 rounded-xl px-3 py-2 text-xs font-bold text-red-800">
-                          Devolução não realizada pelo entregador — ocorrência
-                          registrada com desconto e suspensão.
-                        </div>
-                      )}
-
-                      {isProprio && !isRetirada && !isPedidoLockedByAppDriver(p) && p.status !== 'ENTREGUE' && (
-                        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs text-emerald-900">
-                          <strong>
-                            Entrega Própria (Taxa App {String(activeCommissionPct).replace('.', ',')}%{' '}
-                            · 100% do frete é da loja · Sem código de 4 dígitos):
-                          </strong>{' '}
-                          {p.enderecoEntrega} · <strong className="text-emerald-700">Pago</strong>
-                        </div>
-                      )}
-
-                      {ent && <DriverAvatarCard entregador={ent} />}
-
-                      {renderClimaProofAndUnlock(p)}
-
-                      <OrderChatBox
-                        pedidoId={p.id}
-                        mensagens={data.pedidoMensagens ?? []}
-                        remetenteTipo="LOJA"
-                        remetenteNome={loja.nome}
-                        clienteFotoUrl={
-                          data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
-                        }
-                        onSendMessage={handleSendChatMessage}
-                        climaRegistro={p.climaRegistro}
-                      />
                     </div>
-                  );
-                })}
-                {(pedidosViewTab === 'ativos'
-                  ? pedidosAtivosOutros
-                  : pedidosHistoricoFinalizados
-                ).length === 0 && (
-                  <div className="p-6 text-center text-sm text-neutral-500">
-                    {pedidosViewTab === 'ativos'
-                      ? 'Nenhum pedido pronto ou em rota no momento.'
-                      : 'Nenhum pedido finalizado no histórico ainda.'}
-                  </div>
-                )}
-              </div>
-            </section>
+
+                    <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:p-3.5 btm-pedidos-col-scroll lg:flex lg:flex-col">
+                      {pedidosNovos.length === 0 ? (
+                        <div className="bg-[#FFF0E6]/60 border border-[#FFD6BA] rounded-2xl p-6 text-center text-sm text-neutral-600 lg:flex-1 lg:flex lg:flex-col lg:items-center lg:justify-center lg:gap-2.5 lg:bg-transparent lg:border-0 lg:text-white/55 lg:py-12">
+                          <BellRing className="hidden lg:block w-10 h-10 text-white/35" />
+                          <span>Nenhum pedido novo por aqui.</span>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-4 lg:gap-3">
+                          {pedidosNovos.map((p) => {
+                            const isRetirada = p.tipoEntrega === 'RETIRADA';
+                            return (
+                              <div
+                                key={p.id}
+                                id={`loja-novo-pedido-${p.id}`}
+                                className={`bg-white border-2 rounded-2xl p-5 lg:p-4 space-y-4 lg:space-y-3 transition-all lg:bg-[rgba(255,255,255,0.11)] lg:hover:bg-[rgba(255,255,255,0.14)] lg:border ${
+                                  highlightedPedidoId === p.id
+                                    ? 'border-[#FF6A00] ring-4 ring-[#FF6A00]/45 shadow-lg shadow-[#FF6A00]/20 lg:border-[#FF7A00]'
+                                    : 'border-[#FF6A00]/40 shadow-xs lg:border-[rgba(255,255,255,0.20)] lg:shadow-none'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-mono-num font-bold text-base text-[#FF6A00] lg:text-[#FF9E42]">
+                                        Pedido #{p.id}
+                                      </span>
+                                      <span className="text-neutral-300 lg:text-white/30">·</span>
+                                      <span className="text-xs font-bold px-2 py-0.5 rounded-md border text-emerald-800 bg-emerald-100 border-emerald-200">
+                                        Pago
+                                      </span>
+                                      {p.isBrindeBtm && (
+                                        <span className="text-xs font-extrabold text-white bg-[#FF6A00] px-2 py-0.5 rounded-md border border-[#EA580C]">
+                                          🎁 BRINDE BTM
+                                        </span>
+                                      )}
+                                      {isRetirada && (
+                                        <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
+                                          RETIRAR NA LOJA · TAXA R$ 0,00
+                                        </span>
+                                      )}
+                                    </div>
+                                    {p.isBrindeBtm && (
+                                      <p className="text-xs font-bold text-[#C24A00] bg-[#FFF4EC] border border-[#FFD6BA] rounded-lg px-2.5 py-1.5 mt-1.5">
+                                        Brinde enviado pelo BTM Food: a loja recebe {formatBRL(p.valorLoja)} normalmente.
+                                      </p>
+                                    )}
+                                    <p className="text-xs text-neutral-600 lg:text-white/75 mt-1">
+                                      <strong className="text-neutral-900 lg:text-white font-bold">
+                                        Cliente: {p.clienteNome || 'Cliente'}
+                                      </strong>{' '}
+                                      · {formatDateTime(p.createdAt)}
+                                    </p>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <p className="font-mono-num font-bold text-base text-emerald-700 lg:text-emerald-300">
+                                      {formatBRL(p.valorLoja)}
+                                    </p>
+                                    <p className="text-[11px] text-neutral-500 lg:text-white/65">
+                                      Você recebe
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="border-t border-b border-[#FFF0E6] lg:border-white/12 py-3 space-y-1">
+                                  {p.itens.map((it, idx) => (
+                                    <div
+                                      key={idx}
+                                      className="flex justify-between text-sm text-neutral-700 lg:text-white/90 gap-2"
+                                    >
+                                      <span>
+                                        <strong className="font-mono-num text-[#FF6A00] lg:text-[#FF9E42]">
+                                          {it.qtd}x
+                                        </strong>{' '}
+                                        {it.nome}
+                                        {it.montagemEscolha ? (
+                                          <span className="block text-[11px] text-[#FF6A00] lg:text-[#FFB067] font-semibold">
+                                            Montagem: {it.montagemEscolha}
+                                          </span>
+                                        ) : null}
+                                        {it.pesoKg && it.pesoKg > 0 ? (
+                                          <span className="text-[11px] text-neutral-500 lg:text-white/60 ml-1">
+                                            ({formatWeightKg(it.pesoKg * it.qtd)})
+                                          </span>
+                                        ) : null}
+                                      </span>
+                                      <span className="font-mono-num shrink-0 lg:text-white">
+                                        {formatBRL(it.preco * it.qtd)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                                    <p className="text-xs text-neutral-500 lg:text-white/70">
+                                      {isRetirada
+                                        ? 'Retirada no balcão (sem entrega)'
+                                        : `Entrega (${Number(p.distanciaKm ?? 0).toFixed(1)} km): ${p.enderecoEntrega}`}
+                                    </p>
+                                    {renderTipoEnderecoBadge(p)}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 bg-[#FFF0E6] border border-[#FFD6BA] lg:bg-black/25 lg:border-white/15 rounded-xl px-3 py-2.5 text-xs">
+                                  <span className="inline-flex items-center gap-1.5 font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    Pago
+                                  </span>
+                                  <div className="text-right">
+                                    <span className="text-neutral-500 lg:text-white/70 mr-1.5">
+                                      Loja recebe:
+                                    </span>
+                                    <strong className="font-mono-num text-sm text-emerald-700 lg:text-emerald-300">
+                                      {formatBRL(p.valorLoja)}
+                                    </strong>
+                                  </div>
+                                </div>
+
+                                {renderOrderActionError(p.id)}
+
+                                {isRetirada ? (
+                                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(orderBusyById[p.id])}
+                                      onClick={() =>
+                                        void runOrderAction(p.id, 'Aceitar pedido', () =>
+                                          onUpdatePedidoStatus(p.id, 'ACEITO', 'APP')
+                                        )
+                                      }
+                                      className="w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50"
+                                    >
+                                      <Check className="w-4 h-4 shrink-0" />
+                                      {orderBusyById[p.id]
+                                        ? 'Aceitando...'
+                                        : 'ACEITAR PEDIDO (RETIRADA - SEM TAXA)'}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(orderBusyById[p.id])}
+                                      onClick={() =>
+                                        void runOrderAction(
+                                          p.id,
+                                          'Aceitar pedido',
+                                          () =>
+                                            onUpdatePedidoStatus(
+                                              p.id,
+                                              'ACEITO',
+                                              'APP'
+                                            )
+                                        )
+                                      }
+                                      className="w-full sm:flex-1 h-11 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-sm disabled:opacity-50"
+                                    >
+                                      <Check className="w-4 h-4 shrink-0" />
+                                      {orderBusyById[p.id]
+                                        ? 'Aceitando...'
+                                        : 'ACEITAR PEDIDO'}
+                                    </button>
+                                  </div>
+                                )}
+
+                                {renderClimaProofAndUnlock(p)}
+
+                                <OrderChatBox
+                                  pedidoId={p.id}
+                                  mensagens={data.pedidoMensagens ?? []}
+                                  remetenteTipo="LOJA"
+                                  remetenteNome={loja.nome}
+                                  clienteFotoUrl={
+                                    data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
+                                  }
+                                  onSendMessage={handleSendChatMessage}
+                                  climaRegistro={p.climaRegistro}
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+
+                  {/* Coluna 2: Em Preparo */}
+                  <section className="space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:bg-[rgba(15,15,15,0.55)] lg:backdrop-blur-[14px] lg:border lg:border-[rgba(255,255,255,0.18)] lg:rounded-[20px] lg:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.45)]">
+                    <div className="flex items-center justify-between gap-2 lg:px-4 lg:py-3.5 lg:border-b lg:border-white/12 lg:shrink-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <h2 className="text-lg lg:text-[15px] font-bold lg:font-extrabold text-[#FF6A00] lg:text-white truncate">
+                          Em Preparo
+                        </h2>
+                        <span className="inline-flex items-center justify-center min-w-[26px] h-6 px-2 rounded-full bg-[#FF6A00]/15 text-[#FF6A00] lg:bg-[#FF7A00] lg:text-white text-xs font-black font-mono-num shrink-0">
+                          {pedidosAceitos.length}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:p-3.5 btm-pedidos-col-scroll lg:flex lg:flex-col">
+                      {pedidosAceitos.length === 0 ? (
+                        <div className="bg-[#FFF0E6]/60 border border-[#FFD6BA] rounded-2xl p-6 text-center text-sm text-neutral-600 lg:flex-1 lg:flex lg:flex-col lg:items-center lg:justify-center lg:gap-2.5 lg:bg-transparent lg:border-0 lg:text-white/55 lg:py-12">
+                          <ChefHat className="hidden lg:block w-10 h-10 text-white/35" />
+                          <span>Nenhum pedido em preparo por aqui.</span>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-4 lg:gap-3">
+                          {pedidosAceitos.map((p) => {
+                            const ent = p.entregadorId
+                              ? entregadorById[p.entregadorId]
+                              : null;
+                            const isRetirada = p.tipoEntrega === 'RETIRADA';
+                            const isProprio = p.entregadorOrigem === 'PROPRIO';
+                            return (
+                              <div
+                                key={p.id}
+                                className="bg-white border border-[#FFD6BA] rounded-2xl p-5 lg:p-4 space-y-4 lg:space-y-3 lg:bg-[rgba(255,255,255,0.11)] lg:hover:bg-[rgba(255,255,255,0.14)] lg:border-[rgba(255,255,255,0.20)] lg:transition-colors"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <ChefHat className="w-4 h-4 text-[#FF6A00] lg:text-[#FF9E42]" />
+                                      <span className="font-mono-num font-bold text-[#FF6A00] lg:text-[#FF9E42]">
+                                        Pedido #{p.id}
+                                      </span>
+                                      <span className="text-neutral-300 lg:text-white/30">·</span>
+                                      <span className="text-xs font-bold text-[#FF6A00] lg:text-[#FFB067]">
+                                        EM PREPARO
+                                      </span>
+                                      <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md">
+                                        Pago
+                                      </span>
+                                      {isRetirada && (
+                                        <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md">
+                                          RETIRADA · TAXA R$ 0,00
+                                        </span>
+                                      )}
+                                      {isProprio && !isRetirada && (
+                                        <span className="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md">
+                                          PEDIDO ANTIGO · ENTREGA PRÓPRIA
+                                        </span>
+                                      )}
+                                      {renderTipoEnderecoBadge(p)}
+                                    </div>
+                                    <p className="text-xs text-neutral-600 lg:text-white/75 mt-1">
+                                      <strong className="text-neutral-900 lg:text-white font-bold">
+                                        Cliente: {p.clienteNome || 'Cliente'}
+                                      </strong>{' '}
+                                      · {formatDateTime(p.createdAt)}
+                                    </p>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <span className="font-mono-num font-bold text-emerald-700 lg:text-emerald-300 block">
+                                      {formatBRL(p.valorLoja)}
+                                    </span>
+                                    <span className="text-[10px] text-neutral-500 lg:text-white/65">
+                                      Você recebe
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="text-sm text-neutral-700 lg:text-white/90 space-y-1 border-t border-b border-transparent lg:border-white/12 lg:py-2.5">
+                                  {p.itens.map((it, idx) => (
+                                    <div key={idx}>
+                                      <strong className="font-mono-num text-[#FF6A00] lg:text-[#FF9E42]">
+                                        {it.qtd}x
+                                      </strong>{' '}
+                                      {it.nome}
+                                      {it.montagemEscolha
+                                        ? ` (${it.montagemEscolha})`
+                                        : ''}
+                                    </div>
+                                  ))}
+                                </div>
+
+                                {!isRetirada && !isProprio && (
+                                  <div className="bg-[#FFF0E6] border border-[#FF6A00]/40 lg:bg-[#FF7A00]/16 lg:border-[#FF7A00]/35 rounded-xl px-3 py-2 text-xs font-bold text-[#FF6A00] lg:text-[#FFD2A6]">
+                                    Ao clicar em &ldquo;Chamar Entregador&rdquo;, o pedido
+                                    toca para o entregador mais próximo e ele informará
+                                    o número{' '}
+                                    <span className="font-mono-num">#{p.id}</span> e o
+                                    nome <strong>{p.clienteNome}</strong> no balcão.
+                                  </div>
+                                )}
+
+                                {isProprio && !isRetirada && (
+                                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-950 space-y-1">
+                                    <p className="font-extrabold text-emerald-800">
+                                      Pedido histórico (entrega própria anterior)
+                                    </p>
+                                    <p className="flex items-start gap-1">
+                                      <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                                      <span>
+                                        <strong>Endereço:</strong> {p.enderecoEntrega}{' '}
+                                        ({Number(p.distanciaKm ?? 0).toFixed(1)} km)
+                                      </span>
+                                    </p>
+                                    <p>
+                                      <strong>Cliente:</strong> {p.clienteNome} ·{' '}
+                                      <span className="font-bold text-emerald-700">Pago</span>
+                                    </p>
+                                  </div>
+                                )}
+
+                                {ent && <DriverAvatarCard entregador={ent} />}
+
+                                {renderClimaProofAndUnlock(p)}
+
+                                <OrderChatBox
+                                  pedidoId={p.id}
+                                  mensagens={data.pedidoMensagens ?? []}
+                                  remetenteTipo="LOJA"
+                                  remetenteNome={loja.nome}
+                                  clienteFotoUrl={
+                                    data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
+                                  }
+                                  onSendMessage={handleSendChatMessage}
+                                  climaRegistro={p.climaRegistro}
+                                />
+
+                                {renderOrderActionError(p.id)}
+
+                                {!isPedidoLockedByAppDriver(p) ? (
+                                  <div className="flex flex-col sm:flex-row sm:items-center flex-wrap gap-2">
+                                    {isProprio && !isRetirada ? (
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(orderBusyById[p.id])}
+                                        onClick={() =>
+                                          void runOrderAction(
+                                            p.id,
+                                            'Enviar para entrega',
+                                            () =>
+                                              onUpdatePedidoStatus(
+                                                p.id,
+                                                'EM_ENTREGA',
+                                                'PROPRIO'
+                                              )
+                                          )
+                                        }
+                                        className="w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50"
+                                      >
+                                        <Bike className="w-4 h-4 text-white shrink-0" />
+                                        {orderBusyById[p.id]
+                                          ? 'Atualizando...'
+                                          : 'Saiu para entrega (Meu Entregador)'}
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          Boolean(orderBusyById[p.id]) ||
+                                          (!isRetirada && Boolean(callingDriverMap[p.id]))
+                                        }
+                                        onClick={() =>
+                                          isRetirada
+                                            ? void runOrderAction(
+                                                p.id,
+                                                'Marcar pronto',
+                                                () => onUpdatePedidoStatus(p.id, 'PRONTO')
+                                              )
+                                            : void handleChamarEntregadorClick(p)
+                                        }
+                                        className={`w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50 ${
+                                          !isRetirada && Boolean(callingDriverMap[p.id])
+                                            ? 'bg-neutral-200 border border-neutral-300 text-neutral-500 cursor-not-allowed'
+                                            : 'bg-[#FF6A00] hover:bg-[#E55F00] text-white'
+                                        }`}
+                                      >
+                                        {!isRetirada && Boolean(callingDriverMap[p.id]) ? (
+                                          <>
+                                            <Clock className="w-4 h-4 shrink-0" />
+                                            Aguardando Entregador...
+                                          </>
+                                        ) : (
+                                          <>
+                                            <PackageCheck className="w-4 h-4 text-white shrink-0" />
+                                            {isRetirada
+                                              ? 'MARCAR PRONTO P/ RETIRADA'
+                                              : 'Chamar Entregador'}
+                                          </>
+                                        )}
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div
+                                    className={`rounded-xl px-3 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 border ${
+                                      p.coletadoLojaEm
+                                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                        : 'bg-amber-50 border-amber-300 text-amber-900'
+                                    }`}
+                                  >
+                                    <Bike className="w-4 h-4 shrink-0" />
+                                    {p.coletadoLojaEm
+                                      ? 'Com o entregador — saiu para entrega'
+                                      : p.chegouLojaEm
+                                      ? 'Entregador chegou na loja — aguardando retirada'
+                                      : 'Entregador indo buscar na loja'}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+
+                  {/* Coluna 3: Prontos e Em Rota */}
+                  <section className="space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:bg-[rgba(15,15,15,0.55)] lg:backdrop-blur-[14px] lg:border lg:border-[rgba(255,255,255,0.18)] lg:rounded-[20px] lg:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.45)]">
+                    <div className="flex items-center justify-between gap-2 lg:px-4 lg:py-3.5 lg:border-b lg:border-white/12 lg:shrink-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <h2 className="text-lg lg:text-[15px] font-bold lg:font-extrabold text-[#FF6A00] lg:text-white truncate">
+                          Prontos & Em Rota
+                        </h2>
+                        <span className="inline-flex items-center justify-center min-w-[26px] h-6 px-2 rounded-full bg-[#FF6A00]/15 text-[#FF6A00] lg:bg-[#FF7A00] lg:text-white text-xs font-black font-mono-num shrink-0">
+                          {pedidosAtivosOutros.length}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:p-3.5 btm-pedidos-col-scroll lg:flex lg:flex-col">
+                      {renderProntosOuHistoricoContent()}
+                    </div>
+                  </section>
+                </div>
+              );
+            })()}
           </>
         )}
           </div>
