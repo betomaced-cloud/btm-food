@@ -142,6 +142,19 @@
   background: #e55f00;
 }
 
+@media (min-width: 1024px) {
+  html:has(.btm-loja-home-no-orange-bar)::-webkit-scrollbar,
+  body:has(.btm-loja-home-no-orange-bar)::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+  html:has(.btm-loja-home-no-orange-bar),
+  body:has(.btm-loja-home-no-orange-bar) {
+    scrollbar-width: none;
+  }
+}
+
 @keyframes btmBagBlink {
   0%, 100% {
     background-color: #ffffff;

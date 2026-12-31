@@ -4260,7 +4260,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         <div className="absolute inset-0 bg-gradient-to-br from-white/76 via-[#FFF7F0]/78 to-[#FFEBD9]/82" />
       </div>
 
-      {/* Barrinha fina laranja no canto esquerdo com os 3 pontinhos laranja (gatilho de hover no PC) */}
+      {/* Área invisível de hover no canto esquerdo com apenas os 3 pontinhos laranja visíveis (PC) */}
       {pcSidebarCollapsed && (
         <div
           onMouseEnter={openPcSidebar}
@@ -4269,7 +4269,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         >
           <div
             aria-hidden="true"
-            className="pointer-events-auto absolute top-0 left-0 bottom-0 w-2 bg-gradient-to-b from-[#FF6A00] via-[#F25C00] to-[#D94A00] shadow-md shadow-[#FF6A00]/30"
+            className="pointer-events-auto absolute top-0 left-0 bottom-0 w-3"
           />
           <button
             ref={pcReopenBtnRef}
@@ -4479,7 +4479,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       )}
       {activeSection === 'home' ? (
         <div
-          className="relative min-h-[calc(100vh-56px)] lg:min-h-screen overflow-hidden bg-gradient-to-b from-[#FFE6D1] via-[#FFF4EA] to-[#FFEDE0] lg:bg-none lg:bg-[#23140B]"
+          className="btm-loja-home-no-orange-bar relative min-h-[calc(100vh-56px)] lg:min-h-screen overflow-hidden bg-gradient-to-b from-[#FFE6D1] via-[#FFF4EA] to-[#FFEDE0] lg:bg-none lg:bg-[#23140B]"
         >
           {/* Imagem representativa de fundo no celular (delivery / lanche / moto) */}
           <div
@@ -5393,13 +5393,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 aria-label="Boas-vindas à sua loja"
                 className="flex-1 flex flex-col justify-center py-6 max-w-[740px] drop-shadow-[0_4px_18px_rgba(0,0,0,0.55)]"
               >
-                <p className="inline-flex items-center self-start rounded-full bg-[#FF6A00]/92 backdrop-blur-xs border border-white/25 px-3 py-1 text-[11px] font-bold text-white tracking-wide shadow-md shadow-black/25">
-                  Painel da loja · {loja.cidade?.trim() || 'Sua unidade'}
-                </p>
-                <h2 className="text-4xl xl:text-[50px] font-black text-white tracking-[-0.02em] leading-[1.08] mt-3.5 [text-wrap:balance]">
+                <h2 className="text-4xl xl:text-[50px] font-black text-white tracking-[-0.02em] leading-[1.08] [text-wrap:balance]">
                   Bom trabalho hoje, {loja.nome}
                 </h2>
-                <p className="text-sm xl:text-[15px] font-medium text-white/88 leading-relaxed tracking-wide mt-4 max-w-[540px]">
+                <p className="text-sm xl:text-[15px] font-medium text-white/70 leading-relaxed tracking-wide mt-4 max-w-[540px]">
                   Acompanhe seus pedidos, atualize o cardápio e gerencie sua loja pelo menu à esquerda.
                 </p>
               </section>
@@ -10180,20 +10177,20 @@ const LojaQuickTipsSection: React.FC<{ variant?: 'default' | 'glass' }> = ({
 }) => {
   const isGlass = variant === 'glass';
   const cardClass = isGlass
-    ? 'bg-white/62 hover:bg-white/78 backdrop-blur-xl border border-white/70 rounded-3xl p-5 xl:p-6 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.22)] hover:shadow-[0_18px_38px_-10px_rgba(0,0,0,0.32)] hover:-translate-y-1 flex flex-col gap-3 transition-all duration-300 ease-out'
+    ? 'bg-[rgba(15,15,15,0.55)] backdrop-blur-[14px] border border-[rgba(255,255,255,0.18)] rounded-[20px] p-5 xl:p-6 shadow-[0_10px_28px_-8px_rgba(0,0,0,0.35)] hover:shadow-[0_16px_34px_-8px_rgba(0,0,0,0.45)] hover:-translate-y-0.5 flex flex-col gap-3 transition-all duration-300 ease-out'
     : 'bg-white/82 hover:bg-white/92 backdrop-blur-md border border-white/60 rounded-2xl p-4 xl:p-5 shadow-lg shadow-black/15 flex flex-col gap-2.5 transition-colors';
   const numberClass = isGlass
-    ? 'text-xs font-black text-[#FF5E00] font-mono-num tabular-nums tracking-wider'
+    ? 'text-xs font-black text-[#FF7A00] font-mono-num tabular-nums tracking-wider'
     : 'text-xs font-bold text-[#CC5200] font-mono-num tabular-nums';
   const iconWrapClass = isGlass
-    ? 'w-11 h-11 rounded-full bg-[#FFE8D6]/90 border border-[#FFD1B0]/80 text-[#E55F00] flex items-center justify-center shrink-0 shadow-xs'
+    ? 'w-11 h-11 rounded-full bg-[rgba(255,122,0,0.18)] text-[#FF7A00] flex items-center justify-center shrink-0'
     : 'w-8 h-8 rounded-xl bg-[#FFF3EA]/90 text-[#E55F00] flex items-center justify-center shrink-0';
   const iconClass = isGlass ? 'w-5 h-5' : 'w-[17px] h-[17px]';
   const titleClass = isGlass
-    ? 'text-[17px] font-extrabold text-neutral-950 leading-snug'
+    ? 'text-[17px] font-extrabold text-white leading-snug'
     : 'text-[15px] font-extrabold text-neutral-900 leading-snug';
   const bodyClass = isGlass
-    ? 'text-[13.5px] text-neutral-800 leading-[1.6] mt-1.5'
+    ? 'text-[13.5px] text-[rgba(255,255,255,0.85)] leading-[1.6] mt-1.5'
     : 'text-[13px] text-neutral-700 leading-relaxed mt-1';
 
   return (
