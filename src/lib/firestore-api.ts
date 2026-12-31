@@ -9400,18 +9400,106 @@ export async function executeFirestoreApi<T = unknown>(
     return { ...found.data, ...allowedPatch } as T;
   }
 
+  if (pathname === '/api/feedbacks' && method === 'GET') {
+    await requireAdmCaller('Apenas o administrador principal pode ver os feedbacks.');
+    const callerFb = await resolveCallerAuthContext();
+    if (!callerFb.isMainAdmin) {
+      throw new Error('Apenas o administrador principal pode ver os feedbacks.');
+    }
+    const items = await listCollection<FeedbackItem>('feedbacks', 500);
+    items.sort((a, b) => {
+      const ta = new Date(a.createdAt || 0).getTime() || 0;
+      const tb = new Date(b.createdAt || 0).getTime() || 0;
+      if (tb !== ta) return tb - ta;
+      return Number(b.id || 0) - Number(a.id || 0);
+    });
+    return items as T;
+  }
+
   if (pathname === '/api/feedbacks' && method === 'POST') {
+    const uid = auth.currentUser?.uid?.trim() || '';
+    if (!uid) {
+      throw new Error('Faça login para enviar feedback.');
+    }
+    const comentario = String(body.comentario ?? '').trim().slice(0, 1500);
+    if (!comentario) {
+      throw new Error('Escreva seu comentário de feedback.');
+    }
+    const rawPortal = String(body.portal ?? 'CLIENTE').trim().toUpperCase();
+    const portal: FeedbackItem['portal'] =
+      rawPortal === 'LOJA' || rawPortal === 'ENTREGADOR' ? rawPortal : 'CLIENTE';
+    const rawNota = Number(body.nota ?? 5);
+    const nota = Math.min(5, Math.max(1, Number.isFinite(rawNota) ? Math.round(rawNota) : 5));
+    const autorNome = (
+      String(body.autorNome ?? '').trim() ||
+      auth.currentUser?.displayName?.trim() ||
+      'Usuário BTMFood'
+    ).slice(0, 140);
+
+    let lojaId: number | undefined;
+    let lojaNome: string | undefined;
+    if (portal === 'LOJA') {
+      const candidateLojaId = Number(body.lojaId);
+      if (Number.isFinite(candidateLojaId) && candidateLojaId > 0) {
+        lojaId = Math.round(candidateLojaId);
+      }
+      const rawLojaNome = String(body.lojaNome ?? '').trim().slice(0, 140);
+      if (rawLojaNome) {
+        lojaNome = rawLojaNome;
+      } else if (lojaId) {
+        const lojaFound = await findDocById<Loja>('lojas', lojaId).catch(() => null);
+        if (lojaFound?.data?.nome) {
+          lojaNome = String(lojaFound.data.nome).trim().slice(0, 140);
+        }
+      }
+    }
+
     const id = generateNumericId();
     const fb: FeedbackItem = {
       id,
-      portal: (body.portal as FeedbackItem['portal']) || 'CLIENTE',
-      autorNome: String(body.autorNome ?? 'Usuário BTMFood').trim(),
-      nota: Math.min(5, Math.max(1, Number(body.nota ?? 5))),
-      comentario: String(body.comentario ?? '').trim(),
+      portal,
+      autorNome,
+      nota,
+      comentario,
       createdAt: nowIso(),
+      uid,
+      lido: false,
+      ...(lojaId !== undefined ? { lojaId } : {}),
+      ...(lojaNome !== undefined ? { lojaNome } : {}),
     };
-    await putDoc('feedbacks', String(id), fb as unknown as Record<string, unknown>);
+    await putDoc('feedbacks', String(id), stripUndefined(fb as unknown as Record<string, unknown>));
     return fb as T;
+  }
+
+  const feedbackIdMatch = pathname.match(/^\/api\/feedbacks\/(\d+)$/);
+  if (feedbackIdMatch && method === 'PATCH') {
+    await requireAdmCaller('Apenas o administrador principal pode atualizar feedbacks.');
+    const callerFb = await resolveCallerAuthContext();
+    if (!callerFb.isMainAdmin) {
+      throw new Error('Apenas o administrador principal pode atualizar feedbacks.');
+    }
+    const id = Number(feedbackIdMatch[1]);
+    const found = await findDocById<FeedbackItem>('feedbacks', id);
+    if (!found) throw new Error('Feedback não encontrado.');
+    const patch = stripUndefined({
+      lido: typeof body.lido === 'boolean' ? body.lido : true,
+      updatedAt: nowIso(),
+    });
+    await putDoc('feedbacks', found.docId, patch);
+    return { ...found.data, ...patch } as T;
+  }
+
+  if (feedbackIdMatch && method === 'DELETE') {
+    await requireAdmCaller('Apenas o administrador principal pode apagar feedbacks.');
+    const callerFb = await resolveCallerAuthContext();
+    if (!callerFb.isMainAdmin) {
+      throw new Error('Apenas o administrador principal pode apagar feedbacks.');
+    }
+    const id = Number(feedbackIdMatch[1]);
+    const found = await findDocById<FeedbackItem>('feedbacks', id);
+    if (!found) throw new Error('Feedback não encontrado.');
+    await removeDoc('feedbacks', found.docId);
+    return { ok: true, id } as T;
   }
 
   // ------------------------------------------

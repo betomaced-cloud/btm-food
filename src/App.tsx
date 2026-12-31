@@ -10364,15 +10364,23 @@ const BtmfoodWorkspace: React.FC = () => {
         defaultNome={activeUserName || 'Usuário BTMFood'}
         onClose={() => setFeedbackModalOpen(false)}
         onSubmit={async (payload) => {
-          await runAction(
+          const enrichedPayload =
+            payload.portal === 'LOJA' && activeLojaForPresence
+              ? {
+                  ...payload,
+                  lojaId: activeLojaForPresence.id,
+                  lojaNome: activeLojaForPresence.nome?.trim() || undefined,
+                }
+              : payload;
+          const res = await runAction(
             () =>
               apiFetch('/api/feedbacks', {
                 method: 'POST',
-                body: JSON.stringify(payload),
+                body: JSON.stringify(enrichedPayload),
               }),
             'Obrigado pelo seu feedback!'
           );
-          return true;
+          return Boolean(res);
         }}
       />
 

@@ -27,6 +27,7 @@ export const ADM_SIDEBAR_TABS = [
   'Sócios',
   'Colaboradores',
   'Registros',
+  'Feedbacks',
   'Map',
   'Ajustes',
 ] as const;
@@ -911,6 +912,11 @@ export interface FeedbackItem {
   nota: number;
   comentario: string;
   createdAt: string;
+  uid?: string;
+  lojaId?: number | null;
+  lojaNome?: string;
+  lido?: boolean;
+  updatedAt?: string;
 }
 
 export interface SocioCidadeRegra {

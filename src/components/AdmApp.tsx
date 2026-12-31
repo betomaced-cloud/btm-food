@@ -47,6 +47,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Star,
   Store,
   Tag,
   TicketPercent,
@@ -102,6 +103,7 @@ import {
   DRIVER_VEHICLE_OPTIONS,
   DriverVehicleType,
   Entregador,
+  FeedbackItem,
   GiftCardBtm,
   LEGACY_ATENDIMENTOS_TABS,
   Loja,
@@ -155,6 +157,7 @@ import {
 } from './AdmAtendimentosTab.tsx';
 import { AdmAjustesTab } from './AdmAjustesTab.tsx';
 import { AdmFinanceiroTab } from './AdmFinanceiroTab.tsx';
+import { AdmFeedbacksTab } from './adm/AdmFeedbacksTab.tsx';
 import {
   EMPTY_MAINTENANCE_CONFIG,
   type MaintenanceConfig,
@@ -192,6 +195,7 @@ const TAB_ICON_MAP: Record<AdmSidebarTab, React.ReactNode> = {
   Sócios: <Briefcase className="w-4 h-4 shrink-0" />,
   Colaboradores: <UserCheck className="w-4 h-4 shrink-0" />,
   Registros: <FileText className="w-4 h-4 shrink-0" />,
+  Feedbacks: <Star className="w-4 h-4 shrink-0" />,
   Map: <MapIcon className="w-4 h-4 shrink-0" />,
   Ajustes: <Settings className="w-4 h-4 shrink-0" />,
 };
@@ -317,7 +321,12 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       return filtered.length > 0 ? filtered : ['Meu Painel'];
     }
     const filtered = ADM_SIDEBAR_TABS.filter(
-      (tab) => tab !== 'Caixa' && tab !== 'Financeiro' && tab !== 'Ajustes' && perms.has(tab)
+      (tab) =>
+        tab !== 'Caixa' &&
+        tab !== 'Financeiro' &&
+        tab !== 'Ajustes' &&
+        tab !== 'Feedbacks' &&
+        perms.has(tab)
     );
     return filtered.length > 0 ? filtered : ['Meu Painel'];
   }, [customSession, isMainAdmin, isSocio]);
@@ -1325,6 +1334,92 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     };
   }, [apiFetch, allowedTabs, data.lojas.length, data.entregadores.length]);
 
+  const [liveFeedbacks, setLiveFeedbacks] = useState<FeedbackItem[] | null>(null);
+  const [feedbacksLoading, setFeedbacksLoading] = useState(false);
+
+  const loadFeedbacks = useCallback(async () => {
+    if (!isMainAdmin) return;
+    setFeedbacksLoading(true);
+    try {
+      const list = await apiFetch<FeedbackItem[]>('/api/feedbacks');
+      if (Array.isArray(list)) {
+        setLiveFeedbacks(list);
+      }
+    } catch {
+      // mantém fallback de data.feedbacks se houver falha transitória
+    } finally {
+      setFeedbacksLoading(false);
+    }
+  }, [apiFetch, isMainAdmin]);
+
+  useEffect(() => {
+    if (!isMainAdmin) return;
+    void loadFeedbacks();
+  }, [isMainAdmin, data.feedbacks.length, loadFeedbacks]);
+
+  useEffect(() => {
+    if (isMainAdmin && activeTab === 'Feedbacks') {
+      void loadFeedbacks();
+    }
+  }, [isMainAdmin, activeTab, loadFeedbacks]);
+
+  const feedbacksList = useMemo<FeedbackItem[]>(() => {
+    return liveFeedbacks ?? data.feedbacks ?? [];
+  }, [liveFeedbacks, data.feedbacks]);
+
+  const unreadFeedbacksCount = useMemo(
+    () =>
+      isMainAdmin ? feedbacksList.filter((fb) => fb.lido !== true).length : 0,
+    [isMainAdmin, feedbacksList]
+  );
+
+  const handleMarkFeedbackRead = useCallback(
+    async (id: number) => {
+      try {
+        const updated = await apiFetch<FeedbackItem>(`/api/feedbacks/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ lido: true }),
+        });
+        setLiveFeedbacks((prev) => {
+          const base = prev ?? data.feedbacks ?? [];
+          return base.map((fb) =>
+            fb.id === id ? { ...fb, ...updated, lido: true } : fb
+          );
+        });
+        onNotify('ok', 'Feedback marcado como lido.');
+      } catch (err) {
+        onNotify(
+          'err',
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível marcar o feedback como lido.'
+        );
+      }
+    },
+    [apiFetch, data.feedbacks, onNotify]
+  );
+
+  const handleDeleteFeedback = useCallback(
+    async (id: number) => {
+      try {
+        await apiFetch(`/api/feedbacks/${id}`, { method: 'DELETE' });
+        setLiveFeedbacks((prev) => {
+          const base = prev ?? data.feedbacks ?? [];
+          return base.filter((fb) => fb.id !== id);
+        });
+        onNotify('ok', 'Feedback apagado.');
+      } catch (err) {
+        onNotify(
+          'err',
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível apagar o feedback.'
+        );
+      }
+    },
+    [apiFetch, data.feedbacks, onNotify]
+  );
+
   // ========================
   // MODAIS DE LOJA (ACIONADOS VIA ATENDIMENTOS)
   // ========================
@@ -2012,6 +2107,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               const isAtendimentos = entry === 'Atendimentos';
               const isMarketing = entry === 'Marketing e Promoções';
               const hasPending = entry === 'Cadastros' && pendingCadastrosCount > 0;
+              const hasUnreadFeedbacks =
+                entry === 'Feedbacks' && unreadFeedbacksCount > 0;
               return (
                 <button
                   key={`mob-tab-${entry}`}
@@ -2040,6 +2137,11 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     {hasPending && (
                       <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-red-600 text-white text-[11px] font-black inline-flex items-center justify-center shadow-xs">
                         {pendingCadastrosCount}
+                      </span>
+                    )}
+                    {hasUnreadFeedbacks && (
+                      <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-red-600 text-white text-[11px] font-black inline-flex items-center justify-center shadow-xs">
+                        {unreadFeedbacksCount}
                       </span>
                     )}
                   </div>
@@ -2134,6 +2236,11 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 {entry === 'Cadastros' && pendingCadastrosCount > 0 && (
                   <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black leading-none shadow-xs">
                     {pendingCadastrosCount}
+                  </span>
+                )}
+                {entry === 'Feedbacks' && unreadFeedbacksCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black leading-none shadow-xs">
+                    {unreadFeedbacksCount}
                   </span>
                 )}
               </button>
@@ -6197,6 +6304,17 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               }
             />
           </div>
+        )}
+
+        {/* ======================= TAB: FEEDBACKS (ADM PRINCIPAL) ======================= */}
+        {!marketingHubOpen && !brindesOpen && activeTab === 'Feedbacks' && isMainAdmin && (
+          <AdmFeedbacksTab
+            feedbacks={feedbacksList}
+            loading={feedbacksLoading}
+            busy={busy}
+            onMarkRead={handleMarkFeedbackRead}
+            onDelete={handleDeleteFeedback}
+          />
         )}
 
         {/* ======================= TAB 12: AJUSTES ======================= */}
