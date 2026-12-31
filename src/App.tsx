@@ -19,6 +19,7 @@ import {
   LayoutDashboard,
   LogOut,
   Mail,
+  MoreHorizontal,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -562,9 +563,11 @@ const BtmfoodWorkspace: React.FC = () => {
   });
   const [enteredPortal, setEnteredPortal] = useState<AppMode | null>(null);
   const [lojaPcChromeHidden, setLojaPcChromeHidden] = useState(false);
+  const [lojaHeaderHovered, setLojaHeaderHovered] = useState(false);
   useEffect(() => {
     if (enteredPortal !== 'LOJA') {
       setLojaPcChromeHidden(false);
+      setLojaHeaderHovered(false);
     }
   }, [enteredPortal]);
   const pendingPortalRef = useRef<AppMode | null>(null);
@@ -8472,10 +8475,35 @@ const BtmfoodWorkspace: React.FC = () => {
       }`}
     >
       {/* Continuous Orange Header ([LOGO] BTMFOOD for ADM) — oculto durante verificação por e-mail e reconhecimento facial do entregador */}
+      {!isEntregadorFaceGateActive && enteredPortal === 'LOJA' && !lojaHeaderHovered && (
+        <button
+          type="button"
+          onMouseEnter={() => setLojaHeaderHovered(true)}
+          onFocus={() => setLojaHeaderHovered(true)}
+          onClick={() => setLojaHeaderHovered(true)}
+          aria-label="Mostrar barra superior"
+          title="Passe o mouse para mostrar a barra"
+          className="hidden lg:inline-flex fixed top-0 left-1/2 -translate-x-1/2 z-50 px-5 py-1 rounded-b-xl bg-black/35 hover:bg-[#FF6A00] text-white/90 hover:text-white backdrop-blur-sm border-x border-b border-white/25 shadow-sm items-center justify-center transition-colors cursor-pointer"
+        >
+          <MoreHorizontal className="w-4 h-4 stroke-[2.5]" />
+        </button>
+      )}
       {!isEntregadorFaceGateActive && (
       <header
-        className={`sticky top-0 z-40 w-full bg-[#FF6A00] text-white ${
-          enteredPortal === 'LOJA' && lojaPcChromeHidden ? 'lg:hidden' : ''
+        onMouseEnter={
+          enteredPortal === 'LOJA' ? () => setLojaHeaderHovered(true) : undefined
+        }
+        onMouseLeave={
+          enteredPortal === 'LOJA' ? () => setLojaHeaderHovered(false) : undefined
+        }
+        className={`${
+          enteredPortal === 'LOJA'
+            ? `sticky top-0 z-40 w-full bg-[#FF6A00] text-white lg:fixed lg:top-0 lg:left-0 lg:right-0 lg:transition-all lg:duration-200 lg:shadow-lg ${
+                lojaHeaderHovered
+                  ? 'lg:translate-y-0 lg:opacity-100 lg:pointer-events-auto'
+                  : 'lg:-translate-y-full lg:opacity-0 lg:pointer-events-none'
+              }`
+            : 'sticky top-0 z-40 w-full bg-[#FF6A00] text-white'
         }`}
       >
         {isAdmPortal ? (
@@ -8550,6 +8578,8 @@ const BtmfoodWorkspace: React.FC = () => {
           <div className={`max-w-[1440px] mx-auto flex items-center justify-between ${
             enteredPortal === 'CLIENTE'
               ? 'px-2 sm:px-4 h-9 sm:h-10 gap-1.5 sm:gap-2.5'
+              : enteredPortal === 'LOJA'
+              ? 'px-3 sm:px-6 h-14 sm:h-16 gap-2 sm:gap-4 lg:relative lg:justify-center'
               : 'px-3 sm:px-6 h-14 sm:h-16 gap-2 sm:gap-4'
           }`}>
             <div className={`flex items-center min-w-0 ${enteredPortal === 'CLIENTE' ? 'gap-1 sm:gap-2' : 'gap-2 sm:gap-3'}`}>
@@ -8593,7 +8623,13 @@ const BtmfoodWorkspace: React.FC = () => {
               )}
             </div>
 
-            <div className={`flex items-center shrink-0 ${enteredPortal === 'CLIENTE' ? 'gap-1' : 'gap-1.5'}`}>
+            <div className={`flex items-center shrink-0 ${
+              enteredPortal === 'CLIENTE'
+                ? 'gap-1'
+                : enteredPortal === 'LOJA'
+                ? 'gap-1.5 lg:absolute lg:right-6'
+                : 'gap-1.5'
+            }`}>
               {renderEditAppSwitcher()}
               {enteredPortal === 'LOJA' && (
                 <button
@@ -8704,6 +8740,7 @@ const BtmfoodWorkspace: React.FC = () => {
                 admSupportCount={0}
                 compact={enteredPortal === 'CLIENTE'}
                 hideMenuOnDesktop={enteredPortal === 'LOJA'}
+                hideBellOnDesktop={enteredPortal === 'LOJA'}
                 clienteProfile={
                   enteredPortal === 'CLIENTE'
                     ? (() => {
@@ -9068,6 +9105,33 @@ const BtmfoodWorkspace: React.FC = () => {
                   apiFetch={apiFetch}
                   onPcChromeHiddenChange={setLojaPcChromeHidden}
                   onOpenFeedback={() => setFeedbackModalOpen(true)}
+                  onMarkNotificationsRead={async () => {
+                    await apiFetch('/api/notificacoes/ler', {
+                      method: 'POST',
+                      body: JSON.stringify({ portal: 'LOJA' }),
+                    });
+                    await silentRefresh();
+                  }}
+                  onDeleteNotification={async (id) => {
+                    try {
+                      await apiFetch(`/api/notificacoes/${id}`, {
+                        method: 'DELETE',
+                      });
+                      await silentRefresh();
+                    } catch {
+                      // local dismissal already applied
+                    }
+                  }}
+                  onDeleteAllNotifications={async () => {
+                    try {
+                      await apiFetch('/api/notificacoes?portal=LOJA', {
+                        method: 'DELETE',
+                      });
+                      await silentRefresh();
+                    } catch {
+                      // local dismissal already applied
+                    }
+                  }}
                   menuSignal={
                     menuSignal &&
                     (menuSignal.type === 'LOJA_HOME' ||

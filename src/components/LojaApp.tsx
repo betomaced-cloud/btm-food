@@ -195,7 +195,7 @@ import {
   OrderClimaProofCard,
   WeatherResponsibilityWarningBox,
 } from './WeatherAccountabilityBanner.tsx';
-import { PasswordInput } from './PortalChrome.tsx';
+import { GfoodBellAndMenu, PasswordInput } from './PortalChrome.tsx';
 import { CepAddressInput, geocodeBrazilianAddressClient } from './CepAddressFields.tsx';
 import { AddressPinMap, PinCoords } from './AddressPinMap.tsx';
 import {
@@ -311,6 +311,9 @@ interface LojaAppProps {
   >;
   onPcChromeHiddenChange?: (hidden: boolean) => void;
   onOpenFeedback?: () => void;
+  onMarkNotificationsRead?: () => Promise<void>;
+  onDeleteNotification?: (id: number) => Promise<void>;
+  onDeleteAllNotifications?: () => Promise<void>;
 }
 
 const DriverAvatarCard: React.FC<{ entregador: Entregador }> = ({
@@ -415,6 +418,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   onTryLinkStore,
   onPcChromeHiddenChange,
   onOpenFeedback,
+  onMarkNotificationsRead,
+  onDeleteNotification,
+  onDeleteAllNotifications,
 }) => {
   const emailMatchedLoja = useMemo(() => {
     const norm = String(userEmail ?? '').trim().toLowerCase();
@@ -4180,7 +4186,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         aria-label="Menu da Loja"
         className={`hidden ${
           pcSidebarCollapsed ? 'lg:hidden' : 'lg:flex'
-        } lg:flex-col lg:w-64 xl:w-[272px] lg:shrink-0 lg:sticky lg:top-[56px] lg:h-[calc(100vh-56px)] bg-gradient-to-b from-[#FF6A00] via-[#F25C00] to-[#D94A00] text-white shadow-xl z-20`}
+        } lg:flex-col lg:w-64 xl:w-[272px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-gradient-to-b from-[#FF6A00] via-[#F25C00] to-[#D94A00] text-white shadow-xl z-20`}
       >
         <div className="px-4 py-4 border-b border-white/20 flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/30 p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
@@ -4365,11 +4371,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       )}
       {activeSection === 'home' ? (
         <div
-          className={`relative min-h-[calc(100vh-56px)] ${
-            pcSidebarCollapsed
-              ? 'lg:min-h-screen'
-              : 'lg:min-h-[calc(100vh-56px)]'
-          } overflow-hidden bg-gradient-to-b from-[#FFE6D1] via-[#FFF4EA] to-[#FFEDE0] lg:bg-none lg:bg-[#23140B]`}
+          className="relative min-h-[calc(100vh-56px)] lg:min-h-screen overflow-hidden bg-gradient-to-b from-[#FFE6D1] via-[#FFF4EA] to-[#FFEDE0] lg:bg-none lg:bg-[#23140B]"
         >
           {/* Imagem representativa de fundo no celular (delivery / lanche / moto) */}
           <div
@@ -4406,11 +4408,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           </div>
 
           <div
-            className={`relative z-10 pb-8 ${
-              pcSidebarCollapsed
-                ? 'lg:min-h-screen'
-                : 'lg:min-h-[calc(100vh-56px)]'
-            } lg:flex lg:flex-col lg:justify-between lg:pt-6 lg:pb-6 lg:pr-8 xl:pr-10 ${
+            className={`relative z-10 pb-8 lg:min-h-screen lg:flex lg:flex-col lg:justify-between lg:pt-6 lg:pb-6 lg:pr-8 xl:pr-10 ${
               pcSidebarCollapsed ? 'lg:pl-14' : 'lg:pl-8 xl:pl-10'
             }`}
           >
@@ -4535,12 +4533,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             <div className="max-w-5xl lg:max-w-none mx-auto px-3.5 sm:px-6 lg:px-0 pt-4 sm:pt-5 lg:pt-0 space-y-4 lg:space-y-0 lg:flex-1 lg:flex lg:flex-col lg:justify-between lg:gap-8 w-full overflow-x-clip">
               {/* Versão PC: Status direto sobre a imagem quando aberta | Alerta elegante "Loja Fechada" sobre a imagem quando pausada */}
               {loja.ativa ? (
-                <div className="hidden lg:block space-y-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
+                <div className="hidden lg:block space-y-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)] relative z-30">
                   <div
                     data-inactivity-control="true"
                     className="flex items-center justify-between gap-4 min-w-0"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1 flex-wrap">
                       <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/95 px-2.5 py-1 text-xs font-extrabold tracking-tight text-white shadow-md shadow-black/25 whitespace-nowrap shrink-0">
                         <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
                         Loja Aberta
@@ -4604,7 +4602,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               )
                             )
                           )}
-                          className="w-28 xl:w-40 h-1.5 rounded-full bg-white/30 backdrop-blur-xs overflow-hidden shadow-inner"
+                          className="w-48 xl:w-80 2xl:w-96 h-1.5 rounded-full bg-white/30 backdrop-blur-xs overflow-hidden shadow-inner"
                         >
                           <div
                             className={`h-full w-full rounded-full bg-gradient-to-r from-[#FF9933] to-[#FF5E00] origin-left transition-transform duration-300 ease-linear ${
@@ -4647,15 +4645,33 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handlePauseLoja()}
-                      className="shrink-0 h-10 px-5 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-xl shadow-black/30 bg-white/95 hover:bg-red-50 text-red-600 border border-white/80"
-                    >
-                      <PauseCircle className="w-4 h-4 text-red-600 shrink-0" />
-                      <span>PAUSAR LOJA</span>
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <GfoodBellAndMenu
+                        portal="LOJA"
+                        targetId={loja.id}
+                        notificacoes={data.notificacoes ?? []}
+                        cupons={data.cupons ?? []}
+                        hideMenu
+                        blinkWhenUnread
+                        bellButtonClassName="bg-black/40 hover:bg-black/60 border border-white/30 text-white shadow-xl shadow-black/25"
+                        onMarkNotificationsRead={
+                          onMarkNotificationsRead ?? (async () => {})
+                        }
+                        onDeleteNotification={onDeleteNotification}
+                        onDeleteAllNotifications={onDeleteAllNotifications}
+                        onSelectMenuAction={() => {}}
+                      />
+
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handlePauseLoja()}
+                        className="shrink-0 h-10 px-5 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-xl shadow-black/30 bg-white/95 hover:bg-red-50 text-red-600 border border-white/80"
+                      >
+                        <PauseCircle className="w-4 h-4 text-red-600 shrink-0" />
+                        <span>PAUSAR LOJA</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5 text-xs text-white/92">
@@ -4691,7 +4707,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="hidden lg:flex items-center justify-between gap-6 rounded-2xl px-6 py-4 bg-white/92 backdrop-blur-md border border-red-200/90 shadow-xl shadow-black/25">
+                <div className="hidden lg:flex items-center justify-between gap-6 rounded-2xl px-6 py-4 bg-white/92 backdrop-blur-md border border-red-200/90 shadow-xl shadow-black/25 relative z-30">
                   <div className="flex items-center gap-4 min-w-0 flex-1">
                     <div className="w-11 h-11 rounded-2xl bg-red-50 border border-red-100 text-red-600 flex items-center justify-center shrink-0">
                       <PauseCircle className="w-5 h-5" />
@@ -4725,15 +4741,33 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleRequestOpenLoja}
-                    className="shrink-0 h-11 px-6 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap bg-gradient-to-r from-[#FF6A00] via-[#FF5E00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white shadow-lg shadow-[#FF6A00]/30"
-                  >
-                    <PlayCircle className="w-4 h-4 text-white shrink-0" />
-                    <span>ABRIR LOJA</span>
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <GfoodBellAndMenu
+                      portal="LOJA"
+                      targetId={loja.id}
+                      notificacoes={data.notificacoes ?? []}
+                      cupons={data.cupons ?? []}
+                      hideMenu
+                      blinkWhenUnread
+                      bellButtonClassName="bg-[#FFF3EA] hover:bg-[#FFE4D1] border border-[#FFD6BA] text-[#E55F00] shadow-xs"
+                      onMarkNotificationsRead={
+                        onMarkNotificationsRead ?? (async () => {})
+                      }
+                      onDeleteNotification={onDeleteNotification}
+                      onDeleteAllNotifications={onDeleteAllNotifications}
+                      onSelectMenuAction={() => {}}
+                    />
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleRequestOpenLoja}
+                      className="shrink-0 h-11 px-6 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap bg-gradient-to-r from-[#FF6A00] via-[#FF5E00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white shadow-lg shadow-[#FF6A00]/30"
+                    >
+                      <PlayCircle className="w-4 h-4 text-white shrink-0" />
+                      <span>ABRIR LOJA</span>
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -5402,9 +5436,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         <>
           {/* Barra Superior de Página Interna */}
           <div
-            className={`sticky top-0 ${
-              pcSidebarCollapsed ? 'lg:top-0' : 'lg:top-[56px]'
-            } z-30 bg-white/95 lg:bg-white/88 backdrop-blur-md border-b border-[#FFD6BA] shadow-2xs`}
+            className="sticky top-0 lg:top-0 z-30 bg-white/95 lg:bg-white/88 backdrop-blur-md border-b border-[#FFD6BA] shadow-2xs"
           >
             <div
               className={`max-w-5xl mx-auto px-3 sm:px-6 h-16 lg:h-14 flex items-center justify-between gap-3 ${

@@ -266,6 +266,10 @@ interface GfoodBellAndMenuProps {
   signOutBlocked?: boolean;
   compact?: boolean;
   hideMenuOnDesktop?: boolean;
+  hideBellOnDesktop?: boolean;
+  hideMenu?: boolean;
+  blinkWhenUnread?: boolean;
+  bellButtonClassName?: string;
   clienteProfile?: {
     nome?: string;
     email?: string;
@@ -322,6 +326,10 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
   signOutBlocked = false,
   compact = false,
   hideMenuOnDesktop = false,
+  hideBellOnDesktop = false,
+  hideMenu = false,
+  blinkWhenUnread = false,
+  bellButtonClassName,
   clienteProfile = null,
   onMarkNotificationsRead,
   onDeleteNotification,
@@ -462,9 +470,13 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
           setConfirmDeleteAll(false);
           setBellOpen((prev) => !prev);
         }}
-        className={`relative bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0 ${
-          compact ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl'
-        }`}
+        className={`${hideBellOnDesktop ? 'lg:hidden ' : ''}relative flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+          blinkWhenUnread && unreadCount > 0
+            ? 'btm-bell-blink text-white border border-white/90'
+            : bellButtonClassName
+            ? bellButtonClassName
+            : 'bg-white/15 hover:bg-white/25 text-white'
+        } ${compact ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl'}`}
       >
         <Bell className={compact ? 'w-4 h-4' : 'w-5 h-5'} />
         {unreadCount > 0 && (
@@ -477,21 +489,23 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
       </button>
 
       {/* Menu 3 Pontinhos */}
-      <button
-        type="button"
-        aria-label="Menu do usuário"
-        title="Menu"
-        onClick={() => {
-          setBellOpen(false);
-          setMapSubmenuOpen(false);
-          setMenuOpen((prev) => !prev);
-        }}
-        className={`${hideMenuOnDesktop ? 'lg:hidden ' : ''}bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0 ${
-          compact ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl'
-        }`}
-      >
-        <MoreVertical className={compact ? 'w-4 h-4' : 'w-5 h-5'} />
-      </button>
+      {!hideMenu && (
+        <button
+          type="button"
+          aria-label="Menu do usuário"
+          title="Menu"
+          onClick={() => {
+            setBellOpen(false);
+            setMapSubmenuOpen(false);
+            setMenuOpen((prev) => !prev);
+          }}
+          className={`${hideMenuOnDesktop ? 'lg:hidden ' : ''}bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0 ${
+            compact ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl'
+          }`}
+        >
+          <MoreVertical className={compact ? 'w-4 h-4' : 'w-5 h-5'} />
+        </button>
+      )}
 
       {/* Popover Sininho */}
       {bellOpen && (
