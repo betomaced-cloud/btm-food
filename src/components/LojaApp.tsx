@@ -4280,7 +4280,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             onClick={openPcSidebar}
             aria-label="Abrir menu lateral"
             title="Passe o mouse para abrir o menu"
-            className="pointer-events-auto absolute top-3 left-2 w-8 h-8 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white shadow-md shadow-[#FF6A00]/35 border border-white/80 inline-flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+            className="pointer-events-auto absolute top-7 left-2 w-8 h-8 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white shadow-md shadow-[#FF6A00]/35 border border-white/80 inline-flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer"
           >
             <MoreVertical className="w-4 h-4 stroke-[2.5]" />
           </button>
@@ -4745,7 +4745,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         cupons={data.cupons ?? []}
                         hideMenu
                         blinkWhenUnread
-                        bellButtonClassName="bg-black/32 hover:bg-black/48 backdrop-blur-md border border-white/28 text-white shadow-lg shadow-black/20"
+                        bellButtonClassName="bg-[rgba(15,15,15,0.55)] hover:bg-[rgba(30,30,30,0.68)] backdrop-blur-[14px] border border-[rgba(255,255,255,0.18)] text-white shadow-lg shadow-black/25"
                         onMarkNotificationsRead={
                           onMarkNotificationsRead ?? (async () => {})
                         }
@@ -4758,9 +4758,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => void handlePauseLoja()}
-                        className="shrink-0 h-10 px-5 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-lg shadow-black/20 bg-white/78 hover:bg-white/92 backdrop-blur-xl text-red-600 border border-white/70"
+                        className="shrink-0 h-10 px-5 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-lg shadow-black/25 bg-[rgba(15,15,15,0.55)] hover:bg-[rgba(30,30,30,0.68)] backdrop-blur-[14px] text-white border border-[rgba(255,255,255,0.18)]"
                       >
-                        <PauseCircle className="w-4 h-4 text-red-600 shrink-0" />
+                        <PauseCircle className="w-4 h-4 text-[#FF7A00] shrink-0" />
                         <span>PAUSAR LOJA</span>
                       </button>
 
