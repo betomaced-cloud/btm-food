@@ -4294,9 +4294,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         onMouseLeave={scheduleClosePcSidebar}
         className={`hidden ${
           pcSidebarCollapsed ? 'lg:hidden' : 'lg:flex'
-        } lg:flex-col lg:w-64 xl:w-[272px] lg:fixed lg:top-0 lg:left-0 lg:bottom-0 lg:h-screen bg-gradient-to-b from-[#FF6A00] via-[#F25C00] to-[#D94A00] text-white shadow-2xl shadow-black/35 z-40`}
+        } lg:flex-col lg:w-64 xl:w-[272px] lg:fixed lg:top-0 lg:left-0 lg:bottom-0 lg:h-screen bg-[rgba(120,45,0,0.55)] backdrop-blur-[16px] border-r border-[rgba(255,255,255,0.15)] text-white shadow-2xl shadow-black/35 z-40`}
       >
-        <div className="px-4 py-4 border-b border-white/20 flex items-center gap-3">
+        <div className="px-4 py-4 border-b border-[rgba(255,255,255,0.15)] flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/30 p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
             {isSafeImageSrc(loja.imagemUrl) ? (
               <img
@@ -4316,7 +4316,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             <p className="text-sm font-extrabold text-white truncate leading-tight">
               {loja.nome}
             </p>
-            <p className="text-[11px] font-medium text-white/90 truncate mt-0.5">
+            <p className="text-[11px] font-medium text-white/70 truncate mt-0.5">
               {loja.cidade?.trim() || 'Menu da Loja'} ·{' '}
               {loja.ativa ? 'Online' : 'Pausada'}
             </p>
@@ -4421,10 +4421,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               key={item.key}
               type="button"
               onClick={item.onClick}
-              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-extrabold text-left transition-colors whitespace-nowrap cursor-pointer ${
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-extrabold text-left transition-colors duration-200 whitespace-nowrap cursor-pointer border ${
                 item.active
-                  ? 'bg-[#C24A00] text-white ring-1 ring-white/80 shadow-xs'
-                  : 'text-white/95 hover:bg-white/15 hover:text-white'
+                  ? 'bg-[rgba(255,255,255,0.18)] border-[rgba(255,255,255,0.3)] text-white shadow-xs'
+                  : 'border-transparent text-white hover:bg-[rgba(255,255,255,0.10)] hover:text-white'
               }`}
             >
               {item.icon}
@@ -4442,13 +4442,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         </nav>
 
         {onSignOut && (
-          <div className="p-3 border-t border-white/20 shrink-0">
+          <div className="p-3 border-t border-[rgba(255,255,255,0.15)] shrink-0">
             <button
               type="button"
               onClick={() => void onSignOut()}
-              className="w-full h-10 px-3 rounded-xl bg-white hover:bg-red-50 text-red-600 text-xs font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
+              className="w-full h-10 px-3 rounded-xl bg-[rgba(255,255,255,0.12)] hover:bg-[rgba(255,255,255,0.20)] border border-[rgba(255,255,255,0.18)] text-white text-xs font-extrabold flex items-center justify-center gap-2 transition-colors duration-200 cursor-pointer"
             >
-              <LogOut className="w-4 h-4 text-red-600 shrink-0" />
+              <LogOut className="w-4 h-4 text-white shrink-0" />
               <span>Sair</span>
             </button>
           </div>
