@@ -1,11 +1,11 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-BqoMJZv8.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-BUD3lQvv.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-Fa7lu6-S.js","assets/vendor-icons-CWGYxHAT.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-BFD4FRZv.js","assets/ClienteAvatar-DCNKfgIV.js","assets/vendor-react-D2INy1bo.js","assets/vendor-maps-Dpyz2Inr.js","assets/preload-helper-BhofnfyO.js","assets/firebase-nxQG3j79.js","assets/financeiro-repasses-db-vPruk1mh.js","assets/LojaApp-D8xFK-ra.js","assets/native-camera-C-JU5rZL.js","assets/EmailVerificationModal-Dd0_8wZS.js","assets/ClienteApp-CKLZrm5z.js","assets/SupportRobotChat--niwSsof.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-BiNGZFxw.js","assets/EntregadorFaceGate-DZ_ZtpvE.js","assets/FaceCameraCapture-BOojHS8f.js","assets/EntregadorEmailGate-DY-Yer8b.js","assets/SignatureReviewGate-CIhyo5ZQ.js","assets/SupportModal-DxEPj0Rx.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-DNaATv4K.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-BUD3lQvv.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-COwuUotf.js","assets/vendor-icons-CWGYxHAT.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-BFD4FRZv.js","assets/ClienteAvatar-DCNKfgIV.js","assets/vendor-react-D2INy1bo.js","assets/vendor-maps-Dpyz2Inr.js","assets/preload-helper-BhofnfyO.js","assets/firebase-NJ3-ie6g.js","assets/financeiro-repasses-db-D0jKutHL.js","assets/LojaApp-9EiSqzob.js","assets/native-camera-BlpM1YV5.js","assets/EmailVerificationModal-_yZrZtgU.js","assets/ClienteApp-gXpzVLlu.js","assets/SupportRobotChat-x1-LFhRx.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-1IJ7Dw4I.js","assets/EntregadorFaceGate--6r2QGVy.js","assets/FaceCameraCapture-BHdhvs69.js","assets/EntregadorEmailGate-Bp0FEGRb.js","assets/SignatureReviewGate-COxMB-kP.js","assets/SupportModal-BBy3QTPC.js"])))=>i.map(i=>d[i]);
 import { i as __toESM, n as __exportAll } from "./rolldown-runtime-BtDSRbSq.js";
 import { n as require_client, t as require_jsx_runtime } from "./vendor-react-D2INy1bo.js";
 import { A as Star, Cn as ChevronRight, Ct as LoaderCircle, Dn as Check, Dt as KeyRound, F as ShieldAlert, Ft as Headphones, H as RefreshCw, I as Settings, In as Bot, Kn as ArrowLeft, Kt as Eye, L as Send, Ln as Bike, Mt as House, N as ShoppingBag, O as Sun, On as CheckCheck, P as ShieldCheck, Qt as Download, R as Search, Rn as Bell, Sn as ChevronUp, St as LocateFixed, Tn as ChevronDown, Tt as LayoutDashboard, Ut as FileText, Xn as require_react, Yt as EllipsisVertical, _t as LogOut, bn as CircleCheck, ct as MessageSquareHeart, gn as CircleQuestionMark, gt as Mail, h as User, hn as ClipboardList, ht as MapPinOff, i as Wrench, k as Store, lt as MessageCircle, mn as Clock, mt as MapPin, ot as MessageSquare, p as UtensilsCrossed, pt as Map$1, qt as EyeOff, r as X, rn as CreditCard, tn as Crosshair, tt as Navigation, un as CloudRain, wn as ChevronLeft, x as TriangleAlert, xn as CircleAlert, y as Upload, yt as Lock, zn as BellRing } from "./vendor-icons-CWGYxHAT.js";
 import { t as __vitePreload } from "./preload-helper-BhofnfyO.js";
 import { c as APIProvider, d as require_react_dom, i as RenderingType, l as useApiLoadingStatus, o as useMap, r as Map$2, s as APILoadingStatus, t as AdvancedMarker } from "./vendor-maps-Dpyz2Inr.js";
 import { A as confirmPasswordReset, B as reauthenticateWithCredential, C as serverTimestamp, E as applyActionCode, F as getRedirectResult, G as signInWithPopup, H as sendPasswordResetEmail, J as updatePassword, K as signInWithRedirect, M as fetchSignInMethodsForEmail, N as getAdditionalUserInfo, P as getAuth, Q as initializeApp, T as GoogleAuthProvider, U as signInWithCredential, V as sendEmailVerification, W as signInWithEmailAndPassword, X as verifyPasswordResetCode, Y as updateProfile, Z as getApps, _ as writeBatch, a as getDoc, c as limit, d as orderBy, f as query, g as where, h as updateDoc, i as deleteDoc, j as createUserWithEmailAndPassword, m as setDoc, p as runTransaction, q as signOut, r as addDoc, s as getDocs, u as onSnapshot, v as collection, w as EmailAuthProvider, y as doc, z as onAuthStateChanged } from "./vendor-firebase-wIoBt0Tk.js";
-import { a as app, c as db, d as handleFirestoreError, f as compactOrderMpPaymentsForStorage, h as firebase_applet_config_default, i as OperationType, m as toFriendlyClientError, n as FIREBASE_DATABASE_ID, o as auth, p as isFirebaseSdkError, r as FIREBASE_PROJECT_ID, s as buildFirestoreErrorInfo, t as FIREBASE_API_KEY, u as getFirebaseMessagingSafe } from "./firebase-nxQG3j79.js";
+import { a as app, c as db, d as handleFirestoreError, f as compactOrderMpPaymentsForStorage, h as firebase_applet_config_default, i as OperationType, m as toFriendlyClientError, n as FIREBASE_DATABASE_ID, o as auth, p as isFirebaseSdkError, r as FIREBASE_PROJECT_ID, s as buildFirestoreErrorInfo, t as FIREBASE_API_KEY, u as getFirebaseMessagingSafe } from "./firebase-NJ3-ie6g.js";
 import { At as getAvailableDriversForStore, Cn as orderBatchDeliveriesByProximity, D as DRIVER_GPS_STORE_BLOCKED_MSG, E as DRIVER_GPS_CUSTOMER_BLOCKED_MSG, En as parseCaixaMovimentacoes, Fn as sanitizeLojaHorariosSemana, Ft as getDriverVehicleDisplayLabel, G as STORE_CATEGORY_PRESETS, Gn as getEffectiveDriverStatus, Gt as getPedidoSettledPartyDeltas, Hn as validateStrongPassword, Ht as getPedidoCashDueCents, In as setMoneyValuesHidden, J as TERMS_CONFIG_KEY_ENTREGADOR, K as STORE_WAIT_FEE_MAX_CENTS, Kt as getPlatformPixConfig, L as LOJA_LOCKED_BY_DRIVER_ERROR, Ln as stripDocumentDigits, Lt as getEffectiveLojaCoverageKm, M as GIFT_CARDS_CONFIG_KEY, Mn as parseGfoodPlatformRules, Nn as parseGiftCardsBtm, On as parseCaixaResetAtMs, Ot as fromCents, Pn as resolveTermsClauses, Pt as getDriverActiveBatchOrders, Q as areSameCity, Rn as toCents, Sn as normalizeVehicleCoverageKm, St as formatDateTime, Tn as parseCaixaAjusteFinanceiro, U as ORDER_MP_PAYMENTS_CONFIG_KEY, Ut as getPedidoEffectiveTotalCents, Vt as getPedidoCaixaInflowCents, Wt as getPedidoRefundEligibility, X as WALLET_TOPUPS_CONFIG_KEY, Xt as hasConfiguredLojaSchedule, Y as TERMS_CONFIG_KEY_LOJA, Yn as isValidNonZeroCoords, Z as applySignedDeltaToReceberDevedor, Zt as haversineKm, _n as maskCpfOrCnpj, _t as formatBRL, a as AVISO_RESPONSABILIDADE_CLIMA, an as isPedidoDriverCashPending, at as calculateOrderPricing, b as CAIXA_RESET_AT_CONFIG_KEY, bn as normalizeOptionalCoverageKm, c as BTMFOOD_ICON_CLIENTE_URL, ct as canClienteCancelPedido, d as BTMFOOD_LOGO_URL, dt as computeCaixaFinancialSnapshot, en as isEmailLikePixKey, et as buildLojaInactivityPauseReason, fn as isValidCpf, ft as computeCardInstallmentDetails, g as BTMFOOD_TERMO_LOJA, gn as maskCpf, gt as evaluatePedidoTravado, h as BTMFOOD_TERMO_ENTREGADOR, hn as isWithinLojaSchedule, ht as evaluateOrderWeightRules, i as ATENDIMENTO_SALDO_MOVS_CONFIG_KEY, in as isPedidoConfirmedPaid, j as DRIVER_VEHICLE_REQUESTS_CONFIG_KEY, jn as parseDriverVehicleChangeRequests, k as DRIVER_SIGNUP_VEHICLE_OPTIONS, kn as parseDeliveryPricingRules, kt as generateRandomBtmPixKey, l as BTMFOOD_ICON_ENTREGADOR_URL, lt as canDriverAcceptBatchOrder, m as BTMFOOD_TERMO_CLIENTE, mn as isValidEmail, mt as didPedidoReceiveOnlinePayment, nt as calculateBatchAdditionalOrderPayout, o as BLOCKED_DELIVERED_CANCEL_LOG, on as isPedidoLockedByAppDriver, pn as isValidCpfOrCnpj, q as TERMS_CONFIG_KEY_CLIENTE, qn as isDriverHeartbeatFresh, qt as getProximityDispatchQueue, r as ALEGRE_ES_CENTER, rn as isOwnerBypassEmail, s as BTMFOOD_ICON_ADM_URL, st as calculateStoreWaitFee, tt as calculateAgeFromBirthDate, u as BTMFOOD_ICON_LOJA_URL, un as isSecondaryBatchPedido, ut as clampLojaInactivityMinutes, v as CAIXA_MOVIMENTACOES_CONFIG_KEY, vt as formatCaixaFormaFromPedido, wn as parseAtendimentoSaldoMovs, xt as formatClimaDeclaracaoLabel, yn as normalizeDriverVehicleType, zn as validateAdultBirthDate } from "./btm-BUD3lQvv.js";
 import { t as ClienteAvatar } from "./ClienteAvatar-DCNKfgIV.js";
 // \0vite/modulepreload-polyfill.js
@@ -550,7 +550,7 @@ var SystemBarsPluginWeb = class extends WebPlugin {
 };
 registerPlugin("SystemBars", { web: () => new SystemBarsPluginWeb() });
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-DgXyx76Z.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-LKUL96fj.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -679,9 +679,9 @@ async function sendFirebaseEmailVerificationLink(fbUser) {
 	}
 }
 // node_modules/@capacitor/app/dist/esm/index.js
-var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-SW8gvfMq.js").then((m) => new m.AppWeb()), []) });
+var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-D8mvj6b7.js").then((m) => new m.AppWeb()), []) });
 // node_modules/@capacitor/browser/dist/esm/index.js
-var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-NRHU6sxX.js").then((m) => new m.BrowserWeb()), []) });
+var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-BU6CQ77U.js").then((m) => new m.BrowserWeb()), []) });
 var NATIVE_AUTH_CALLBACK_URL = `com.btmfood.cliente://auth-callback`;
 var PUBLIC_BRIDGE_ORIGIN = "https://btmfood.com.br";
 var BRIDGE_QUERY_FLAG = "native_google_auth";
@@ -2125,7 +2125,7 @@ async function loadBootstrapFromFirestore(portalHint, targetId) {
 				curUid ? getDocs(query(collection(db, "chamadosSuporte"), where("uid", "==", curUid), limit(100))) : Promise.resolve(null),
 				getDocs(query(collection(db, "notificacoes"), where("portal", "==", "ALL"), limit(100))),
 				resolvedTargetId ? getDocs(query(collection(db, "notificacoes"), where("targetId", "==", resolvedTargetId), limit(100))) : Promise.resolve(null),
-				...curUid ? [getDocs(query(collection(db, "pedidoMensagens"), where(effectivePortal === "LOJA" ? "lojaUid" : effectivePortal === "ENTREGADOR" ? "entregadorUid" : "clienteUid", "==", curUid), limit(200))), getDocs(query(collection(db, "pedidoMensagens"), where("remetenteUid", "==", curUid), limit(200)))] : []
+				...curUid ? [getDocs(query(collection(db, "pedidoMensagens"), where(effectivePortal === "LOJA" ? isColabPedidoSession && resolvedTargetId ? "lojaId" : "lojaUid" : effectivePortal === "ENTREGADOR" ? "entregadorUid" : "clienteUid", "==", effectivePortal === "LOJA" && isColabPedidoSession && resolvedTargetId ? resolvedTargetId : curUid), limit(200))), getDocs(query(collection(db, "pedidoMensagens"), where("remetenteUid", "==", curUid), limit(200)))] : []
 			]);
 			const supRes = scopedAuxResults[0];
 			if (supRes?.status === "fulfilled" && supRes.value) bootstrap.chamadosSuporte = mapCollectionDocs(supRes.value.docs);
@@ -5744,6 +5744,7 @@ async function resolveCallerAuthContext(forceRefresh = false) {
 	const ownedLojaIds = /* @__PURE__ */ new Set();
 	for (const l of lojas) if (matchesCallerIdentity(l, uid, email)) ownedLojaIds.add(Number(l.id));
 	let colaboradorLojaId = null;
+	let colabAuthReadFailed = false;
 	if (uid && email.endsWith(".loja-colab@portal.btmfood.app")) try {
 		const colabAuthSnap = await getDoc(doc(db, "loja_colaborador_auth", uid));
 		if (colabAuthSnap.exists()) {
@@ -5751,7 +5752,13 @@ async function resolveCallerAuthContext(forceRefresh = false) {
 			const cid = Number(colabAuthData.lojaId);
 			if (colabAuthData.ativo === true && Number.isFinite(cid) && cid > 0) colaboradorLojaId = cid;
 		}
-	} catch {
+	} catch (err) {
+		colabAuthReadFailed = true;
+		console.error("Erro ao verificar vínculo do colaborador (loja_colaborador_auth):", JSON.stringify({
+			uid,
+			email,
+			error: err instanceof Error ? err.message : String(err)
+		}));
 		colaboradorLojaId = null;
 	}
 	const ownedEntregadorIds = /* @__PURE__ */ new Set();
@@ -5769,7 +5776,7 @@ async function resolveCallerAuthContext(forceRefresh = false) {
 		ownedEntregadorIds,
 		ownedClienteIds
 	};
-	cachedCallerAuth = {
+	if (!colabAuthReadFailed) cachedCallerAuth = {
 		key: cacheKey,
 		expiresAt: Date.now() + 8e3,
 		ctx
@@ -8716,14 +8723,20 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		const caller = await resolveCallerAuthContext();
 		const isOwnerOrAdm = caller.isAdm || caller.ownedLojaIds.has(id);
 		const isActiveColabForLoja = caller.colaboradorLojaId === id;
-		if (!caller.authenticated || !isOwnerOrAdm && !isActiveColabForLoja) throw new Error("Acesso negado: você só pode editar a sua própria loja.");
+		if (!caller.authenticated || !isOwnerOrAdm && !isActiveColabForLoja) {
+			if (caller.colaboradorLojaId !== null && caller.colaboradorLojaId !== id) throw new Error("Você não tem permissão para alterar outra loja.");
+			throw new Error("Você não tem permissão para alterar os dados desta loja.");
+		}
 		const found = await findDocById("lojas", id);
 		if (!found) throw new Error("Loja não encontrada.");
 		const patch = stripUndefined({ ...body });
 		if (!isOwnerOrAdm && isActiveColabForLoja) {
 			const allowedColabKeys = /* @__PURE__ */ new Set([
 				"ativa",
+				"abertaEm",
 				"abertaForaDoHorario",
+				"climaDeclarado",
+				"climaDeclaradoEm",
 				"online",
 				"onlineHeartbeatMs",
 				"inatividadeMinutos",
@@ -8736,7 +8749,13 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 				"categoriasCardapio",
 				"updatedAt"
 			]);
-			for (const k of Object.keys(patch)) if (!allowedColabKeys.has(k)) delete patch[k];
+			const incomingKeys = Object.keys(patch);
+			let removedDisallowed = false;
+			for (const k of incomingKeys) if (!allowedColabKeys.has(k)) {
+				removedDisallowed = true;
+				delete patch[k];
+			}
+			if (removedDisallowed && Object.keys(patch).length === 0) throw new Error("Você não tem permissão para alterar os dados cadastrais ou financeiros da loja.");
 		}
 		delete patch.senha;
 		delete patch.pin;
@@ -10152,7 +10171,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		const reqPortal = body.portal || "ALL";
 		const reqTargetId = body.targetId ? Number(body.targetId) : null;
 		if (!callerNotif.isAdm) {
-			if (!(reqTargetId !== null && (reqPortal === "CLIENTE" && callerNotif.ownedClienteIds.has(reqTargetId) || reqPortal === "LOJA" && callerNotif.ownedLojaIds.has(reqTargetId) || reqPortal === "ENTREGADOR" && callerNotif.ownedEntregadorIds.has(reqTargetId)))) throw new Error("Apenas administradores podem enviar avisos gerais.");
+			if (!(reqTargetId !== null && (reqPortal === "CLIENTE" && callerNotif.ownedClienteIds.has(reqTargetId) || reqPortal === "LOJA" && (callerNotif.ownedLojaIds.has(reqTargetId) || callerNotif.colaboradorLojaId === reqTargetId) || reqPortal === "ENTREGADOR" && callerNotif.ownedEntregadorIds.has(reqTargetId)))) throw new Error("Apenas administradores podem enviar avisos gerais.");
 		}
 		const id = generateNumericId();
 		const notif = {
@@ -10180,7 +10199,8 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			const ownedIds = /* @__PURE__ */ new Set([
 				...Array.from(callerRead.ownedClienteIds),
 				...Array.from(callerRead.ownedLojaIds),
-				...Array.from(callerRead.ownedEntregadorIds)
+				...Array.from(callerRead.ownedEntregadorIds),
+				...callerRead.colaboradorLojaId ? [callerRead.colaboradorLojaId] : []
 			]);
 			const snaps = await Promise.allSettled([getDocs(query(collection(db, "notificacoes"), where("portal", "==", "ALL"), limit(100))), ...Array.from(ownedIds).map((oid) => getDocs(query(collection(db, "notificacoes"), where("targetId", "==", oid), limit(100))))]);
 			const seenIds = /* @__PURE__ */ new Set();
@@ -10218,7 +10238,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		const found = await findDocById("notificacoes", Number(notifIdMatch[1]));
 		if (found) {
 			const n = found.data;
-			const ownsTarget = n.targetId !== null && n.targetId !== void 0 && (n.portal === "CLIENTE" && callerDelNotif.ownedClienteIds.has(Number(n.targetId)) || n.portal === "LOJA" && callerDelNotif.ownedLojaIds.has(Number(n.targetId)) || n.portal === "ENTREGADOR" && callerDelNotif.ownedEntregadorIds.has(Number(n.targetId)));
+			const ownsTarget = n.targetId !== null && n.targetId !== void 0 && (n.portal === "CLIENTE" && callerDelNotif.ownedClienteIds.has(Number(n.targetId)) || n.portal === "LOJA" && (callerDelNotif.ownedLojaIds.has(Number(n.targetId)) || callerDelNotif.colaboradorLojaId === Number(n.targetId)) || n.portal === "ENTREGADOR" && callerDelNotif.ownedEntregadorIds.has(Number(n.targetId)));
 			if (callerDelNotif.isAdm || ownsTarget) await removeDoc("notificacoes", found.docId);
 			else if (n.portal === "ALL") await putDoc("notificacoes", found.docId, { lida: true });
 		}
@@ -10234,7 +10254,8 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			const ownedIds = /* @__PURE__ */ new Set([
 				...Array.from(callerDelAll.ownedClienteIds),
 				...Array.from(callerDelAll.ownedLojaIds),
-				...Array.from(callerDelAll.ownedEntregadorIds)
+				...Array.from(callerDelAll.ownedEntregadorIds),
+				...callerDelAll.colaboradorLojaId ? [callerDelAll.colaboradorLojaId] : []
 			]);
 			const snaps = await Promise.allSettled(Array.from(ownedIds).map((oid) => getDocs(query(collection(db, "notificacoes"), where("targetId", "==", oid), limit(100)))));
 			const seenIds = /* @__PURE__ */ new Set();
@@ -10260,7 +10281,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			if (callerDelAll.isAdm) {
 				batch.delete(doc(db, "notificacoes", String(n.id)));
 				count += 1;
-			} else if (n.targetId !== null && n.targetId !== void 0 && (n.portal === "CLIENTE" && callerDelAll.ownedClienteIds.has(Number(n.targetId)) || n.portal === "LOJA" && callerDelAll.ownedLojaIds.has(Number(n.targetId)) || n.portal === "ENTREGADOR" && callerDelAll.ownedEntregadorIds.has(Number(n.targetId)))) {
+			} else if (n.targetId !== null && n.targetId !== void 0 && (n.portal === "CLIENTE" && callerDelAll.ownedClienteIds.has(Number(n.targetId)) || n.portal === "LOJA" && (callerDelAll.ownedLojaIds.has(Number(n.targetId)) || callerDelAll.colaboradorLojaId === Number(n.targetId)) || n.portal === "ENTREGADOR" && callerDelAll.ownedEntregadorIds.has(Number(n.targetId)))) {
 				batch.delete(doc(db, "notificacoes", String(n.id)));
 				count += 1;
 			}
@@ -12503,6 +12524,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 				remetenteUid: auth.currentUser?.uid?.trim() || "",
 				clienteUid: pedido.clienteUid ? String(pedido.clienteUid).trim() : null,
 				lojaUid: pedido.lojaUid ? String(pedido.lojaUid).trim() : null,
+				lojaId: Number.isFinite(Number(pedido.lojaId)) ? Number(pedido.lojaId) : null,
 				entregadorUid: pedido.entregadorUid ? String(pedido.entregadorUid).trim() : null,
 				mensagem: cleanMsg.slice(0, 1e3),
 				createdAt: nowIso()
@@ -13011,7 +13033,7 @@ async function prefetchDeliveryOfflinePackage(params) {
 	const task = (async () => {
 		try {
 			const { prefetchDeliveryCorridorMapAndRoutes } = await __vitePreload(async () => {
-				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-BqoMJZv8.js").then((n) => n.p);
+				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-DNaATv4K.js").then((n) => n.p);
 				return { prefetchDeliveryCorridorMapAndRoutes };
 			}, __vite__mapDeps([0,1,2]));
 			const result = await prefetchDeliveryCorridorMapAndRoutes({
@@ -22130,16 +22152,16 @@ function resolveDriverEmailByPhone(phone) {
 		return null;
 	}
 }
-var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-Fa7lu6-S.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14,15])));
-var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-D8xFK-ra.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
-var LojaPublicWelcomeScreen = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-D8xFK-ra.js").then((m) => ({ default: m.LojaPublicWelcomeScreen })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
-var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-CKLZrm5z.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([19,1,6,10,11,12,9,2,14,4,13,0,8,18,20,21])));
-var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-BiNGZFxw.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([22,1,6,2,7,8,14,4,13,0,18,11,12,10,17,21])));
-var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-DZ_ZtpvE.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([23,1,6,2,24,17,11,12])));
-var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-DY-Yer8b.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([25,1,6,11,12])));
-var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-BOojHS8f.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([24,1,6,17,11,12])));
-var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-CIhyo5ZQ.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([26,1,6,2,11,12])));
-var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-DxEPj0Rx.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([27,1,6,20,2,11,12])));
+var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-COwuUotf.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14,15])));
+var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-9EiSqzob.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
+var LojaPublicWelcomeScreen = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-9EiSqzob.js").then((m) => ({ default: m.LojaPublicWelcomeScreen })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
+var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-gXpzVLlu.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([19,1,6,10,11,12,9,2,14,4,13,0,8,18,20,21])));
+var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-1IJ7Dw4I.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([22,1,6,2,7,8,14,4,13,0,18,11,12,10,17,21])));
+var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate--6r2QGVy.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([23,1,6,2,24,17,11,12])));
+var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-Bp0FEGRb.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([25,1,6,11,12])));
+var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-BHdhvs69.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([24,1,6,17,11,12])));
+var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-COxMB-kP.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([26,1,6,2,11,12])));
+var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-BBy3QTPC.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([27,1,6,20,2,11,12])));
 var PORTAL_ENTRIES = [
 	{
 		id: "CLIENTE",
@@ -24221,7 +24243,7 @@ var BtmfoodWorkspace = () => {
 	]);
 	const handleToggleLoja = (0, import_react.useCallback)(async (id, ativa, climaDeclarado, options) => {
 		const toastMessage = ativa ? options?.abertaForaDoHorario ? "Loja aberta fora do horário normal!" : climaDeclarado === "MAU_TEMPO" ? "Loja aberta com aviso de MAU TEMPO sincronizado!" : "Loja aberta com tempo registrado!" : options?.pausaMotivo || "Loja pausada!";
-		await runAction(() => apiFetch(`/api/lojas/${id}`, {
+		const res = await runAction(() => apiFetch(`/api/lojas/${id}`, {
 			method: "PATCH",
 			body: JSON.stringify({
 				ativa,
@@ -24232,6 +24254,7 @@ var BtmfoodWorkspace = () => {
 				...options?.inatividadeAteMs !== void 0 ? { inatividadeAteMs: options.inatividadeAteMs } : {}
 			})
 		}), toastMessage);
+		return Boolean(res);
 	}, [runAction, apiFetch]);
 	const prevTerminalOrderStatusesRef = (0, import_react.useRef)(/* @__PURE__ */ new Map());
 	(0, import_react.useEffect)(() => {

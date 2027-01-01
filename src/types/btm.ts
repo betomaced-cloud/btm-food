@@ -864,6 +864,7 @@ export interface PedidoMensagem {
   remetenteUid?: string;
   clienteUid?: string | null;
   lojaUid?: string | null;
+  lojaId?: number | null;
   entregadorUid?: string | null;
   mensagem: string;
   createdAt: string;

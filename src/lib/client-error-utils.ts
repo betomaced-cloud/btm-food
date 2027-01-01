@@ -77,7 +77,18 @@ export function toFriendlyClientError(
     lower.includes('permission_denied') ||
     lower.includes('insufficient permissions')
   ) {
-    return 'Não foi possível concluir o pagamento por uma falha temporária de permissão na sua sessão. Atualize a página ou entre novamente na sua conta e tente outra vez.';
+    if (
+      rawMsg.toLowerCase().includes('você não tem permissão') ||
+      rawMsg.toLowerCase().includes('acesso negado')
+    ) {
+      return rawMsg;
+    }
+    const isPaymentContext = /pagamento|pagar|checkout|pix|cartao|cartão/i.test(
+      `${context || ''} ${fallback}`
+    );
+    return isPaymentContext
+      ? 'Você não tem permissão para concluir este pagamento agora. Atualize a página ou entre novamente na sua conta.'
+      : 'Você não tem permissão para realizar esta ação.';
   }
 
   if (

@@ -1078,12 +1078,16 @@ export async function loadBootstrapFromFirestore(
                   collection(db, 'pedidoMensagens'),
                   where(
                     effectivePortal === 'LOJA'
-                      ? 'lojaUid'
+                      ? isColabPedidoSession && resolvedTargetId
+                        ? 'lojaId'
+                        : 'lojaUid'
                       : effectivePortal === 'ENTREGADOR'
                       ? 'entregadorUid'
                       : 'clienteUid',
                     '==',
-                    curUid
+                    effectivePortal === 'LOJA' && isColabPedidoSession && resolvedTargetId
+                      ? resolvedTargetId
+                      : curUid
                   ),
                   limit(200)
                 )

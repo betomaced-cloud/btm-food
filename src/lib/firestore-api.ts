@@ -2361,6 +2361,7 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
     if (matchesCallerIdentity(l, uid, email)) ownedLojaIds.add(Number(l.id));
   }
   let colaboradorLojaId: number | null = null;
+  let colabAuthReadFailed = false;
   if (uid && email.endsWith('.loja-colab@portal.btmfood.app')) {
     try {
       const colabAuthSnap = await getDoc(doc(db, 'loja_colaborador_auth', uid));
@@ -2374,7 +2375,12 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
           colaboradorLojaId = cid;
         }
       }
-    } catch {
+    } catch (err) {
+      colabAuthReadFailed = true;
+      console.error(
+        'Erro ao verificar vínculo do colaborador (loja_colaborador_auth):',
+        JSON.stringify({ uid, email, error: err instanceof Error ? err.message : String(err) })
+      );
       colaboradorLojaId = null;
     }
   }
@@ -2399,11 +2405,13 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
     ownedClienteIds,
   };
 
-  cachedCallerAuth = {
-    key: cacheKey,
-    expiresAt: Date.now() + 8000,
-    ctx,
-  };
+  if (!colabAuthReadFailed) {
+    cachedCallerAuth = {
+      key: cacheKey,
+      expiresAt: Date.now() + 8000,
+      ctx,
+    };
+  }
   return ctx;
 }
 
@@ -7166,7 +7174,10 @@ export async function executeFirestoreApi<T = unknown>(
     const isOwnerOrAdm = caller.isAdm || caller.ownedLojaIds.has(id);
     const isActiveColabForLoja = caller.colaboradorLojaId === id;
     if (!caller.authenticated || (!isOwnerOrAdm && !isActiveColabForLoja)) {
-      throw new Error('Acesso negado: você só pode editar a sua própria loja.');
+      if (caller.colaboradorLojaId !== null && caller.colaboradorLojaId !== id) {
+        throw new Error('Você não tem permissão para alterar outra loja.');
+      }
+      throw new Error('Você não tem permissão para alterar os dados desta loja.');
     }
     const found = await findDocById<Loja>('lojas', id);
     if (!found) throw new Error('Loja não encontrada.');
@@ -7174,7 +7185,10 @@ export async function executeFirestoreApi<T = unknown>(
     if (!isOwnerOrAdm && isActiveColabForLoja) {
       const allowedColabKeys = new Set([
         'ativa',
+        'abertaEm',
         'abertaForaDoHorario',
+        'climaDeclarado',
+        'climaDeclaradoEm',
         'online',
         'onlineHeartbeatMs',
         'inatividadeMinutos',
@@ -7187,10 +7201,18 @@ export async function executeFirestoreApi<T = unknown>(
         'categoriasCardapio',
         'updatedAt',
       ]);
-      for (const k of Object.keys(patch)) {
+      const incomingKeys = Object.keys(patch);
+      let removedDisallowed = false;
+      for (const k of incomingKeys) {
         if (!allowedColabKeys.has(k)) {
+          removedDisallowed = true;
           delete patch[k];
         }
+      }
+      if (removedDisallowed && Object.keys(patch).length === 0) {
+        throw new Error(
+          'Você não tem permissão para alterar os dados cadastrais ou financeiros da loja.'
+        );
       }
     }
     delete patch.senha;
@@ -9227,7 +9249,9 @@ export async function executeFirestoreApi<T = unknown>(
       const ownsTarget =
         reqTargetId !== null &&
         ((reqPortal === 'CLIENTE' && callerNotif.ownedClienteIds.has(reqTargetId)) ||
-          (reqPortal === 'LOJA' && callerNotif.ownedLojaIds.has(reqTargetId)) ||
+          (reqPortal === 'LOJA' &&
+            (callerNotif.ownedLojaIds.has(reqTargetId) ||
+              callerNotif.colaboradorLojaId === reqTargetId)) ||
           (reqPortal === 'ENTREGADOR' && callerNotif.ownedEntregadorIds.has(reqTargetId)));
       if (!ownsTarget) {
         throw new Error('Apenas administradores podem enviar avisos gerais.');
@@ -9264,6 +9288,7 @@ export async function executeFirestoreApi<T = unknown>(
         ...Array.from(callerRead.ownedClienteIds),
         ...Array.from(callerRead.ownedLojaIds),
         ...Array.from(callerRead.ownedEntregadorIds),
+        ...(callerRead.colaboradorLojaId ? [callerRead.colaboradorLojaId] : []),
       ]);
       const snaps = await Promise.allSettled([
         getDocs(query(collection(db, 'notificacoes'), where('portal', '==', 'ALL'), limit(100))),
@@ -9311,7 +9336,9 @@ export async function executeFirestoreApi<T = unknown>(
         n.targetId !== null &&
         n.targetId !== undefined &&
         ((n.portal === 'CLIENTE' && callerDelNotif.ownedClienteIds.has(Number(n.targetId))) ||
-          (n.portal === 'LOJA' && callerDelNotif.ownedLojaIds.has(Number(n.targetId))) ||
+          (n.portal === 'LOJA' &&
+            (callerDelNotif.ownedLojaIds.has(Number(n.targetId)) ||
+              callerDelNotif.colaboradorLojaId === Number(n.targetId))) ||
           (n.portal === 'ENTREGADOR' && callerDelNotif.ownedEntregadorIds.has(Number(n.targetId))));
       if (callerDelNotif.isAdm || ownsTarget) {
         await removeDoc('notificacoes', found.docId);
@@ -9336,6 +9363,7 @@ export async function executeFirestoreApi<T = unknown>(
         ...Array.from(callerDelAll.ownedClienteIds),
         ...Array.from(callerDelAll.ownedLojaIds),
         ...Array.from(callerDelAll.ownedEntregadorIds),
+        ...(callerDelAll.colaboradorLojaId ? [callerDelAll.colaboradorLojaId] : []),
       ]);
       const snaps = await Promise.allSettled(
         Array.from(ownedIds).map((oid) =>
@@ -9367,7 +9395,9 @@ export async function executeFirestoreApi<T = unknown>(
           n.targetId !== null &&
           n.targetId !== undefined &&
           ((n.portal === 'CLIENTE' && callerDelAll.ownedClienteIds.has(Number(n.targetId))) ||
-            (n.portal === 'LOJA' && callerDelAll.ownedLojaIds.has(Number(n.targetId))) ||
+            (n.portal === 'LOJA' &&
+              (callerDelAll.ownedLojaIds.has(Number(n.targetId)) ||
+                callerDelAll.colaboradorLojaId === Number(n.targetId))) ||
             (n.portal === 'ENTREGADOR' && callerDelAll.ownedEntregadorIds.has(Number(n.targetId))));
         if (ownsTarget) {
           batch.delete(doc(db, 'notificacoes', String(n.id)));
@@ -13438,6 +13468,7 @@ export async function executeFirestoreApi<T = unknown>(
         remetenteUid: auth.currentUser?.uid?.trim() || '',
         clienteUid: pedido.clienteUid ? String(pedido.clienteUid).trim() : null,
         lojaUid: pedido.lojaUid ? String(pedido.lojaUid).trim() : null,
+        lojaId: Number.isFinite(Number(pedido.lojaId)) ? Number(pedido.lojaId) : null,
         entregadorUid: pedido.entregadorUid ? String(pedido.entregadorUid).trim() : null,
         mensagem: cleanMsg.slice(0, 1000),
         createdAt: nowIso(),

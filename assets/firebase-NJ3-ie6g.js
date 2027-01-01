@@ -54,7 +54,10 @@ function toFriendlyClientError(error, fallback = "Não foi possível concluir ag
 	const rawMsg = error instanceof Error ? String(error.message ?? "").trim() : typeof error === "string" ? error.trim() : String(errObj?.message ?? "").trim();
 	const lower = `${code} ${rawMsg}`.toLowerCase();
 	if (!rawMsg && !code) return fallback;
-	if (lower.includes("missing or insufficient permissions") || lower.includes("permission-denied") || lower.includes("permission_denied") || lower.includes("insufficient permissions")) return "Não foi possível concluir o pagamento por uma falha temporária de permissão na sua sessão. Atualize a página ou entre novamente na sua conta e tente outra vez.";
+	if (lower.includes("missing or insufficient permissions") || lower.includes("permission-denied") || lower.includes("permission_denied") || lower.includes("insufficient permissions")) {
+		if (rawMsg.toLowerCase().includes("você não tem permissão") || rawMsg.toLowerCase().includes("acesso negado")) return rawMsg;
+		return /pagamento|pagar|checkout|pix|cartao|cartão/i.test(`${context || ""} ${fallback}`) ? "Você não tem permissão para concluir este pagamento agora. Atualize a página ou entre novamente na sua conta." : "Você não tem permissão para realizar esta ação.";
+	}
 	if (lower.includes("unauthenticated") || lower.includes("id-token-expired") || lower.includes("user-token-expired")) return "Sua sessão expirou. Saia e entre novamente na sua conta para continuar.";
 	if (lower.includes("quota") || lower.includes("resource-exhausted")) return "Serviço temporariamente sobrecarregado. Aguarde alguns instantes e tente novamente.";
 	if (lower.includes("failed to fetch") || lower.includes("networkerror") || lower.includes("network request failed") || lower.includes("load failed") || lower.includes("unavailable") || lower.includes("deadline-exceeded") || lower.includes("offline")) return "Sem conexão com o servidor no momento. Verifique sua internet e tente novamente.";
@@ -185,11 +188,41 @@ function buildFirestoreErrorInfo(error, operationType, path) {
 		path
 	};
 }
+function describePermissionTarget(operationType, path) {
+	const cleanPath = String(path || "").trim().toLowerCase();
+	const col = cleanPath.split("/")[0] || "";
+	const opVerb = operationType === "delete" ? "excluir" : operationType === "write" || operationType === "create" || operationType === "update" ? "alterar" : "acessar";
+	if (col === "lojas") {
+		if (cleanPath.includes("financeirorepasses")) return "acessar os dados financeiros da loja";
+		return `${opVerb} os dados da loja`;
+	}
+	if (col === "pedidos") return `${opVerb} este pedido`;
+	if (col === "pedidomensagens") return `${opVerb} mensagens do chat do pedido`;
+	if (col === "notificacoes") return `${opVerb} notificações`;
+	if (col === "loja_historico") return `${opVerb} o histórico da loja`;
+	if (col === "loja_colaboradores" || col === "loja_colaborador_auth" || col === "loja_colaborador_usernames") return `${opVerb} colaboradores da loja`;
+	if (col === "loja_pins" || col === "loja_colaborador_pins" || col === "loja_colaborador_user_pins") return `${opVerb} o PIN de proteção`;
+	if (col === "financeiro" || col === "repasses" || col === "registros") return "acessar este recurso restrito";
+	return `${opVerb} este recurso`;
+}
 function handleFirestoreError(error, operationType, path) {
 	const errInfo = buildFirestoreErrorInfo(error, operationType, path);
-	console.error("Firestore Error: ", JSON.stringify(errInfo));
+	const code = error && typeof error === "object" && "code" in error ? String(error.code || "") : "";
+	const isColaborador = Boolean(errInfo.authInfo.email?.toLowerCase().endsWith(".loja-colab@portal.btmfood.app"));
+	console.error("Firestore Error: ", JSON.stringify({
+		...errInfo,
+		code,
+		isColaborador
+	}));
 	const rawMsg = String(errInfo.error || "").toLowerCase();
-	if (rawMsg.includes("permission") || rawMsg.includes("insufficient") || rawMsg.includes("permission_denied")) throw new Error("Não foi possível concluir agora por uma falha temporária de permissão na sua sessão. Atualize a página ou entre novamente na sua conta e tente outra vez.");
+	if (code.toLowerCase().includes("permission") || rawMsg.includes("permission") || rawMsg.includes("insufficient") || rawMsg.includes("permission_denied")) {
+		const targetDesc = describePermissionTarget(operationType, path);
+		const tagged = /* @__PURE__ */ new Error(`Você não tem permissão para ${targetDesc}.`);
+		tagged.code = "permission-denied";
+		tagged.operationType = operationType;
+		tagged.path = path;
+		throw tagged;
+	}
 	if (rawMsg.includes("quota") || rawMsg.includes("resource-exhausted")) throw new Error("Limite temporário de uso do servidor atingido. Tente novamente mais tarde.");
 	if (rawMsg.includes("unavailable") || rawMsg.includes("offline") || rawMsg.includes("network")) throw new Error("Sem conexão com o servidor no momento. Verifique sua internet e tente novamente.");
 	throw new Error("Não foi possível salvar agora. Verifique sua conexão e tente novamente.");

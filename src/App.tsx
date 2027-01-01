@@ -3224,7 +3224,7 @@ const BtmfoodWorkspace: React.FC = () => {
           ? 'Loja aberta com aviso de MAU TEMPO sincronizado!'
           : 'Loja aberta com tempo registrado!'
         : options?.pausaMotivo || 'Loja pausada!';
-      await runAction(
+      const res = await runAction(
         () =>
           apiFetch(`/api/lojas/${id}`, {
             method: 'PATCH',
@@ -3247,6 +3247,7 @@ const BtmfoodWorkspace: React.FC = () => {
           }),
         toastMessage
       );
+      return Boolean(res);
     },
     [runAction, apiFetch]
   );

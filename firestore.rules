@@ -286,6 +286,19 @@ service cloud.firestore {
         get(/databases/$(database)/documents/loja_colaborador_auth/$(request.auth.uid)).data.lojaId == lojaIdInt;
     }
 
+    function isPedidoColabLoja(data) {
+      return (
+        'lojaId' in data &&
+        data.lojaId is int &&
+        isActiveLojaColaboradorOf(data.lojaId)
+      ) || (
+        'lojaId' in data &&
+        data.lojaId is string &&
+        data.lojaId.matches('^[0-9]{1,18}$') &&
+        isActiveLojaColaboradorOf(int(data.lojaId))
+      );
+    }
+
     function isLojaIdOwnerByString(lojaIdStr) {
       return lojaIdStr is string &&
         lojaIdStr.matches('^[0-9]{1,15}$') &&
@@ -461,6 +474,9 @@ service cloud.firestore {
         isOptNumber(data, 'onlineHeartbeatMs') &&
         isOptNumber(data, 'inatividadeMinutos') &&
         isOptNumber(data, 'inatividadeAteMs') &&
+        isOptTsOrStr(data, 'abertaEm', 64) &&
+        isOptStrLen(data, 'climaDeclarado', 40) &&
+        isOptTsOrStr(data, 'climaDeclaradoEm', 64) &&
         isOptTsOrStr(data, 'pausadaEm', 64) &&
         isOptStrLen(data, 'pausaMotivo', 220) &&
         isOptBool(data, 'aprovado') &&
@@ -788,6 +804,7 @@ service cloud.firestore {
           'remetenteUid',
           'clienteUid',
           'lojaUid',
+          'lojaId',
           'entregadorUid',
           'mensagem',
           'createdAt'
@@ -801,6 +818,7 @@ service cloud.firestore {
         isOptStrLen(data, 'remetenteUid', 128) &&
         isOptStrLen(data, 'clienteUid', 128) &&
         isOptStrLen(data, 'lojaUid', 128) &&
+        isOptNumber(data, 'lojaId') &&
         isOptStrLen(data, 'entregadorUid', 128) &&
         isStrLen(data.mensagem, 1, 1000) &&
         isStrLen(data.createdAt, 1, 64)
@@ -829,6 +847,7 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))) && (
           isPedidoOwningCliente(get(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))).data) ||
           isPedidoOwningLoja(get(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))).data) ||
+          isPedidoColabLoja(get(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))).data) ||
           isPedidoAssignedEntregador(get(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))).data)
         );
     }
@@ -1442,11 +1461,16 @@ service cloud.firestore {
           )
         ) ||
         (
-          lojaId.matches('^[0-9]{1,15}$') &&
-          isActiveLojaColaboradorOf(int(lojaId)) &&
+          (
+            ('id' in existing() && existing().id is int && isActiveLojaColaboradorOf(existing().id)) ||
+            (lojaId.matches('^[0-9]{1,18}$') && isActiveLojaColaboradorOf(int(lojaId)))
+          ) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'ativa',
+            'abertaEm',
             'abertaForaDoHorario',
+            'climaDeclarado',
+            'climaDeclaradoEm',
             'online',
             'onlineHeartbeatMs',
             'inatividadeMinutos',
@@ -1568,7 +1592,7 @@ service cloud.firestore {
         isPedidoOwningCliente(existing()) ||
         isPedidoAssignedEntregador(existing()) ||
         (isApprovedEntregadorCaller() && existing().status in ['PRONTO', 'AGUARDANDO_ENTREGADOR'] && isOpenForAppDriver(existing())) ||
-        ('lojaId' in existing() && existing().lojaId is int && isActiveLojaColaboradorOf(existing().lojaId))
+        isPedidoColabLoja(existing())
       );
 
       allow list: if isSignedIn() && (
@@ -1582,8 +1606,9 @@ service cloud.firestore {
         (isApprovedEntregadorCaller() && existing().status == 'AGUARDANDO_ENTREGADOR') ||
         (isApprovedEntregadorCaller() && 'disponivelEntregadorApp' in existing() && existing().disponivelEntregadorApp == true) ||
         ('lojaId' in existing() && isLojaOwnedByCallerId(existing().lojaId)) ||
-        ('lojaId' in existing() && existing().lojaId is string && existing().lojaId.matches('^[0-9]{1,15}$') && isLojaOwnedByCallerId(int(existing().lojaId))) ||
-        ('lojaId' in existing() && existing().lojaId is int && isActiveLojaColaboradorOf(existing().lojaId))
+        ('lojaId' in existing() && existing().lojaId is string && existing().lojaId.matches('^[0-9]{1,18}$') && isLojaOwnedByCallerId(int(existing().lojaId))) ||
+        ('lojaId' in existing() && existing().lojaId is int && isActiveLojaColaboradorOf(existing().lojaId)) ||
+        ('lojaId' in existing() && existing().lojaId is string && existing().lojaId.matches('^[0-9]{1,18}$') && isActiveLojaColaboradorOf(int(existing().lojaId)))
       );
 
       allow create: if isValidId(pedidoId) && isSignedIn() && (
@@ -1660,7 +1685,7 @@ service cloud.firestore {
         (isValidPedido(incoming()) && (
         (
           // 1. Owning Store workflow updates (or active collaborator of the same store)
-          (isPedidoOwningLoja(existing()) || ('lojaId' in existing() && existing().lojaId is int && isActiveLojaColaboradorOf(existing().lojaId))) &&
+          (isPedidoOwningLoja(existing()) || isPedidoColabLoja(existing())) &&
           !incoming().diff(existing()).affectedKeys().hasAny(['formaPagamento', 'pixConfirmado']) &&
           (
             // 1a. Normal operational progression before app-driver lock
@@ -1901,6 +1926,7 @@ service cloud.firestore {
         isSignedIn() && (
           ('clienteUid' in existing() && existing().clienteUid == request.auth.uid) ||
           ('lojaUid' in existing() && existing().lojaUid == request.auth.uid) ||
+          ('lojaId' in existing() && existing().lojaId is int && isActiveLojaColaboradorOf(existing().lojaId)) ||
           ('entregadorUid' in existing() && existing().entregadorUid == request.auth.uid) ||
           ('remetenteUid' in existing() && existing().remetenteUid == request.auth.uid)
         )
@@ -1947,7 +1973,7 @@ service cloud.firestore {
         data.targetId is int &&
         data.targetId > 0 && (
           (data.portal == 'CLIENTE' && isClienteOwnedByCallerId(data.targetId)) ||
-          (data.portal == 'LOJA' && isLojaOwnedByCallerId(data.targetId)) ||
+          (data.portal == 'LOJA' && (isLojaOwnedByCallerId(data.targetId) || isActiveLojaColaboradorOf(data.targetId))) ||
           (data.portal == 'ENTREGADOR' && isEntregadorOwnedByCallerId(data.targetId))
         );
     }
@@ -1966,7 +1992,8 @@ service cloud.firestore {
             existing().targetId > 0 && (
               existing().targetId == getCallerPortalId('CLIENTE') ||
               existing().targetId == getCallerPortalId('LOJA') ||
-              existing().targetId == getCallerPortalId('ENTREGADOR')
+              existing().targetId == getCallerPortalId('ENTREGADOR') ||
+              (existing().portal == 'LOJA' && isActiveLojaColaboradorOf(existing().targetId))
             )
           )
         )

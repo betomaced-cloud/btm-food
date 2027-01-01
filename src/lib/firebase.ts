@@ -174,22 +174,84 @@ export function buildFirestoreErrorInfo(
 
 export { isFirebaseSdkError, toFriendlyClientError } from './client-error-utils.ts';
 
+function describePermissionTarget(
+  operationType: OperationType,
+  path: string | null
+): string {
+  const cleanPath = String(path || '').trim().toLowerCase();
+  const col = cleanPath.split('/')[0] || '';
+  const opVerb =
+    operationType === OperationType.DELETE
+      ? 'excluir'
+      : operationType === OperationType.WRITE ||
+        operationType === OperationType.CREATE ||
+        operationType === OperationType.UPDATE
+      ? 'alterar'
+      : 'acessar';
+
+  if (col === 'lojas') {
+    if (cleanPath.includes('financeirorepasses')) {
+      return 'acessar os dados financeiros da loja';
+    }
+    return `${opVerb} os dados da loja`;
+  }
+  if (col === 'pedidos') return `${opVerb} este pedido`;
+  if (col === 'pedidomensagens') return `${opVerb} mensagens do chat do pedido`;
+  if (col === 'notificacoes') return `${opVerb} notificações`;
+  if (col === 'loja_historico') return `${opVerb} o histórico da loja`;
+  if (
+    col === 'loja_colaboradores' ||
+    col === 'loja_colaborador_auth' ||
+    col === 'loja_colaborador_usernames'
+  ) {
+    return `${opVerb} colaboradores da loja`;
+  }
+  if (
+    col === 'loja_pins' ||
+    col === 'loja_colaborador_pins' ||
+    col === 'loja_colaborador_user_pins'
+  ) {
+    return `${opVerb} o PIN de proteção`;
+  }
+  if (col === 'financeiro' || col === 'repasses' || col === 'registros') {
+    return 'acessar este recurso restrito';
+  }
+  return `${opVerb} este recurso`;
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
 ): never {
   const errInfo = buildFirestoreErrorInfo(error, operationType, path);
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  const code =
+    error && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const isColaborador = Boolean(
+    errInfo.authInfo.email?.toLowerCase().endsWith('.loja-colab@portal.btmfood.app')
+  );
+  console.error(
+    'Firestore Error: ',
+    JSON.stringify({ ...errInfo, code, isColaborador })
+  );
   const rawMsg = String(errInfo.error || '').toLowerCase();
   if (
+    code.toLowerCase().includes('permission') ||
     rawMsg.includes('permission') ||
     rawMsg.includes('insufficient') ||
     rawMsg.includes('permission_denied')
   ) {
-    throw new Error(
-      'Não foi possível concluir agora por uma falha temporária de permissão na sua sessão. Atualize a página ou entre novamente na sua conta e tente outra vez.'
-    );
+    const targetDesc = describePermissionTarget(operationType, path);
+    const tagged = new Error(`Você não tem permissão para ${targetDesc}.`);
+    (tagged as Error & { code?: string; operationType?: string; path?: string | null }).code =
+      'permission-denied';
+    (tagged as Error & { code?: string; operationType?: string; path?: string | null }).operationType =
+      operationType;
+    (tagged as Error & { code?: string; operationType?: string; path?: string | null }).path =
+      path;
+    throw tagged;
   }
   if (rawMsg.includes('quota') || rawMsg.includes('resource-exhausted')) {
     throw new Error(

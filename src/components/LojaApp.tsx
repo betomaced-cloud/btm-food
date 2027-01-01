@@ -268,7 +268,7 @@ interface LojaAppProps {
       inatividadeMinutos?: number;
       inatividadeAteMs?: number | null;
     }
-  ) => Promise<void>;
+  ) => Promise<void | boolean>;
   onUpdateLojaConfig?: (
     id: number,
     payload: {
@@ -2224,16 +2224,21 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       postLojaInactivityToSw(loja.id, null, inactivityDurationMinRef.current);
       ringWatchStartByOrderRef.current.clear();
       setOrderRingMinRemainingMs(null);
+      let toggledOk = true;
       try {
-        await onToggleLoja(loja.id, false, undefined, {
+        const res = await onToggleLoja(loja.id, false, undefined, {
           abertaForaDoHorario: false,
           pausaMotivo: motivoFinal,
           inatividadeAteMs: null,
         });
+        if (res === false) {
+          toggledOk = false;
+        }
       } catch {
+        toggledOk = false;
         await closeLojaNowFirestore(loja.id, motivoFinal);
       }
-      if (!wasOpen) return;
+      if (!toggledOk || !wasOpen) return;
       const now = new Date();
       const dateKey = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
       if (pausaMotivo === LOJA_PAUSA_MOTIVO_FORA_HORARIO) {
@@ -2276,7 +2281,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           lojaId: loja.id,
           actor: actorIdentity,
           acao: 'LOJA_FECHADA',
-          descricao: 'fechou a loja',
+          descricao: 'pausou a loja',
         });
       }
     },
@@ -2397,7 +2402,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setInactivityRemainingMs(durationMs);
     setLocalPauseReason(null);
     const wasOpen = Boolean(loja.ativa);
-    await onToggleLoja(
+    const toggleRes = await onToggleLoja(
       loja.id,
       true,
       loja.climaDeclarado || 'TEMPO_BOM',
@@ -2407,7 +2412,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         inatividadeAteMs: nextDeadline,
       }
     );
-    if (!wasOpen) {
+    if (!wasOpen && toggleRes !== false) {
       void appendLojaHistorico({
         lojaId: loja.id,
         actor: actorIdentity,
@@ -2484,12 +2489,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       setInactivityRemainingMs(durationMs);
       setLocalPauseReason(null);
       const wasOpen = Boolean(loja.ativa);
-      await onToggleLoja(loja.id, true, chosen, {
+      const toggleRes = await onToggleLoja(loja.id, true, chosen, {
         abertaForaDoHorario: false,
         inatividadeMinutos: durationMin,
         inatividadeAteMs: nextDeadline,
       });
-      if (!wasOpen) {
+      if (!wasOpen && toggleRes !== false) {
         void appendLojaHistorico({
           lojaId: loja.id,
           actor: actorIdentity,

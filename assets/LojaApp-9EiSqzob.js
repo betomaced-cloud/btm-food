@@ -1,13 +1,13 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { An as Calendar, Bn as Banknote, C as Trash2, Cn as ChevronRight, Ct as LoaderCircle, D as Tag, Dn as Check, Dt as KeyRound, E as Thermometer, En as ChefHat, H as RefreshCw, J as Plus, Kn as ArrowLeft, Kt as Eye, Ln as Bike, Mn as Building2, Mt as House, N as ShoppingBag, Nt as History, O as Sun, P as ShieldCheck, Qt as Download, R as Search, Tn as ChevronDown, V as RotateCcw, X as Phone, Xn as require_react, Yt as EllipsisVertical, Z as Pencil, Zt as Droplets, _ as UserPlus, _n as CirclePlus, _t as LogOut, a as Wind, bn as CircleCheck, cn as Cloud, dn as CloudLightning, en as Delete, et as PackageCheck, fn as CloudFog, g as UserX, i as Wrench, it as Minus, k as Store, kn as Camera, kt as Image$1, l as Wallet, ln as CloudSun, lt as MessageCircle, m as Users, mn as Clock, mt as MapPin, n as ZoomIn, nn as Crop, ot as MessageSquare, p as UtensilsCrossed, pn as CloudDrizzle, q as Printer, qn as ArrowLeftRight, qt as EyeOff, r as X, s as WifiOff, t as ZoomOut, un as CloudRain, v as UserCheck, vn as CirclePlay, vt as LogIn, wn as ChevronLeft, wt as Link2, x as TriangleAlert, yn as CirclePause, yt as Lock, zn as BellRing } from "./vendor-icons-CWGYxHAT.js";
 import { d as require_react_dom } from "./vendor-maps-Dpyz2Inr.js";
-import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-C-JU5rZL.js";
-import { C as PasswordInput, Ft as resolveMaintenanceForLocation, Nt as isOrderInProgressStatus, S as GfoodBellAndMenu, Xt as shouldShowLinkStoreScreen, Yt as normalizeLojaId, a as unlockLojaBellAudio, at as createLojaColaborador, b as WeatherResponsibilityWarningBox, ct as getLojaColaboradoresPinMap, dn as isProtectedAdminEmailAccount, dt as subscribeLojaHistorico, en as closeLojaNowFirestore, f as AddressPinMap, fn as isProtectedAdminEmailSync, ft as toggleLojaColaboradorAtivo, g as geocodeBrazilianAddressClient, ht as verifyLojaColaboradorUserPin, i as stopLojaOrderBellAlert, it as checkLojaColaboradorUsernameAvailable, jt as EMPTY_MAINTENANCE_CONFIG, k as useMobileFullscreenOverlay, lt as listLojaColaboradores, mt as validateLojaColaboradorUsername, nn as resolveLojaDocId, nt as appendLojaHistorico, ot as deleteLojaColaborador, p as CepAddressInput, pt as validateLojaColaboradorPassword, r as requestLojaNotificationPermission, rn as syncLojaInactivityDeadlineKeepalive, rt as changeLojaColaboradorPassword, st as getLojaColaboradorUserPinStatus, t as getLojaNotificationPermission, tt as COLAB_USER_PIN_NOT_CONFIGURED_MSG, ut as saveLojaColaboradorUserPin, y as OrderClimaProofCard } from "./vite-entry-CboZhLOp.js";
+import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-BlpM1YV5.js";
+import { C as PasswordInput, Ft as resolveMaintenanceForLocation, Nt as isOrderInProgressStatus, S as GfoodBellAndMenu, Xt as shouldShowLinkStoreScreen, Yt as normalizeLojaId, a as unlockLojaBellAudio, at as createLojaColaborador, b as WeatherResponsibilityWarningBox, ct as getLojaColaboradoresPinMap, dn as isProtectedAdminEmailAccount, dt as subscribeLojaHistorico, en as closeLojaNowFirestore, f as AddressPinMap, fn as isProtectedAdminEmailSync, ft as toggleLojaColaboradorAtivo, g as geocodeBrazilianAddressClient, ht as verifyLojaColaboradorUserPin, i as stopLojaOrderBellAlert, it as checkLojaColaboradorUsernameAvailable, jt as EMPTY_MAINTENANCE_CONFIG, k as useMobileFullscreenOverlay, lt as listLojaColaboradores, mt as validateLojaColaboradorUsername, nn as resolveLojaDocId, nt as appendLojaHistorico, ot as deleteLojaColaborador, p as CepAddressInput, pt as validateLojaColaboradorPassword, r as requestLojaNotificationPermission, rn as syncLojaInactivityDeadlineKeepalive, rt as changeLojaColaboradorPassword, st as getLojaColaboradorUserPinStatus, t as getLojaNotificationPermission, tt as COLAB_USER_PIN_NOT_CONFIGURED_MSG, ut as saveLojaColaboradorUserPin, y as OrderClimaProofCard } from "./vite-entry-4NkWDu0c.js";
 import { t as require_jsx_runtime } from "./vendor-react-D2INy1bo.js";
 import { $t as isDeliveryCategory, At as getAvailableDriversForStore, B as LOJA_PAUSA_MOTIVO_NAO_ATENDEU, Bt as getPedidoAdmFinalizacaoInfo, C as DEFAULT_TAXA_LOJA_APP_PCT, Ct as formatLojaCountdownMMSS, Dt as formatWeightKg, Fn as sanitizeLojaHorariosSemana, G as STORE_CATEGORY_PRESETS, I as LOJA_INACTIVITY_TIMEOUT_MS, Jt as getTodayLojaScheduleLabel, L as LOJA_LOCKED_BY_DRIVER_ERROR, Mn as parseGfoodPlatformRules, Ot as fromCents, P as LOJA_DIAS_SEMANA_LIST, R as LOJA_ORDER_RING_TIMEOUT_MS, Rn as toCents, S as DEFAULT_LOJA_HORARIOS_SEMANA, St as formatDateTime, T as DRIVER_CALL_TIMEOUT_MS, Xt as hasConfiguredLojaSchedule, Yn as isValidNonZeroCoords, _t as formatBRL, bt as formatCentsBRL, et as buildLojaInactivityPauseReason, hn as isWithinLojaSchedule, in as isPedidoConfirmedPaid, on as isPedidoLockedByAppDriver, pt as computePedidoStorePaymentSummary, r as ALEGRE_ES_CENTER, st as calculateStoreWaitFee, tn as isFarmaciaCategory, u as BTMFOOD_ICON_LOJA_URL, ut as clampLojaInactivityMinutes, wt as formatOrderStatusLabel, xn as normalizeStoreSignupCategory, xt as formatClimaDeclaracaoLabel, z as LOJA_PAUSA_MOTIVO_FORA_HORARIO } from "./btm-BUD3lQvv.js";
-import { C as getTodayIsoDateLocal, D as printLojaFinanceiroClosing, S as getFinanceiroOrderDate, T as normalizeFinanceiroTaxaPct, a as fetchStoreRepasses, b as formatIsoDateBR, c as subscribeStoreRepasses, d as buildLojaFinanceiroMensalHistory, h as computeStoreUnifiedRepasseSummary, i as fetchStoreFinanceiroPedidos, m as computeFinanceiroOrderSplit, v as exportLojaFinanceiroPdf, w as isFinanceiroPaidOrder, y as formatFinanceiroTaxaPct } from "./financeiro-repasses-db-vPruk1mh.js";
-import { o as auth } from "./firebase-nxQG3j79.js";
-import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-Dd0_8wZS.js";
+import { C as getTodayIsoDateLocal, D as printLojaFinanceiroClosing, S as getFinanceiroOrderDate, T as normalizeFinanceiroTaxaPct, a as fetchStoreRepasses, b as formatIsoDateBR, c as subscribeStoreRepasses, d as buildLojaFinanceiroMensalHistory, h as computeStoreUnifiedRepasseSummary, i as fetchStoreFinanceiroPedidos, m as computeFinanceiroOrderSplit, v as exportLojaFinanceiroPdf, w as isFinanceiroPaidOrder, y as formatFinanceiroTaxaPct } from "./financeiro-repasses-db-D0jKutHL.js";
+import { o as auth } from "./firebase-NJ3-ie6g.js";
+import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-_yZrZtgU.js";
 // src/assets/images/loja_delivery_backdrop_1797469935563.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var import_react_dom = require_react_dom();
@@ -4402,16 +4402,18 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		postLojaInactivityToSw(loja.id, null, inactivityDurationMinRef.current);
 		ringWatchStartByOrderRef.current.clear();
 		setOrderRingMinRemainingMs(null);
+		let toggledOk = true;
 		try {
-			await onToggleLoja(loja.id, false, void 0, {
+			if (await onToggleLoja(loja.id, false, void 0, {
 				abertaForaDoHorario: false,
 				pausaMotivo: motivoFinal,
 				inatividadeAteMs: null
-			});
+			}) === false) toggledOk = false;
 		} catch {
+			toggledOk = false;
 			await closeLojaNowFirestore(loja.id, motivoFinal);
 		}
-		if (!wasOpen) return;
+		if (!toggledOk || !wasOpen) return;
 		const now = /* @__PURE__ */ new Date();
 		const dateKey = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
 		if (pausaMotivo === "Loja fechada automaticamente fora do horário cadastrado") {
@@ -4456,7 +4458,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 			lojaId: loja.id,
 			actor: actorIdentity,
 			acao: "LOJA_FECHADA",
-			descricao: "fechou a loja"
+			descricao: "pausou a loja"
 		});
 	}, [
 		loja,
@@ -4541,12 +4543,12 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		setInactivityRemainingMs(durationMs);
 		setLocalPauseReason(null);
 		const wasOpen = Boolean(loja.ativa);
-		await onToggleLoja(loja.id, true, loja.climaDeclarado || "TEMPO_BOM", {
+		const toggleRes = await onToggleLoja(loja.id, true, loja.climaDeclarado || "TEMPO_BOM", {
 			abertaForaDoHorario: true,
 			inatividadeMinutos: durationMin,
 			inatividadeAteMs: nextDeadline
 		});
-		if (!wasOpen) appendLojaHistorico({
+		if (!wasOpen && toggleRes !== false) appendLojaHistorico({
 			lojaId: loja.id,
 			actor: actorIdentity,
 			acao: "LOJA_ABERTA",
@@ -4613,12 +4615,12 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 			setInactivityRemainingMs(durationMs);
 			setLocalPauseReason(null);
 			const wasOpen = Boolean(loja.ativa);
-			await onToggleLoja(loja.id, true, chosen, {
+			const toggleRes = await onToggleLoja(loja.id, true, chosen, {
 				abertaForaDoHorario: false,
 				inatividadeMinutos: durationMin,
 				inatividadeAteMs: nextDeadline
 			});
-			if (!wasOpen) appendLojaHistorico({
+			if (!wasOpen && toggleRes !== false) appendLojaHistorico({
 				lojaId: loja.id,
 				actor: actorIdentity,
 				acao: "LOJA_ABERTA",
