@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
+  Eye,
+  EyeOff,
   KeyRound,
   Loader2,
   MoreVertical,
@@ -57,6 +59,7 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
   const [nome, setNome] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [usernameStatus, setUsernameStatus] = useState<
     'idle' | 'checking' | 'ok' | 'err'
   >('idle');
@@ -80,6 +83,7 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
   const [pwdModalColab, setPwdModalColab] =
     useState<LojaColaboradorPublic | null>(null);
   const [newColabPassword, setNewColabPassword] = useState('');
+  const [showModalPassword, setShowModalPassword] = useState(false);
   const [pwdSaving, setPwdSaving] = useState(false);
   const [pwdError, setPwdError] = useState<string | null>(null);
 
@@ -171,8 +175,19 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
     };
   }, [username]);
 
-  const passwordCheck = validateLojaColaboradorPassword(password);
-  const newModalPasswordCheck = validateLojaColaboradorPassword(newColabPassword);
+  const passwordCheck = validateLojaColaboradorPassword(password, {
+    nome,
+    username,
+    lojaNome,
+  });
+  const newModalPasswordCheck = validateLojaColaboradorPassword(
+    newColabPassword,
+    {
+      nome: pwdModalColab?.nome,
+      username: pwdModalColab?.username,
+      lojaNome,
+    }
+  );
 
   const handleOpenPinModal = (colab: LojaColaboradorPublic) => {
     setOpenMenuColabId(null);
@@ -267,6 +282,7 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
     try {
       const created = await createLojaColaborador({
         lojaId,
+        lojaNome,
         nome: cleanNome,
         username: check.username,
         password,
@@ -276,6 +292,7 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
       setNome('');
       setUsername('');
       setPassword('');
+      setShowNewPassword(false);
       setUsernameStatus('idle');
       setUsernameError(null);
       setFormFeedback({
@@ -335,6 +352,7 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
     try {
       const updated = await changeLojaColaboradorPassword({
         lojaId,
+        lojaNome,
         colab: pwdModalColab,
         newPassword: newColabPassword,
       });
@@ -343,6 +361,7 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
       );
       setPwdModalColab(null);
       setNewColabPassword('');
+      setShowModalPassword(false);
       onNotify?.('ok', `Senha de ${updated.nome} alterada com sucesso!`);
     } catch (err) {
       setPwdError(
@@ -478,23 +497,40 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
               <label className="block text-xs font-bold text-neutral-700 mb-1">
                 Senha inicial *
               </label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  setFormFeedback(null);
-                }}
-                placeholder="Mín. 8 chars, letra e número"
-                className={`w-full h-11 px-3 rounded-xl border text-sm focus:outline-none ${
-                  password && !passwordCheck.valid
-                    ? 'border-red-400 bg-red-50/60 focus:border-red-500'
-                    : password && passwordCheck.valid
-                    ? 'border-emerald-400 bg-emerald-50/40 focus:border-emerald-500'
-                    : 'border-[#FFD6BA] bg-[#FFF8F3] focus:border-[#FF6A00]'
-                }`}
-              />
+              <div className="relative">
+                <input
+                  type={showNewPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setFormFeedback(null);
+                  }}
+                  placeholder="Mín. 8 chars, letra e número"
+                  className={`w-full h-11 pl-3 pr-11 rounded-xl border text-sm focus:outline-none ${
+                    password && !passwordCheck.valid
+                      ? 'border-red-400 bg-red-50/60 focus:border-red-500'
+                      : password && passwordCheck.valid
+                      ? 'border-emerald-400 bg-emerald-50/40 focus:border-emerald-500'
+                      : 'border-[#FFD6BA] bg-[#FFF8F3] focus:border-[#FF6A00]'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword((prev) => !prev)}
+                  aria-label={
+                    showNewPassword ? 'Esconder senha' : 'Mostrar senha'
+                  }
+                  title={showNewPassword ? 'Esconder senha' : 'Mostrar senha'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg text-neutral-500 hover:text-[#FF6A00] hover:bg-[#FFF0E6] inline-flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  {showNewPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
               {!password ? (
                 <p className="text-[10px] text-neutral-500 mt-1">
                   Mínimo 8 caracteres, com pelo menos 1 letra e 1 número.
@@ -664,6 +700,7 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
                           setOpenMenuColabId(null);
                           setPwdModalColab(colab);
                           setNewColabPassword('');
+                          setShowModalPassword(false);
                           setPwdError(null);
                         }}
                         className="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center gap-2.5 cursor-pointer"
@@ -854,23 +891,42 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
                   <label className="block text-xs font-bold text-neutral-700 mb-1">
                     Nova senha para {pwdModalColab.username}
                   </label>
-                  <input
-                    type="password"
-                    required
-                    value={newColabPassword}
-                    onChange={(e) => {
-                      setNewColabPassword(e.target.value);
-                      setPwdError(null);
-                    }}
-                    placeholder="Mín. 8 chars, letra e número"
-                    className={`w-full h-11 px-3 rounded-xl border text-sm focus:outline-none ${
-                      newColabPassword && !newModalPasswordCheck.valid
-                        ? 'border-red-400 bg-red-50/60 focus:border-red-500'
-                        : newColabPassword && newModalPasswordCheck.valid
-                        ? 'border-emerald-400 bg-emerald-50/40 focus:border-emerald-500'
-                        : 'border-[#FFD6BA] bg-[#FFF8F3] focus:border-[#FF6A00]'
-                    }`}
-                  />
+                  <div className="relative">
+                    <input
+                      type={showModalPassword ? 'text' : 'password'}
+                      required
+                      value={newColabPassword}
+                      onChange={(e) => {
+                        setNewColabPassword(e.target.value);
+                        setPwdError(null);
+                      }}
+                      placeholder="Mín. 8 chars, letra e número"
+                      className={`w-full h-11 pl-3 pr-11 rounded-xl border text-sm focus:outline-none ${
+                        newColabPassword && !newModalPasswordCheck.valid
+                          ? 'border-red-400 bg-red-50/60 focus:border-red-500'
+                          : newColabPassword && newModalPasswordCheck.valid
+                          ? 'border-emerald-400 bg-emerald-50/40 focus:border-emerald-500'
+                          : 'border-[#FFD6BA] bg-[#FFF8F3] focus:border-[#FF6A00]'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowModalPassword((prev) => !prev)}
+                      aria-label={
+                        showModalPassword ? 'Esconder senha' : 'Mostrar senha'
+                      }
+                      title={
+                        showModalPassword ? 'Esconder senha' : 'Mostrar senha'
+                      }
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg text-neutral-500 hover:text-[#FF6A00] hover:bg-[#FFF0E6] inline-flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      {showModalPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
                   {!newColabPassword ? (
                     <p className="text-[10px] text-neutral-500 mt-1">
                       Mínimo 8 caracteres, com pelo menos 1 letra e 1 número.

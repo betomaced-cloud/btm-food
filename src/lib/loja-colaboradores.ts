@@ -163,11 +163,60 @@ export function validateLojaColaboradorUsername(raw: string): {
   return { valid: true, username: rawStr, error: null };
 }
 
-export function validateLojaColaboradorPassword(raw: string): {
+export const COLAB_PASSWORD_SIMILAR_MSG =
+  'Essa senha é muito fácil de adivinhar. Não use o nome nem o usuário na senha.';
+
+export interface LojaColaboradorPasswordContext {
+  nome?: string;
+  username?: string;
+  lojaNome?: string;
+}
+
+function normalizeForSimilarity(raw: string): string {
+  return String(raw ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[\s._-]+/g, '');
+}
+
+function collectForbiddenPasswordTerms(
+  context?: LojaColaboradorPasswordContext
+): string[] {
+  if (!context) return [];
+  const terms = new Set<string>();
+  const sources = [context.nome, context.username, context.lojaNome];
+
+  for (const source of sources) {
+    const raw = String(source ?? '').trim();
+    if (!raw) continue;
+
+    const fullNorm = normalizeForSimilarity(raw);
+    if (fullNorm.length >= 3) {
+      terms.add(fullNorm);
+    }
+
+    const parts = raw.split(/[\s._-]+/);
+    for (const part of parts) {
+      const partNorm = normalizeForSimilarity(part);
+      if (partNorm.length >= 3) {
+        terms.add(partNorm);
+      }
+    }
+  }
+
+  return Array.from(terms);
+}
+
+export function validateLojaColaboradorPassword(
+  raw: string,
+  context?: LojaColaboradorPasswordContext
+): {
   valid: boolean;
   hasMinLength: boolean;
   hasLetter: boolean;
   hasNumber: boolean;
+  isTooSimilar: boolean;
   missing: string[];
   error: string | null;
 } {
@@ -175,18 +224,33 @@ export function validateLojaColaboradorPassword(raw: string): {
   const hasMinLength = value.length >= 8;
   const hasLetter = /[a-zA-Z]/.test(value);
   const hasNumber = /\d/.test(value);
+
+  const normPassword = normalizeForSimilarity(value);
+  const forbiddenTerms = collectForbiddenPasswordTerms(context);
+  const isTooSimilar =
+    normPassword.length > 0 &&
+    forbiddenTerms.some((term) => normPassword.includes(term));
+
   const missing: string[] = [];
   if (!hasMinLength) missing.push('mínimo 8 caracteres');
   if (!hasLetter) missing.push('pelo menos 1 letra');
   if (!hasNumber) missing.push('pelo menos 1 número');
-  const valid = hasMinLength && hasLetter && hasNumber;
+
+  const valid = hasMinLength && hasLetter && hasNumber && !isTooSimilar;
+  const error = valid
+    ? null
+    : isTooSimilar
+    ? COLAB_PASSWORD_SIMILAR_MSG
+    : `Falta: ${missing.join(', ')}.`;
+
   return {
     valid,
     hasMinLength,
     hasLetter,
     hasNumber,
+    isTooSimilar,
     missing,
-    error: valid ? null : `Falta: ${missing.join(', ')}.`,
+    error,
   };
 }
 
@@ -430,6 +494,7 @@ async function provisionSecondaryAuthUser(
 
 export async function createLojaColaborador(params: {
   lojaId: number;
+  lojaNome?: string;
   nome: string;
   username: string;
   password: string;
@@ -443,7 +508,11 @@ export async function createLojaColaborador(params: {
     throw new Error(userCheck.error || 'Nome de usuário inválido.');
   }
   const cleanPassword = String(params.password ?? '');
-  const passwordCheck = validateLojaColaboradorPassword(cleanPassword);
+  const passwordCheck = validateLojaColaboradorPassword(cleanPassword, {
+    nome: cleanNome,
+    username: userCheck.username,
+    lojaNome: params.lojaNome,
+  });
   if (!passwordCheck.valid) {
     throw new Error(
       passwordCheck.error ||
@@ -521,11 +590,16 @@ export async function createLojaColaborador(params: {
 
 export async function changeLojaColaboradorPassword(params: {
   lojaId: number;
+  lojaNome?: string;
   colab: LojaColaboradorPublic;
   newPassword: string;
 }): Promise<LojaColaboradorPublic> {
   const cleanPassword = String(params.newPassword ?? '');
-  const passwordCheck = validateLojaColaboradorPassword(cleanPassword);
+  const passwordCheck = validateLojaColaboradorPassword(cleanPassword, {
+    nome: params.colab.nome,
+    username: params.colab.username,
+    lojaNome: params.lojaNome,
+  });
   if (!passwordCheck.valid) {
     throw new Error(
       passwordCheck.error ||
