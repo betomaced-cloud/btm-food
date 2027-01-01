@@ -3,7 +3,7 @@ import { t as require_jsx_runtime } from "./vendor-react-D2INy1bo.js";
 import { H as RefreshCw, L as Send, Sn as ChevronUp, Tn as ChevronDown, Xn as require_react, bn as CircleCheck, gt as Mail, lt as MessageCircle, r as X, x as TriangleAlert } from "./vendor-icons-CWGYxHAT.js";
 import { St as formatDateTime } from "./btm-BUD3lQvv.js";
 import { t as ClienteAvatar } from "./ClienteAvatar-DCNKfgIV.js";
-import { y as OrderClimaProofCard } from "./vite-entry-4NkWDu0c.js";
+import { y as OrderClimaProofCard } from "./vite-entry-BZGRKiKG.js";
 // src/components/OrderChatBox.tsx
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var import_jsx_runtime = require_jsx_runtime();

@@ -65,6 +65,12 @@ import {
   pickPreferredLojaId,
 } from './loja-link-guard.ts';
 import {
+  isLojaColaboradorAuthEmail,
+  normalizeLojaColaboradorPermissoes,
+  type LojaColaboradorPermissaoKey,
+  type LojaColaboradorPermissoes,
+} from './loja-colaboradores.ts';
+import {
   DELIVERY_PIN_ERROR_MSG,
   generateDeliveryPin4,
   hashDeliveryPin,
@@ -2193,6 +2199,7 @@ interface CallerAuthContext {
   isAdm: boolean;
   ownedLojaIds: Set<number>;
   colaboradorLojaId: number | null;
+  colaboradorPermissoes: LojaColaboradorPermissoes | null;
   ownedEntregadorIds: Set<number>;
   ownedClienteIds: Set<number>;
 }
@@ -2244,14 +2251,17 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
       isAdm: false,
       ownedLojaIds: new Set<number>(),
       colaboradorLojaId: null,
+      colaboradorPermissoes: null,
       ownedEntregadorIds: new Set<number>(),
       ownedClienteIds: new Set<number>(),
     };
   }
 
+  const isColabSessionEmail = isLojaColaboradorAuthEmail(email);
   const cacheKey = `${uid}:${email}`;
   if (
     !forceRefresh &&
+    !isColabSessionEmail &&
     cachedCallerAuth &&
     cachedCallerAuth.key === cacheKey &&
     cachedCallerAuth.expiresAt > Date.now()
@@ -2361,18 +2371,23 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
     if (matchesCallerIdentity(l, uid, email)) ownedLojaIds.add(Number(l.id));
   }
   let colaboradorLojaId: number | null = null;
+  let colaboradorPermissoes: LojaColaboradorPermissoes | null = null;
   let colabAuthReadFailed = false;
-  if (uid && email.endsWith('.loja-colab@portal.btmfood.app')) {
+  if (uid && isColabSessionEmail) {
     try {
       const colabAuthSnap = await getDoc(doc(db, 'loja_colaborador_auth', uid));
       if (colabAuthSnap.exists()) {
         const colabAuthData = colabAuthSnap.data() as {
           lojaId?: number;
           ativo?: boolean;
+          permissoes?: Partial<Record<string, unknown>>;
         };
         const cid = Number(colabAuthData.lojaId);
         if (colabAuthData.ativo === true && Number.isFinite(cid) && cid > 0) {
           colaboradorLojaId = cid;
+          colaboradorPermissoes = normalizeLojaColaboradorPermissoes(
+            colabAuthData.permissoes
+          );
         }
       }
     } catch (err) {
@@ -2382,6 +2397,7 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
         JSON.stringify({ uid, email, error: err instanceof Error ? err.message : String(err) })
       );
       colaboradorLojaId = null;
+      colaboradorPermissoes = null;
     }
   }
   const ownedEntregadorIds = new Set<number>();
@@ -2401,11 +2417,12 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
     isAdm: isMainAdmin || isSocio || isColaborador,
     ownedLojaIds,
     colaboradorLojaId,
+    colaboradorPermissoes,
     ownedEntregadorIds,
     ownedClienteIds,
   };
 
-  if (!colabAuthReadFailed) {
+  if (!colabAuthReadFailed && !isColabSessionEmail) {
     cachedCallerAuth = {
       key: cacheKey,
       expiresAt: Date.now() + 8000,
@@ -2413,6 +2430,18 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
     };
   }
   return ctx;
+}
+
+function assertColabPerm(
+  caller: CallerAuthContext,
+  perm: LojaColaboradorPermissaoKey,
+  errorMsg: string
+): void {
+  if (caller.isAdm || !caller.colaboradorLojaId) return;
+  const perms = normalizeLojaColaboradorPermissoes(caller.colaboradorPermissoes);
+  if (!perms[perm]) {
+    throw new Error(errorMsg);
+  }
 }
 
 async function requireAdmCaller(
@@ -7449,7 +7478,117 @@ export async function executeFirestoreApi<T = unknown>(
     } else if (body.abertaForaDoHorario !== undefined) {
       patch.abertaForaDoHorario = Boolean(body.abertaForaDoHorario);
     }
-    await putDoc('lojas', found.docId, patch);
+    if (!isOwnerOrAdm && isActiveColabForLoja) {
+      const colabPerms = normalizeLojaColaboradorPermissoes(
+        caller.colaboradorPermissoes
+      );
+      const touchesProdutos =
+        'cardapio' in patch ||
+        'produtos' in patch ||
+        'categoriasCardapio' in patch;
+      const touchesHorarios = 'horariosSemana' in patch;
+      const touchesClima =
+        'climaDeclarado' in patch || 'climaDeclaradoEm' in patch;
+      const touchesStatus = 'ativa' in patch;
+      const touchesHeartbeatOnly =
+        !touchesProdutos &&
+        !touchesHorarios &&
+        !touchesClima &&
+        !touchesStatus &&
+        Object.keys(patch).every((k) =>
+          [
+            'abertaForaDoHorario',
+            'online',
+            'onlineHeartbeatMs',
+            'inatividadeMinutos',
+            'inatividadeAteMs',
+            'updatedAt',
+          ].includes(k)
+        );
+
+      if (touchesProdutos && !colabPerms.pausarProdutos) {
+        throw new Error(
+          'Você não tem permissão para pausar ou despausar produtos do cardápio.'
+        );
+      }
+      if (touchesHorarios && !colabPerms.abrirFecharLoja) {
+        throw new Error(
+          'Você não tem permissão para alterar o horário da loja.'
+        );
+      }
+      if (touchesClima && !touchesStatus && !colabPerms.abrirFecharLoja) {
+        throw new Error(
+          'Você não tem permissão para abrir ou fechar a loja.'
+        );
+      }
+      if (touchesStatus) {
+        const nextAtiva = patch.ativa;
+        const existingMotivo = String(found.data.pausaMotivo ?? '');
+        const existingPausedManual = /pausad/i.test(existingMotivo);
+        if (nextAtiva === false) {
+          const rawMotivo =
+            typeof body.pausaMotivo === 'string' ? body.pausaMotivo.trim() : '';
+          const isPauseReason = !rawMotivo || /pausad/i.test(rawMotivo);
+          if (isPauseReason && !colabPerms.pausarLoja) {
+            throw new Error(
+              'Você não tem permissão para pausar ou despausar a loja.'
+            );
+          }
+          if (!isPauseReason && !colabPerms.abrirFecharLoja) {
+            throw new Error(
+              'Você não tem permissão para abrir ou fechar a loja.'
+            );
+          }
+        } else if (nextAtiva === true) {
+          if (existingPausedManual && !colabPerms.pausarLoja) {
+            throw new Error(
+              'Você não tem permissão para pausar ou despausar a loja.'
+            );
+          }
+          if (!existingPausedManual && !colabPerms.abrirFecharLoja) {
+            throw new Error(
+              'Você não tem permissão para abrir ou fechar a loja.'
+            );
+          }
+        }
+      } else if (
+        touchesHeartbeatOnly &&
+        !colabPerms.abrirFecharLoja &&
+        !colabPerms.pausarLoja
+      ) {
+        throw new Error(
+          'Você não tem permissão para alterar o status da loja.'
+        );
+      }
+    }
+
+    try {
+      await putDoc('lojas', found.docId, patch);
+    } catch (err) {
+      if (!isOwnerOrAdm && isActiveColabForLoja) {
+        console.error(
+          'Diagnóstico PATCH /api/lojas (colaborador):',
+          JSON.stringify({
+            lojaDocId: found.docId,
+            existingIdType: typeof found.data.id,
+            existingId: found.data.id,
+            callerColabLojaId: caller.colaboradorLojaId,
+            patchKeys: Object.keys(patch),
+            existingAtiva: found.data.ativa,
+            existingPausaMotivo: found.data.pausaMotivo ?? null,
+            incomingAtiva: 'ativa' in patch ? patch.ativa : undefined,
+            incomingPausaMotivo:
+              'pausaMotivo' in patch ? patch.pausaMotivo : undefined,
+            blocked: Boolean(
+              (found.data as { bloqueado?: boolean }).bloqueado ||
+                found.data.bloqueadaAdm
+            ),
+            colabPermissoes: caller.colaboradorPermissoes,
+          })
+        );
+      }
+      throw err;
+    }
     if (editingStoreCoverage) {
       const entDesc =
         patch.raioEntregadorKm === null
@@ -9256,6 +9395,13 @@ export async function executeFirestoreApi<T = unknown>(
       if (!ownsTarget) {
         throw new Error('Apenas administradores podem enviar avisos gerais.');
       }
+      if (reqPortal === 'LOJA' && callerNotif.colaboradorLojaId === reqTargetId) {
+        assertColabPerm(
+          callerNotif,
+          'verNotificacoes',
+          'Você não tem permissão para acessar as notificações da loja.'
+        );
+      }
     }
     const id = generateNumericId();
     const notif: Notificacao = {
@@ -9277,6 +9423,13 @@ export async function executeFirestoreApi<T = unknown>(
     const callerRead = await resolveCallerAuthContext();
     if (!callerRead.authenticated) {
       throw new Error('Sessão expirada. Faça login novamente.');
+    }
+    if (!callerRead.isAdm && callerRead.colaboradorLojaId) {
+      assertColabPerm(
+        callerRead,
+        'verNotificacoes',
+        'Você não tem permissão para acessar as notificações da loja.'
+      );
     }
     const portalFilter = String(body.portal ?? '').toUpperCase();
     const targetFilter = body.targetId ? Number(body.targetId) : null;
@@ -9341,6 +9494,17 @@ export async function executeFirestoreApi<T = unknown>(
               callerDelNotif.colaboradorLojaId === Number(n.targetId))) ||
           (n.portal === 'ENTREGADOR' && callerDelNotif.ownedEntregadorIds.has(Number(n.targetId))));
       if (callerDelNotif.isAdm || ownsTarget) {
+        if (
+          !callerDelNotif.isAdm &&
+          n.portal === 'LOJA' &&
+          callerDelNotif.colaboradorLojaId === Number(n.targetId)
+        ) {
+          assertColabPerm(
+            callerDelNotif,
+            'verNotificacoes',
+            'Você não tem permissão para acessar as notificações da loja.'
+          );
+        }
         await removeDoc('notificacoes', found.docId);
       } else if (n.portal === 'ALL') {
         await putDoc('notificacoes', found.docId, { lida: true });
@@ -9353,6 +9517,13 @@ export async function executeFirestoreApi<T = unknown>(
     const callerDelAll = await resolveCallerAuthContext();
     if (!callerDelAll.authenticated) {
       throw new Error('Sessão expirada. Faça login novamente.');
+    }
+    if (!callerDelAll.isAdm && callerDelAll.colaboradorLojaId) {
+      assertColabPerm(
+        callerDelAll,
+        'verNotificacoes',
+        'Você não tem permissão para acessar as notificações da loja.'
+      );
     }
     const portalFilter = (parsedUrl.searchParams.get('portal') || '').toUpperCase();
     const targetDocs: Notificacao[] = [];
@@ -11296,6 +11467,16 @@ export async function executeFirestoreApi<T = unknown>(
       // Verificação real de papel (não confia apenas em `body.origem` vindo do navegador)
       if (!callerStatus.isAdm) {
         if (isOwningStore && origemNorm !== 'ENTREGADOR' && origemNorm !== 'CLIENTE') {
+          if (
+            !callerStatus.ownedLojaIds.has(Number(pedido.lojaId)) &&
+            callerStatus.colaboradorLojaId === Number(pedido.lojaId)
+          ) {
+            assertColabPerm(
+              callerStatus,
+              'gerenciarPedidos',
+              'Você não tem permissão para gerenciar pedidos.'
+            );
+          }
           if (isPedidoLockedByAppDriver(pedido)) {
             throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
           }
@@ -12299,6 +12480,17 @@ export async function executeFirestoreApi<T = unknown>(
       if (!callerCall.authenticated || (!callerCall.isAdm && !ownsStoreForCall)) {
         throw new Error('Acesso negado: apenas a loja titular ou o ADM pode chamar entregador.');
       }
+      if (
+        !callerCall.isAdm &&
+        !callerCall.ownedLojaIds.has(Number(pedido.lojaId)) &&
+        callerCall.colaboradorLojaId === Number(pedido.lojaId)
+      ) {
+        assertColabPerm(
+          callerCall,
+          'gerenciarPedidos',
+          'Você não tem permissão para gerenciar pedidos.'
+        );
+      }
       if (!callerCall.isAdm && isPedidoLockedByAppDriver(pedido)) {
         throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
       }
@@ -12357,12 +12549,35 @@ export async function executeFirestoreApi<T = unknown>(
         if (!callerDisp.authenticated || (!callerDisp.isAdm && !ownsLojaDisp)) {
           throw new Error('Acesso negado: apenas a loja do pedido ou ADM pode expirar a chamada.');
         }
+        if (
+          !callerDisp.isAdm &&
+          !callerDisp.ownedLojaIds.has(Number(pedido.lojaId)) &&
+          callerDisp.colaboradorLojaId === Number(pedido.lojaId)
+        ) {
+          assertColabPerm(
+            callerDisp,
+            'gerenciarPedidos',
+            'Você não tem permissão para gerenciar pedidos.'
+          );
+        }
         if (isPedidoLockedByAppDriver(pedido)) {
           throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
         }
       } else {
         if (!callerDisp.authenticated || (!callerDisp.isAdm && !ownsLojaDisp && !ownsDriverDisp)) {
           throw new Error('Acesso negado: você não tem permissão para recusar esta chamada.');
+        }
+        if (
+          !callerDisp.isAdm &&
+          !ownsDriverDisp &&
+          !callerDisp.ownedLojaIds.has(Number(pedido.lojaId)) &&
+          callerDisp.colaboradorLojaId === Number(pedido.lojaId)
+        ) {
+          assertColabPerm(
+            callerDisp,
+            'gerenciarPedidos',
+            'Você não tem permissão para gerenciar pedidos.'
+          );
         }
       }
       const recusados =
@@ -12686,6 +12901,17 @@ export async function executeFirestoreApi<T = unknown>(
       if (!callerGenDev.authenticated || (!callerGenDev.isAdm && !ownsStoreGenDev)) {
         throw new Error('Acesso negado: apenas a loja titular ou o ADM pode gerar o código de devolução.');
       }
+      if (
+        !callerGenDev.isAdm &&
+        !callerGenDev.ownedLojaIds.has(Number(pedido.lojaId)) &&
+        callerGenDev.colaboradorLojaId === Number(pedido.lojaId)
+      ) {
+        assertColabPerm(
+          callerGenDev,
+          'gerenciarPedidos',
+          'Você não tem permissão para gerenciar pedidos.'
+        );
+      }
       const code = String(Math.floor(1000 + Math.random() * 9000));
       await putDoc('pedidos', found.docId, {
         codigoDevolucaoLoja: code,
@@ -12710,11 +12936,33 @@ export async function executeFirestoreApi<T = unknown>(
         if (!callerDevRes.authenticated || (!callerDevRes.isAdm && !ownsStoreDev)) {
           throw new Error('Acesso negado: apenas a loja titular ou o ADM pode resolver devolução.');
         }
+        if (
+          !callerDevRes.isAdm &&
+          !callerDevRes.ownedLojaIds.has(Number(pedido.lojaId)) &&
+          callerDevRes.colaboradorLojaId === Number(pedido.lojaId)
+        ) {
+          assertColabPerm(
+            callerDevRes,
+            'gerenciarPedidos',
+            'Você não tem permissão para gerenciar pedidos.'
+          );
+        }
       } else if (
         !callerDevRes.authenticated ||
         (!callerDevRes.isAdm && !ownsStoreDev && !ownsDriverDev)
       ) {
         throw new Error('Acesso negado: você não tem permissão para confirmar esta devolução.');
+      } else if (
+        !callerDevRes.isAdm &&
+        !ownsDriverDev &&
+        !callerDevRes.ownedLojaIds.has(Number(pedido.lojaId)) &&
+        callerDevRes.colaboradorLojaId === Number(pedido.lojaId)
+      ) {
+        assertColabPerm(
+          callerDevRes,
+          'gerenciarPedidos',
+          'Você não tem permissão para gerenciar pedidos.'
+        );
       }
       if (
         action === 'devolver-com-codigo' &&
@@ -13416,6 +13664,17 @@ export async function executeFirestoreApi<T = unknown>(
           callerMsg.ownedEntregadorIds.has(Number(pedido.entregadorId)));
       if (!callerMsg.authenticated || !isParticipant) {
         throw new Error('Acesso negado: você não participa do chat deste pedido.');
+      }
+      if (
+        !callerMsg.isAdm &&
+        !callerMsg.ownedLojaIds.has(Number(pedido.lojaId)) &&
+        callerMsg.colaboradorLojaId === Number(pedido.lojaId)
+      ) {
+        assertColabPerm(
+          callerMsg,
+          'usarChat',
+          'Você não tem permissão para usar o chat do pedido.'
+        );
       }
       const cleanMsg = String(body.mensagem ?? '').trim();
       if (!cleanMsg) {

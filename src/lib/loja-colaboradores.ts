@@ -41,6 +41,87 @@ export const COLAB_PIN_NOT_CONFIGURED_MSG =
 export const COLAB_USER_PIN_NOT_CONFIGURED_MSG =
   'Seu PIN individual ainda não foi cadastrado pelo dono da loja. Peça para ele cadastrar em Perfil → Colaboradores.';
 
+export type LojaColaboradorPermissaoKey =
+  | 'abrirFecharLoja'
+  | 'pausarLoja'
+  | 'pausarProdutos'
+  | 'gerenciarPedidos'
+  | 'usarChat'
+  | 'verNotificacoes';
+
+export type LojaColaboradorPermissoes = Record<
+  LojaColaboradorPermissaoKey,
+  boolean
+>;
+
+export const DEFAULT_LOJA_COLABORADOR_PERMISSOES: LojaColaboradorPermissoes = {
+  abrirFecharLoja: true,
+  pausarLoja: true,
+  pausarProdutos: true,
+  gerenciarPedidos: true,
+  usarChat: true,
+  verNotificacoes: true,
+};
+
+export const LOJA_COLABORADOR_PERMISSOES_LIST: Array<{
+  key: LojaColaboradorPermissaoKey;
+  label: string;
+  description: string;
+}> = [
+  {
+    key: 'abrirFecharLoja',
+    label: 'Abrir e fechar a loja',
+    description: 'Permite abrir a loja no início do turno, declarar clima e salvar horário.',
+  },
+  {
+    key: 'pausarLoja',
+    label: 'Pausar e despausar a loja',
+    description: 'Permite pausar temporariamente e retomar a loja quando pausada.',
+  },
+  {
+    key: 'pausarProdutos',
+    label: 'Pausar e despausar produtos do cardápio',
+    description: 'Permite ocultar ou reativar produtos sem precisar editar o preço.',
+  },
+  {
+    key: 'gerenciarPedidos',
+    label: 'Gerenciar pedidos',
+    description: 'Aceitar, preparar, marcar pronto, chamar entregador e concluir pedidos.',
+  },
+  {
+    key: 'usarChat',
+    label: 'Usar o chat do pedido',
+    description: 'Ler e enviar mensagens no chat com cliente e entregador.',
+  },
+  {
+    key: 'verNotificacoes',
+    label: 'Ver e marcar notificações da loja',
+    description: 'Visualizar o sininho de avisos e marcar ou limpar notificações.',
+  },
+];
+
+export function normalizeLojaColaboradorPermissoes(
+  raw?: Partial<Record<string, unknown>> | null
+): LojaColaboradorPermissoes {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    abrirFecharLoja: src.abrirFecharLoja !== false,
+    pausarLoja: src.pausarLoja !== false,
+    pausarProdutos: src.pausarProdutos !== false,
+    gerenciarPedidos: src.gerenciarPedidos !== false,
+    usarChat: src.usarChat !== false,
+    verNotificacoes: src.verNotificacoes !== false,
+  };
+}
+
+export function getLojaColaboradorPermissaoLabel(
+  key: LojaColaboradorPermissaoKey
+): string {
+  return (
+    LOJA_COLABORADOR_PERMISSOES_LIST.find((p) => p.key === key)?.label || key
+  );
+}
+
 export interface LojaColaboradorRecord {
   id: string;
   lojaId: number;
@@ -52,6 +133,7 @@ export interface LojaColaboradorRecord {
   passwordHash: string;
   passwordSalt: string;
   ativo: boolean;
+  permissoes?: LojaColaboradorPermissoes;
   createdAt: string;
   updatedAt: string;
 }
@@ -65,6 +147,7 @@ export interface LojaColaboradorPublic {
   authEmail: string;
   credVersion: number;
   ativo: boolean;
+  permissoes: LojaColaboradorPermissoes;
   createdAt: string;
   updatedAt: string;
 }
@@ -560,6 +643,7 @@ export async function listLojaColaboradores(
         authEmail: String(data.authEmail || ''),
         credVersion: Number(data.credVersion || 1),
         ativo: Boolean(data.ativo),
+        permissoes: normalizeLojaColaboradorPermissoes(data.permissoes),
         createdAt: String(data.createdAt || ''),
         updatedAt: String(data.updatedAt || ''),
       } as LojaColaboradorPublic;
@@ -619,6 +703,10 @@ export async function createLojaColaborador(params: {
   const nowIso = new Date().toISOString();
   const colabId = `c_${params.lojaId}_${Date.now()}_${generateRandomHex(4)}`;
 
+  const defaultPermissoes: LojaColaboradorPermissoes = {
+    ...DEFAULT_LOJA_COLABORADOR_PERMISSOES,
+  };
+
   const record: LojaColaboradorRecord = {
     id: colabId,
     lojaId: Number(params.lojaId),
@@ -630,6 +718,7 @@ export async function createLojaColaborador(params: {
     passwordHash,
     passwordSalt: saltHex,
     ativo: true,
+    permissoes: defaultPermissoes,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -650,6 +739,7 @@ export async function createLojaColaborador(params: {
     colabId,
     username: userCheck.username,
     ativo: true,
+    permissoes: defaultPermissoes,
     updatedAt: nowIso,
   });
   await batch.commit();
@@ -670,6 +760,7 @@ export async function createLojaColaborador(params: {
     authEmail: record.authEmail,
     credVersion: record.credVersion,
     ativo: record.ativo,
+    permissoes: defaultPermissoes,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -714,12 +805,16 @@ export async function changeLojaColaboradorPassword(params: {
     authEmail: nextAuthEmail,
     updatedAt: nowIso,
   });
+  const preservedPermissoes = normalizeLojaColaboradorPermissoes(
+    params.colab.permissoes
+  );
   batch.set(doc(db, 'loja_colaborador_auth', nextAuthUid), {
     authUid: nextAuthUid,
     lojaId: Number(params.lojaId),
     colabId: params.colab.id,
     username: params.colab.username,
     ativo: Boolean(params.colab.ativo),
+    permissoes: preservedPermissoes,
     updatedAt: nowIso,
   });
   if (params.colab.authUid && params.colab.authUid !== nextAuthUid) {
@@ -780,6 +875,96 @@ export async function toggleLojaColaboradorAtivo(params: {
     ativo: params.nextAtivo,
     updatedAt: nowIso,
   };
+}
+
+export async function updateLojaColaboradorPermissao(params: {
+  lojaId: number;
+  colab: LojaColaboradorPublic;
+  permissao: LojaColaboradorPermissaoKey;
+  enabled: boolean;
+}): Promise<LojaColaboradorPublic> {
+  const nowIso = new Date().toISOString();
+  const nextPermissoes: LojaColaboradorPermissoes = {
+    ...normalizeLojaColaboradorPermissoes(params.colab.permissoes),
+    [params.permissao]: Boolean(params.enabled),
+  };
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'loja_colaboradores', params.colab.id), {
+    permissoes: nextPermissoes,
+    updatedAt: nowIso,
+  });
+  if (params.colab.authUid) {
+    batch.set(
+      doc(db, 'loja_colaborador_auth', params.colab.authUid),
+      {
+        authUid: params.colab.authUid,
+        lojaId: Number(params.lojaId),
+        colabId: params.colab.id,
+        username: params.colab.username,
+        ativo: Boolean(params.colab.ativo),
+        permissoes: nextPermissoes,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+  }
+  await batch.commit();
+
+  const permLabel = getLojaColaboradorPermissaoLabel(params.permissao);
+  await appendLojaHistorico({
+    lojaId: params.lojaId,
+    actor: { tipo: 'DONO', nome: 'Dono' },
+    acao: 'PERMISSAO_ALTERADA',
+    descricao: `${params.enabled ? 'ligou' : 'desligou'} a permissão "${permLabel}" de ${params.colab.nome} (${params.colab.username})`,
+  });
+
+  return {
+    ...params.colab,
+    permissoes: nextPermissoes,
+    updatedAt: nowIso,
+  };
+}
+
+export function subscribeLojaColaboradorPermissoes(
+  authUid: string,
+  onUpdate: (state: { ativo: boolean; permissoes: LojaColaboradorPermissoes }) => void
+): () => void {
+  const cleanUid = String(authUid || '').trim();
+  if (!cleanUid) return () => {};
+  return onSnapshot(
+    doc(db, 'loja_colaborador_auth', cleanUid),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate({
+          ativo: false,
+          permissoes: {
+            abrirFecharLoja: false,
+            pausarLoja: false,
+            pausarProdutos: false,
+            gerenciarPedidos: false,
+            usarChat: false,
+            verNotificacoes: false,
+          },
+        });
+        return;
+      }
+      const data = snap.data() as {
+        ativo?: boolean;
+        permissoes?: Partial<Record<string, unknown>>;
+      };
+      onUpdate({
+        ativo: data.ativo === true,
+        permissoes: normalizeLojaColaboradorPermissoes(data.permissoes),
+      });
+    },
+    (err) => {
+      console.error(
+        'Erro ao sincronizar permissões do colaborador:',
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+  );
 }
 
 export async function deleteLojaColaborador(params: {

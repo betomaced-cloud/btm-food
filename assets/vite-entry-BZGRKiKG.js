@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-DNaATv4K.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-BUD3lQvv.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-COwuUotf.js","assets/vendor-icons-CWGYxHAT.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-BFD4FRZv.js","assets/ClienteAvatar-DCNKfgIV.js","assets/vendor-react-D2INy1bo.js","assets/vendor-maps-Dpyz2Inr.js","assets/preload-helper-BhofnfyO.js","assets/firebase-NJ3-ie6g.js","assets/financeiro-repasses-db-D0jKutHL.js","assets/LojaApp-9EiSqzob.js","assets/native-camera-BlpM1YV5.js","assets/EmailVerificationModal-_yZrZtgU.js","assets/ClienteApp-gXpzVLlu.js","assets/SupportRobotChat-x1-LFhRx.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-1IJ7Dw4I.js","assets/EntregadorFaceGate--6r2QGVy.js","assets/FaceCameraCapture-BHdhvs69.js","assets/EntregadorEmailGate-Bp0FEGRb.js","assets/SignatureReviewGate-COxMB-kP.js","assets/SupportModal-BBy3QTPC.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-V08KXI0X.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-BUD3lQvv.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-CR8OwSVD.js","assets/vendor-icons-CWGYxHAT.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-BFD4FRZv.js","assets/ClienteAvatar-DCNKfgIV.js","assets/vendor-react-D2INy1bo.js","assets/vendor-maps-Dpyz2Inr.js","assets/preload-helper-BhofnfyO.js","assets/firebase-NJ3-ie6g.js","assets/financeiro-repasses-db-O3Fs3KTK.js","assets/LojaApp-89f07SjA.js","assets/native-camera-CAlGT7uF.js","assets/EmailVerificationModal-CfYTqgkM.js","assets/ClienteApp-Cc95xU9T.js","assets/SupportRobotChat-DmNAx6r_.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-DdsNseU6.js","assets/EntregadorFaceGate-hGhx-CP2.js","assets/FaceCameraCapture-DkNgWLEg.js","assets/EntregadorEmailGate-B7LDh2AW.js","assets/SignatureReviewGate-DW5rxH7n.js","assets/SupportModal-CJBcMuyU.js"])))=>i.map(i=>d[i]);
 import { i as __toESM, n as __exportAll } from "./rolldown-runtime-BtDSRbSq.js";
 import { n as require_client, t as require_jsx_runtime } from "./vendor-react-D2INy1bo.js";
 import { A as Star, Cn as ChevronRight, Ct as LoaderCircle, Dn as Check, Dt as KeyRound, F as ShieldAlert, Ft as Headphones, H as RefreshCw, I as Settings, In as Bot, Kn as ArrowLeft, Kt as Eye, L as Send, Ln as Bike, Mt as House, N as ShoppingBag, O as Sun, On as CheckCheck, P as ShieldCheck, Qt as Download, R as Search, Rn as Bell, Sn as ChevronUp, St as LocateFixed, Tn as ChevronDown, Tt as LayoutDashboard, Ut as FileText, Xn as require_react, Yt as EllipsisVertical, _t as LogOut, bn as CircleCheck, ct as MessageSquareHeart, gn as CircleQuestionMark, gt as Mail, h as User, hn as ClipboardList, ht as MapPinOff, i as Wrench, k as Store, lt as MessageCircle, mn as Clock, mt as MapPin, ot as MessageSquare, p as UtensilsCrossed, pt as Map$1, qt as EyeOff, r as X, rn as CreditCard, tn as Crosshair, tt as Navigation, un as CloudRain, wn as ChevronLeft, x as TriangleAlert, xn as CircleAlert, y as Upload, yt as Lock, zn as BellRing } from "./vendor-icons-CWGYxHAT.js";
@@ -550,7 +550,7 @@ var SystemBarsPluginWeb = class extends WebPlugin {
 };
 registerPlugin("SystemBars", { web: () => new SystemBarsPluginWeb() });
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-LKUL96fj.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-BpuXpaO5.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -679,9 +679,9 @@ async function sendFirebaseEmailVerificationLink(fbUser) {
 	}
 }
 // node_modules/@capacitor/app/dist/esm/index.js
-var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-D8mvj6b7.js").then((m) => new m.AppWeb()), []) });
+var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-Cp40mAUl.js").then((m) => new m.AppWeb()), []) });
 // node_modules/@capacitor/browser/dist/esm/index.js
-var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-BU6CQ77U.js").then((m) => new m.BrowserWeb()), []) });
+var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-CEFZXHMP.js").then((m) => new m.BrowserWeb()), []) });
 var NATIVE_AUTH_CALLBACK_URL = `com.btmfood.cliente://auth-callback`;
 var PUBLIC_BRIDGE_ORIGIN = "https://btmfood.com.br";
 var BRIDGE_QUERY_FLAG = "native_google_auth";
@@ -3376,6 +3376,779 @@ function subscribeOnlineDriversFirestore(onUpdate) {
 		onlineListeners.delete(onUpdate);
 	};
 }
+// src/lib/loja-colaboradores.ts
+var LOJA_COLAB_AUTH_SUFFIX = ".loja-colab@portal.btmfood.app";
+var LOJA_COLAB_PIN_LOCKOUT_MS = 6e5;
+var COLAB_USERNAME_TOO_SHORT_MSG = "usuário muito curto, use pelo menos 8 caracteres";
+var COLAB_USERNAME_TAKEN_MSG = "esse usuário já existe, escolha outro";
+var COLAB_USERNAME_AT_MSG = "Não use @ no nome de usuário. Use apenas letras minúsculas, números, ponto e underline.";
+var COLAB_USERNAME_SPACE_MSG = "Não use espaços no nome de usuário.";
+var COLAB_USERNAME_CHARS_MSG = "Use apenas letras minúsculas, números, ponto e underline.";
+var COLAB_USER_PIN_NOT_CONFIGURED_MSG = "Seu PIN individual ainda não foi cadastrado pelo dono da loja. Peça para ele cadastrar em Perfil → Colaboradores.";
+var DEFAULT_LOJA_COLABORADOR_PERMISSOES = {
+	abrirFecharLoja: true,
+	pausarLoja: true,
+	pausarProdutos: true,
+	gerenciarPedidos: true,
+	usarChat: true,
+	verNotificacoes: true
+};
+var LOJA_COLABORADOR_PERMISSOES_LIST = [
+	{
+		key: "abrirFecharLoja",
+		label: "Abrir e fechar a loja",
+		description: "Permite abrir a loja no início do turno, declarar clima e salvar horário."
+	},
+	{
+		key: "pausarLoja",
+		label: "Pausar e despausar a loja",
+		description: "Permite pausar temporariamente e retomar a loja quando pausada."
+	},
+	{
+		key: "pausarProdutos",
+		label: "Pausar e despausar produtos do cardápio",
+		description: "Permite ocultar ou reativar produtos sem precisar editar o preço."
+	},
+	{
+		key: "gerenciarPedidos",
+		label: "Gerenciar pedidos",
+		description: "Aceitar, preparar, marcar pronto, chamar entregador e concluir pedidos."
+	},
+	{
+		key: "usarChat",
+		label: "Usar o chat do pedido",
+		description: "Ler e enviar mensagens no chat com cliente e entregador."
+	},
+	{
+		key: "verNotificacoes",
+		label: "Ver e marcar notificações da loja",
+		description: "Visualizar o sininho de avisos e marcar ou limpar notificações."
+	}
+];
+function normalizeLojaColaboradorPermissoes(raw) {
+	const src = raw && typeof raw === "object" ? raw : {};
+	return {
+		abrirFecharLoja: src.abrirFecharLoja !== false,
+		pausarLoja: src.pausarLoja !== false,
+		pausarProdutos: src.pausarProdutos !== false,
+		gerenciarPedidos: src.gerenciarPedidos !== false,
+		usarChat: src.usarChat !== false,
+		verNotificacoes: src.verNotificacoes !== false
+	};
+}
+function getLojaColaboradorPermissaoLabel(key) {
+	return LOJA_COLABORADOR_PERMISSOES_LIST.find((p) => p.key === key)?.label || key;
+}
+function isLojaColaboradorAuthEmail(email) {
+	return String(email ?? "").trim().toLowerCase().endsWith(LOJA_COLAB_AUTH_SUFFIX);
+}
+function validateLojaColaboradorUsername(raw) {
+	const rawStr = String(raw ?? "");
+	if (!rawStr.trim()) return {
+		valid: false,
+		username: "",
+		error: "Informe um nome de usuário."
+	};
+	if (rawStr.includes("@")) return {
+		valid: false,
+		username: rawStr.trim().toLowerCase(),
+		error: COLAB_USERNAME_AT_MSG
+	};
+	if (/\s/.test(rawStr)) return {
+		valid: false,
+		username: rawStr.trim().toLowerCase(),
+		error: COLAB_USERNAME_SPACE_MSG
+	};
+	if (!/^[a-z0-9._]+$/.test(rawStr)) return {
+		valid: false,
+		username: rawStr.trim().toLowerCase(),
+		error: COLAB_USERNAME_CHARS_MSG
+	};
+	if (rawStr.length < 8) return {
+		valid: false,
+		username: rawStr,
+		error: COLAB_USERNAME_TOO_SHORT_MSG
+	};
+	if (rawStr.length > 40) return {
+		valid: false,
+		username: rawStr,
+		error: "Nome de usuário muito longo (máximo 40 caracteres)."
+	};
+	return {
+		valid: true,
+		username: rawStr,
+		error: null
+	};
+}
+var COLAB_PASSWORD_SIMILAR_MSG = "Essa senha é muito fácil de adivinhar. Não use o nome nem o usuário na senha.";
+function normalizeForSimilarity(raw) {
+	return String(raw ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[\s._-]+/g, "");
+}
+function collectForbiddenPasswordTerms(context) {
+	if (!context) return [];
+	const terms = /* @__PURE__ */ new Set();
+	const sources = [
+		context.nome,
+		context.username,
+		context.lojaNome
+	];
+	for (const source of sources) {
+		const raw = String(source ?? "").trim();
+		if (!raw) continue;
+		const fullNorm = normalizeForSimilarity(raw);
+		if (fullNorm.length >= 3) terms.add(fullNorm);
+		const parts = raw.split(/[\s._-]+/);
+		for (const part of parts) {
+			const partNorm = normalizeForSimilarity(part);
+			if (partNorm.length >= 3) terms.add(partNorm);
+		}
+	}
+	return Array.from(terms);
+}
+function validateLojaColaboradorPassword(raw, context) {
+	const value = String(raw ?? "");
+	const hasMinLength = value.length >= 8;
+	const hasLetter = /[a-zA-Z]/.test(value);
+	const hasNumber = /\d/.test(value);
+	const normPassword = normalizeForSimilarity(value);
+	const forbiddenTerms = collectForbiddenPasswordTerms(context);
+	const isTooSimilar = normPassword.length > 0 && forbiddenTerms.some((term) => normPassword.includes(term));
+	const missing = [];
+	if (!hasMinLength) missing.push("mínimo 8 caracteres");
+	if (!hasLetter) missing.push("pelo menos 1 letra");
+	if (!hasNumber) missing.push("pelo menos 1 número");
+	const valid = hasMinLength && hasLetter && hasNumber && !isTooSimilar;
+	return {
+		valid,
+		hasMinLength,
+		hasLetter,
+		hasNumber,
+		isTooSimilar,
+		missing,
+		error: valid ? null : isTooSimilar ? COLAB_PASSWORD_SIMILAR_MSG : `Falta: ${missing.join(", ")}.`
+	};
+}
+function bytesToHex(bytes) {
+	return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function generateRandomHex(byteCount = 16) {
+	const arr = new Uint8Array(byteCount);
+	if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") crypto.getRandomValues(arr);
+	else for (let i = 0; i < byteCount; i++) arr[i] = Math.floor(Math.random() * 256);
+	return bytesToHex(arr);
+}
+function constantTimeEqual(a, b) {
+	if (a.length !== b.length) return false;
+	let diff = 0;
+	for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+	return diff === 0;
+}
+/**
+* Gera hash seguro PBKDF2-SHA256 com salt aleatório (nunca armazena senha ou PIN em texto puro).
+*/
+async function hashColabSecret(secret, saltHex) {
+	const normalized = String(secret ?? "");
+	try {
+		if (typeof crypto !== "undefined" && crypto.subtle && typeof TextEncoder !== "undefined") {
+			const enc = new TextEncoder();
+			const keyMaterial = await crypto.subtle.importKey("raw", enc.encode(normalized), "PBKDF2", false, ["deriveBits"]);
+			const saltBytes = new Uint8Array((saltHex.match(/.{1,2}/g) || []).map((h) => parseInt(h, 16)));
+			const bits = await crypto.subtle.deriveBits({
+				name: "PBKDF2",
+				salt: saltBytes,
+				iterations: 1e5,
+				hash: "SHA-256"
+			}, keyMaterial, 256);
+			return `pbkdf2_v1$${bytesToHex(new Uint8Array(bits))}`;
+		}
+	} catch {}
+	return `sha256_v1$${await hashPasswordForHistory(`btm-colab:${saltHex}`, normalized)}`;
+}
+async function verifyColabSecret(secret, saltHex, storedHash) {
+	if (!saltHex || !storedHash) return false;
+	return constantTimeEqual(await hashColabSecret(secret, saltHex), storedHash);
+}
+function getSecondaryAuthApp() {
+	const name = "btm-colab-provisioner";
+	const existing = getApps().find((a) => a.name === name);
+	if (existing) return existing;
+	return initializeApp(firebase_applet_config_default, name);
+}
+function buildColabAuthEmail(username) {
+	return `${username}.${generateRandomHex(6)}${LOJA_COLAB_AUTH_SUFFIX}`;
+}
+function getNowFormatted() {
+	const now = /* @__PURE__ */ new Date();
+	const hh = String(now.getHours()).padStart(2, "0");
+	const mm = String(now.getMinutes()).padStart(2, "0");
+	const dd = String(now.getDate()).padStart(2, "0");
+	const mo = String(now.getMonth() + 1).padStart(2, "0");
+	const yyyy = String(now.getFullYear());
+	return {
+		iso: now.toISOString(),
+		ms: now.getTime(),
+		horaLabel: `${hh}:${mm}`,
+		dataLabel: `${dd}/${mo}/${yyyy}`
+	};
+}
+/**
+* Registra uma ação importante no histórico imutável da loja (salvo no Firestore).
+* Resolve automaticamente a identidade real do colaborador a partir da sessão autenticada.
+* Falhas de rede não bloqueiam operações principais da loja.
+*/
+async function appendLojaHistorico(params) {
+	const cleanLojaId = Number(params.lojaId);
+	if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) return;
+	const isAutomatic = Boolean(params.isAutomatic);
+	let normalizedTipo = params.actor.tipo === "COLABORADOR" ? "COLABORADOR" : params.actor.tipo === "ADM" ? "ADM" : "LOJA";
+	let resolvedNome = normalizedTipo === "COLABORADOR" ? params.actor.nome.trim() || "Colaborador" : normalizedTipo === "ADM" ? "ADM" : "Loja";
+	let resolvedUsername = normalizedTipo === "COLABORADOR" ? (params.actor.username || "").trim().toLowerCase() : "";
+	const currentUser = auth.currentUser;
+	if (currentUser && isLojaColaboradorAuthEmail(currentUser.email)) {
+		const authColab = await resolveActiveLojaColaboradorByAuthUid(currentUser.uid);
+		if (authColab && authColab.lojaId === cleanLojaId) {
+			normalizedTipo = "COLABORADOR";
+			resolvedNome = authColab.nome.trim() || authColab.username;
+			resolvedUsername = authColab.username.trim().toLowerCase();
+		}
+	}
+	const { iso, ms, horaLabel, dataLabel } = getNowFormatted();
+	const safeDedup = String(params.dedupKey || "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_").slice(0, 64);
+	const entryId = safeDedup ? `h_${cleanLojaId}_${safeDedup}` : `h_${cleanLojaId}_${ms}_${generateRandomHex(4)}`;
+	const cleanDesc = params.descricao.trim();
+	const usernamePart = normalizedTipo === "COLABORADOR" && resolvedUsername ? ` (${resolvedUsername})` : "";
+	const fullDesc = isAutomatic ? `${horaLabel} - ${cleanDesc}` : `${horaLabel} - ${resolvedNome}${usernamePart} ${cleanDesc}`;
+	const payload = {
+		id: entryId,
+		lojaId: cleanLojaId,
+		actorTipo: normalizedTipo,
+		actorNome: resolvedNome,
+		...normalizedTipo === "COLABORADOR" && resolvedUsername ? { actorUsername: resolvedUsername } : {},
+		acao: params.acao.trim().slice(0, 60),
+		descricao: fullDesc.slice(0, 400),
+		horaLabel,
+		dataLabel,
+		createdAt: iso,
+		createdAtMs: ms
+	};
+	try {
+		await setDoc(doc(db, "loja_historico", entryId), payload);
+	} catch (err) {
+		const code = err && typeof err === "object" && "code" in err ? String(err.code || "") : "";
+		if (safeDedup && (code.includes("already-exists") || code.includes("permission-denied"))) return;
+		console.warn("Não foi possível registrar no histórico da loja:", err);
+	}
+}
+function subscribeLojaHistorico(lojaId, onEntries, onError, maxItems = 250) {
+	const cleanLojaId = Number(lojaId);
+	if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) {
+		onEntries([]);
+		return () => {};
+	}
+	const q = query(collection(db, "loja_historico"), where("lojaId", "==", cleanLojaId), limit(Math.max(1, Math.min(500, maxItems))));
+	return onSnapshot(q, (snap) => {
+		onEntries(snap.docs.map((d) => d.data()).sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0)));
+	}, (err) => {
+		onError?.(err instanceof Error ? err : /* @__PURE__ */ new Error("Não foi possível carregar o histórico."));
+	});
+}
+async function checkLojaColaboradorUsernameAvailable(rawUsername) {
+	const check = validateLojaColaboradorUsername(rawUsername);
+	if (!check.valid) return {
+		available: false,
+		error: check.error
+	};
+	if ((await getDoc(doc(db, "loja_colaborador_usernames", check.username))).exists()) return {
+		available: false,
+		error: COLAB_USERNAME_TAKEN_MSG
+	};
+	return {
+		available: true,
+		error: null
+	};
+}
+async function listLojaColaboradores(lojaId) {
+	const cleanLojaId = Number(lojaId);
+	if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) return [];
+	return (await getDocs(query(collection(db, "loja_colaboradores"), where("lojaId", "==", cleanLojaId), limit(100)))).docs.map((d) => {
+		const data = d.data();
+		return {
+			id: data.id || d.id,
+			lojaId: Number(data.lojaId),
+			nome: String(data.nome || ""),
+			username: String(data.username || ""),
+			authUid: String(data.authUid || ""),
+			authEmail: String(data.authEmail || ""),
+			credVersion: Number(data.credVersion || 1),
+			ativo: Boolean(data.ativo),
+			permissoes: normalizeLojaColaboradorPermissoes(data.permissoes),
+			createdAt: String(data.createdAt || ""),
+			updatedAt: String(data.updatedAt || "")
+		};
+	}).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+}
+async function provisionSecondaryAuthUser(authEmail, password) {
+	const secondaryApp = getSecondaryAuthApp();
+	const secondaryAuth = getAuth(secondaryApp);
+	const uid = (await createUserWithEmailAndPassword(secondaryAuth, authEmail, password)).user.uid;
+	await signOut(secondaryAuth).catch(() => {});
+	return uid;
+}
+async function createLojaColaborador(params) {
+	const cleanNome = params.nome.trim();
+	if (cleanNome.length < 2) throw new Error("Informe o nome do colaborador.");
+	const userCheck = validateLojaColaboradorUsername(params.username);
+	if (!userCheck.valid) throw new Error(userCheck.error || "Nome de usuário inválido.");
+	const cleanPassword = String(params.password ?? "");
+	const passwordCheck = validateLojaColaboradorPassword(cleanPassword, {
+		nome: cleanNome,
+		username: userCheck.username,
+		lojaNome: params.lojaNome
+	});
+	if (!passwordCheck.valid) throw new Error(passwordCheck.error || "A senha do colaborador precisa ter pelo menos 8 caracteres, com letra e número.");
+	const avail = await checkLojaColaboradorUsernameAvailable(userCheck.username);
+	if (!avail.available) throw new Error(avail.error || "esse usuário já existe, escolha outro");
+	const authEmail = buildColabAuthEmail(userCheck.username);
+	const authUid = await provisionSecondaryAuthUser(authEmail, cleanPassword);
+	const saltHex = generateRandomHex(16);
+	const passwordHash = await hashColabSecret(cleanPassword, saltHex);
+	const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+	const colabId = `c_${params.lojaId}_${Date.now()}_${generateRandomHex(4)}`;
+	const defaultPermissoes = { ...DEFAULT_LOJA_COLABORADOR_PERMISSOES };
+	const record = {
+		id: colabId,
+		lojaId: Number(params.lojaId),
+		nome: cleanNome.slice(0, 120),
+		username: userCheck.username,
+		authUid,
+		authEmail,
+		credVersion: 1,
+		passwordHash,
+		passwordSalt: saltHex,
+		ativo: true,
+		permissoes: defaultPermissoes,
+		createdAt: nowIso,
+		updatedAt: nowIso
+	};
+	const batch = writeBatch(db);
+	batch.set(doc(db, "loja_colaboradores", colabId), record);
+	batch.set(doc(db, "loja_colaborador_usernames", userCheck.username), {
+		username: userCheck.username,
+		lojaId: Number(params.lojaId),
+		colabId,
+		authEmail,
+		ativo: true,
+		updatedAt: nowIso
+	});
+	batch.set(doc(db, "loja_colaborador_auth", authUid), {
+		authUid,
+		lojaId: Number(params.lojaId),
+		colabId,
+		username: userCheck.username,
+		ativo: true,
+		permissoes: defaultPermissoes,
+		updatedAt: nowIso
+	});
+	await batch.commit();
+	await appendLojaHistorico({
+		lojaId: params.lojaId,
+		actor: {
+			tipo: "DONO",
+			nome: "Dono"
+		},
+		acao: "COLABORADOR_CRIADO",
+		descricao: `cadastrou o colaborador ${cleanNome} (${userCheck.username})`
+	});
+	return {
+		id: record.id,
+		lojaId: record.lojaId,
+		nome: record.nome,
+		username: record.username,
+		authUid: record.authUid,
+		authEmail: record.authEmail,
+		credVersion: record.credVersion,
+		ativo: record.ativo,
+		permissoes: defaultPermissoes,
+		createdAt: record.createdAt,
+		updatedAt: record.updatedAt
+	};
+}
+async function changeLojaColaboradorPassword(params) {
+	const cleanPassword = String(params.newPassword ?? "");
+	const passwordCheck = validateLojaColaboradorPassword(cleanPassword, {
+		nome: params.colab.nome,
+		username: params.colab.username,
+		lojaNome: params.lojaNome
+	});
+	if (!passwordCheck.valid) throw new Error(passwordCheck.error || "A nova senha precisa ter pelo menos 8 caracteres, com letra e número.");
+	const nextAuthEmail = buildColabAuthEmail(params.colab.username);
+	const nextAuthUid = await provisionSecondaryAuthUser(nextAuthEmail, cleanPassword);
+	const saltHex = generateRandomHex(16);
+	const passwordHash = await hashColabSecret(cleanPassword, saltHex);
+	const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+	const nextVersion = Number(params.colab.credVersion || 1) + 1;
+	const batch = writeBatch(db);
+	batch.update(doc(db, "loja_colaboradores", params.colab.id), {
+		authUid: nextAuthUid,
+		authEmail: nextAuthEmail,
+		credVersion: nextVersion,
+		passwordHash,
+		passwordSalt: saltHex,
+		updatedAt: nowIso
+	});
+	batch.update(doc(db, "loja_colaborador_usernames", params.colab.username), {
+		authEmail: nextAuthEmail,
+		updatedAt: nowIso
+	});
+	const preservedPermissoes = normalizeLojaColaboradorPermissoes(params.colab.permissoes);
+	batch.set(doc(db, "loja_colaborador_auth", nextAuthUid), {
+		authUid: nextAuthUid,
+		lojaId: Number(params.lojaId),
+		colabId: params.colab.id,
+		username: params.colab.username,
+		ativo: Boolean(params.colab.ativo),
+		permissoes: preservedPermissoes,
+		updatedAt: nowIso
+	});
+	if (params.colab.authUid && params.colab.authUid !== nextAuthUid) batch.delete(doc(db, "loja_colaborador_auth", params.colab.authUid));
+	await batch.commit();
+	await appendLojaHistorico({
+		lojaId: params.lojaId,
+		actor: {
+			tipo: "DONO",
+			nome: "Dono"
+		},
+		acao: "COLABORADOR_SENHA",
+		descricao: `trocou a senha do colaborador ${params.colab.nome}`
+	});
+	return {
+		...params.colab,
+		authUid: nextAuthUid,
+		authEmail: nextAuthEmail,
+		credVersion: nextVersion,
+		updatedAt: nowIso
+	};
+}
+async function toggleLojaColaboradorAtivo(params) {
+	const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+	const batch = writeBatch(db);
+	batch.update(doc(db, "loja_colaboradores", params.colab.id), {
+		ativo: params.nextAtivo,
+		updatedAt: nowIso
+	});
+	batch.update(doc(db, "loja_colaborador_usernames", params.colab.username), {
+		ativo: params.nextAtivo,
+		updatedAt: nowIso
+	});
+	if (params.colab.authUid) batch.update(doc(db, "loja_colaborador_auth", params.colab.authUid), {
+		ativo: params.nextAtivo,
+		updatedAt: nowIso
+	});
+	await batch.commit();
+	await appendLojaHistorico({
+		lojaId: params.lojaId,
+		actor: {
+			tipo: "DONO",
+			nome: "Dono"
+		},
+		acao: params.nextAtivo ? "COLABORADOR_ATIVADO" : "COLABORADOR_DESATIVADO",
+		descricao: params.nextAtivo ? `reativou o colaborador ${params.colab.nome}` : `desativou o colaborador ${params.colab.nome}`
+	});
+	return {
+		...params.colab,
+		ativo: params.nextAtivo,
+		updatedAt: nowIso
+	};
+}
+async function updateLojaColaboradorPermissao(params) {
+	const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+	const nextPermissoes = {
+		...normalizeLojaColaboradorPermissoes(params.colab.permissoes),
+		[params.permissao]: Boolean(params.enabled)
+	};
+	const batch = writeBatch(db);
+	batch.update(doc(db, "loja_colaboradores", params.colab.id), {
+		permissoes: nextPermissoes,
+		updatedAt: nowIso
+	});
+	if (params.colab.authUid) batch.set(doc(db, "loja_colaborador_auth", params.colab.authUid), {
+		authUid: params.colab.authUid,
+		lojaId: Number(params.lojaId),
+		colabId: params.colab.id,
+		username: params.colab.username,
+		ativo: Boolean(params.colab.ativo),
+		permissoes: nextPermissoes,
+		updatedAt: nowIso
+	}, { merge: true });
+	await batch.commit();
+	const permLabel = getLojaColaboradorPermissaoLabel(params.permissao);
+	await appendLojaHistorico({
+		lojaId: params.lojaId,
+		actor: {
+			tipo: "DONO",
+			nome: "Dono"
+		},
+		acao: "PERMISSAO_ALTERADA",
+		descricao: `${params.enabled ? "ligou" : "desligou"} a permissão "${permLabel}" de ${params.colab.nome} (${params.colab.username})`
+	});
+	return {
+		...params.colab,
+		permissoes: nextPermissoes,
+		updatedAt: nowIso
+	};
+}
+function subscribeLojaColaboradorPermissoes(authUid, onUpdate) {
+	const cleanUid = String(authUid || "").trim();
+	if (!cleanUid) return () => {};
+	return onSnapshot(doc(db, "loja_colaborador_auth", cleanUid), (snap) => {
+		if (!snap.exists()) {
+			onUpdate({
+				ativo: false,
+				permissoes: {
+					abrirFecharLoja: false,
+					pausarLoja: false,
+					pausarProdutos: false,
+					gerenciarPedidos: false,
+					usarChat: false,
+					verNotificacoes: false
+				}
+			});
+			return;
+		}
+		const data = snap.data();
+		onUpdate({
+			ativo: data.ativo === true,
+			permissoes: normalizeLojaColaboradorPermissoes(data.permissoes)
+		});
+	}, (err) => {
+		console.error("Erro ao sincronizar permissões do colaborador:", err instanceof Error ? err.message : String(err));
+	});
+}
+async function deleteLojaColaborador(params) {
+	const batch = writeBatch(db);
+	batch.delete(doc(db, "loja_colaboradores", params.colab.id));
+	batch.delete(doc(db, "loja_colaborador_usernames", params.colab.username));
+	batch.delete(doc(db, "loja_colaborador_user_pins", params.colab.id));
+	if (params.colab.authUid) batch.delete(doc(db, "loja_colaborador_auth", params.colab.authUid));
+	await batch.commit();
+	await appendLojaHistorico({
+		lojaId: params.lojaId,
+		actor: {
+			tipo: "DONO",
+			nome: "Dono"
+		},
+		acao: "COLABORADOR_EXCLUIDO",
+		descricao: `excluiu o colaborador ${params.colab.nome} (${params.colab.username})`
+	});
+}
+async function loginLojaColaborador(rawUsername, password) {
+	const userCheck = validateLojaColaboradorUsername(rawUsername);
+	if (!userCheck.valid) throw new Error(userCheck.error || "Nome de usuário inválido.");
+	if (!password) throw new Error("Informe sua senha.");
+	const lookupSnap = await getDoc(doc(db, "loja_colaborador_usernames", userCheck.username));
+	if (!lookupSnap.exists()) throw new Error("Usuário ou senha incorretos.");
+	const lookup = lookupSnap.data();
+	if (lookup.ativo === false) throw new Error("Este acesso de colaborador está desativado. Peça ao dono da loja para reativar.");
+	if (!lookup.authEmail || !lookup.colabId || !lookup.lojaId) throw new Error("Usuário ou senha incorretos.");
+	let cred;
+	try {
+		cred = await signInWithEmailAndPassword(auth, lookup.authEmail, password);
+	} catch {
+		throw new Error("Usuário ou senha incorretos.");
+	}
+	const colabSnap = await getDoc(doc(db, "loja_colaboradores", lookup.colabId));
+	if (!colabSnap.exists()) {
+		await signOut(auth).catch(() => {});
+		throw new Error("Este acesso de colaborador foi excluído.");
+	}
+	const colab = colabSnap.data();
+	if (!colab.ativo) {
+		await signOut(auth).catch(() => {});
+		throw new Error("Este acesso de colaborador está desativado. Peça ao dono da loja para reativar.");
+	}
+	if (colab.authUid !== cred.user.uid) {
+		await signOut(auth).catch(() => {});
+		throw new Error("A senha deste colaborador foi alterada. Use a nova senha.");
+	}
+	return {
+		lojaId: Number(colab.lojaId),
+		colabId: colab.id || colabSnap.id,
+		nome: String(colab.nome || userCheck.username),
+		username: String(colab.username || userCheck.username),
+		authUid: cred.user.uid,
+		authEmail: String(colab.authEmail || lookup.authEmail)
+	};
+}
+async function resolveActiveLojaColaboradorByAuthUid(uid) {
+	if (!uid) return null;
+	try {
+		const authSnap = await getDoc(doc(db, "loja_colaborador_auth", uid));
+		if (!authSnap.exists()) return null;
+		const authData = authSnap.data();
+		if (!authData.ativo || !authData.colabId || !authData.lojaId) return null;
+		const colabSnap = await getDoc(doc(db, "loja_colaboradores", authData.colabId));
+		if (!colabSnap.exists()) return null;
+		const colab = colabSnap.data();
+		if (!colab.ativo || colab.authUid !== uid) return null;
+		return {
+			lojaId: Number(colab.lojaId),
+			colabId: colab.id || colabSnap.id,
+			nome: String(colab.nome || authData.username || "Colaborador"),
+			username: String(colab.username || authData.username || ""),
+			ativo: true
+		};
+	} catch {
+		return null;
+	}
+}
+async function getLojaColaboradoresPinMap(lojaId) {
+	const cleanLojaId = Number(lojaId);
+	if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) return {};
+	const snap = await getDocs(query(collection(db, "loja_colaborador_user_pins"), where("lojaId", "==", cleanLojaId), limit(100)));
+	const map = {};
+	for (const d of snap.docs) {
+		const data = d.data();
+		const key = String(data.colabId || d.id);
+		map[key] = Boolean(data.pinHash && data.pinSalt);
+	}
+	return map;
+}
+async function getLojaColaboradorUserPinStatus(colabId) {
+	const cleanId = String(colabId ?? "").trim();
+	if (!cleanId) return {
+		hasPin: false,
+		failedAttempts: 0,
+		locked: false,
+		lockedUntil: null,
+		remainingLockMs: 0
+	};
+	const snap = await getDoc(doc(db, "loja_colaborador_user_pins", cleanId));
+	if (!snap.exists()) return {
+		hasPin: false,
+		failedAttempts: 0,
+		locked: false,
+		lockedUntil: null,
+		remainingLockMs: 0
+	};
+	const data = snap.data();
+	const hasPin = Boolean(data.pinHash && data.pinSalt);
+	const nowMs = Date.now();
+	const lockedUntilIso = data.lockedUntil ? String(data.lockedUntil) : null;
+	const lockedUntilMs = lockedUntilIso ? Date.parse(lockedUntilIso) : NaN;
+	const isLocked = Number.isFinite(lockedUntilMs) && lockedUntilMs > nowMs;
+	const remainingLockMs = isLocked ? Math.max(0, lockedUntilMs - nowMs) : 0;
+	return {
+		hasPin,
+		failedAttempts: isLocked ? Math.max(3, Number(data.failedAttempts ?? 3)) : lockedUntilIso && Number.isFinite(lockedUntilMs) && lockedUntilMs <= nowMs ? 0 : Math.max(0, Number(data.failedAttempts ?? 0)),
+		locked: isLocked,
+		lockedUntil: isLocked ? lockedUntilIso : null,
+		remainingLockMs
+	};
+}
+async function saveLojaColaboradorUserPin(params) {
+	const pin = String(params.rawPin ?? "").replace(/\D/g, "").trim();
+	if (!/^\d{4}$/.test(pin)) throw new Error("Informe um PIN com exatamente 4 números.");
+	try {
+		const ownerPinSnap = await getDoc(doc(db, "loja_pins", String(params.lojaId)));
+		if (ownerPinSnap.exists()) {
+			const ownerPinHash = String(ownerPinSnap.data().pinHash ?? "").trim();
+			if (ownerPinHash) {
+				if (constantTimeEqual(await hashPasswordForHistory(`loja-panel-pin:${params.lojaId}`, pin), ownerPinHash)) throw new Error("O PIN do colaborador precisa ser diferente do PIN do dono.");
+			}
+		}
+	} catch (err) {
+		if (err instanceof Error && err.message.includes("diferente do PIN do dono")) throw err;
+	}
+	const saltHex = generateRandomHex(16);
+	const pinHash = await hashColabSecret(pin, saltHex);
+	const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+	await setDoc(doc(db, "loja_colaborador_user_pins", params.colab.id), {
+		colabId: params.colab.id,
+		lojaId: Number(params.lojaId),
+		pinHash,
+		pinSalt: saltHex,
+		failedAttempts: 0,
+		lockedUntil: null,
+		updatedAt: nowIso,
+		createdAt: nowIso
+	});
+	await appendLojaHistorico({
+		lojaId: params.lojaId,
+		actor: {
+			tipo: "LOJA",
+			nome: "Loja"
+		},
+		acao: "PIN_COLABORADOR",
+		descricao: params.isUpdate ? `trocou o PIN do colaborador ${params.colab.nome}` : `cadastrou o PIN do colaborador ${params.colab.nome}`
+	});
+}
+async function verifyLojaColaboradorUserPin(colabId, rawPin) {
+	const cleanId = String(colabId ?? "").trim();
+	if (!cleanId) return {
+		ok: false,
+		verified: false,
+		hasPin: false,
+		error: COLAB_USER_PIN_NOT_CONFIGURED_MSG
+	};
+	const pinRef = doc(db, "loja_colaborador_user_pins", cleanId);
+	const snap = await getDoc(pinRef);
+	if (!snap.exists()) return {
+		ok: false,
+		verified: false,
+		hasPin: false,
+		error: COLAB_USER_PIN_NOT_CONFIGURED_MSG
+	};
+	const data = snap.data();
+	if (!data.pinHash || !data.pinSalt) return {
+		ok: false,
+		verified: false,
+		hasPin: false,
+		error: COLAB_USER_PIN_NOT_CONFIGURED_MSG
+	};
+	const nowMs = Date.now();
+	const prevLockedUntilIso = data.lockedUntil ? String(data.lockedUntil) : null;
+	const prevLockedUntilMs = prevLockedUntilIso ? Date.parse(prevLockedUntilIso) : NaN;
+	if (Number.isFinite(prevLockedUntilMs) && prevLockedUntilMs > nowMs) return {
+		ok: false,
+		verified: false,
+		locked: true,
+		lockedUntil: prevLockedUntilIso,
+		remainingLockMs: Math.max(0, prevLockedUntilMs - nowMs),
+		attemptsLeft: 0,
+		error: "PIN bloqueado temporariamente. Tente novamente mais tarde."
+	};
+	const pin = String(rawPin ?? "").replace(/\D/g, "").trim();
+	if (/^\d{4}$/.test(pin) && await verifyColabSecret(pin, data.pinSalt, data.pinHash)) {
+		await updateDoc(pinRef, {
+			failedAttempts: 0,
+			lockedUntil: null,
+			lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
+		}).catch(() => {});
+		return {
+			ok: true,
+			verified: true,
+			locked: false,
+			lockedUntil: null,
+			remainingLockMs: 0
+		};
+	}
+	const nextAttempts = (prevLockedUntilIso && Number.isFinite(prevLockedUntilMs) && prevLockedUntilMs <= nowMs ? 0 : Number(data.failedAttempts ?? 0)) + 1;
+	const shouldLock = nextAttempts >= 3;
+	const lockedUntil = shouldLock ? new Date(nowMs + LOJA_COLAB_PIN_LOCKOUT_MS).toISOString() : null;
+	await updateDoc(pinRef, {
+		failedAttempts: nextAttempts,
+		lockedUntil
+	}).catch(() => {});
+	return {
+		ok: false,
+		verified: false,
+		locked: shouldLock,
+		lockedUntil,
+		remainingLockMs: shouldLock ? LOJA_COLAB_PIN_LOCKOUT_MS : 0,
+		attemptsLeft: Math.max(0, 3 - nextAttempts),
+		error: shouldLock ? "PIN incorreto 3 vezes. Bloqueado por 10 minutos." : "PIN incorreto, tente novamente"
+	};
+}
 // src/lib/runtime-mode.ts
 /**
 * Detecta se o aplicativo está rodando no modo de edição/preview do AI Studio
@@ -5699,11 +6472,13 @@ async function resolveCallerAuthContext(forceRefresh = false) {
 		isAdm: false,
 		ownedLojaIds: /* @__PURE__ */ new Set(),
 		colaboradorLojaId: null,
+		colaboradorPermissoes: null,
 		ownedEntregadorIds: /* @__PURE__ */ new Set(),
 		ownedClienteIds: /* @__PURE__ */ new Set()
 	};
+	const isColabSessionEmail = isLojaColaboradorAuthEmail(email);
 	const cacheKey = `${uid}:${email}`;
-	if (!forceRefresh && cachedCallerAuth && cachedCallerAuth.key === cacheKey && cachedCallerAuth.expiresAt > Date.now()) return cachedCallerAuth.ctx;
+	if (!forceRefresh && !isColabSessionEmail && cachedCallerAuth && cachedCallerAuth.key === cacheKey && cachedCallerAuth.expiresAt > Date.now()) return cachedCallerAuth.ctx;
 	const isMainAdmin = await isRegisteredAdmInFirestore(uid, email).catch(() => false);
 	const [socios, colaboradores, lojas, entregadores, clientes] = await Promise.all([
 		isMainAdmin ? listCollection("socios", 200).catch(() => []) : email ? getDocs(query(collection(db, "socios"), where("email", "==", email), limit(5))).then((s) => s.docs.filter((d) => !isSentinelData(d.id, d.data())).map((d) => ({
@@ -5744,13 +6519,17 @@ async function resolveCallerAuthContext(forceRefresh = false) {
 	const ownedLojaIds = /* @__PURE__ */ new Set();
 	for (const l of lojas) if (matchesCallerIdentity(l, uid, email)) ownedLojaIds.add(Number(l.id));
 	let colaboradorLojaId = null;
+	let colaboradorPermissoes = null;
 	let colabAuthReadFailed = false;
-	if (uid && email.endsWith(".loja-colab@portal.btmfood.app")) try {
+	if (uid && isColabSessionEmail) try {
 		const colabAuthSnap = await getDoc(doc(db, "loja_colaborador_auth", uid));
 		if (colabAuthSnap.exists()) {
 			const colabAuthData = colabAuthSnap.data();
 			const cid = Number(colabAuthData.lojaId);
-			if (colabAuthData.ativo === true && Number.isFinite(cid) && cid > 0) colaboradorLojaId = cid;
+			if (colabAuthData.ativo === true && Number.isFinite(cid) && cid > 0) {
+				colaboradorLojaId = cid;
+				colaboradorPermissoes = normalizeLojaColaboradorPermissoes(colabAuthData.permissoes);
+			}
 		}
 	} catch (err) {
 		colabAuthReadFailed = true;
@@ -5760,6 +6539,7 @@ async function resolveCallerAuthContext(forceRefresh = false) {
 			error: err instanceof Error ? err.message : String(err)
 		}));
 		colaboradorLojaId = null;
+		colaboradorPermissoes = null;
 	}
 	const ownedEntregadorIds = /* @__PURE__ */ new Set();
 	for (const e of entregadores) if (matchesCallerIdentity(e, uid, email)) ownedEntregadorIds.add(Number(e.id));
@@ -5773,15 +6553,20 @@ async function resolveCallerAuthContext(forceRefresh = false) {
 		isAdm: isMainAdmin || isSocio || isColaborador,
 		ownedLojaIds,
 		colaboradorLojaId,
+		colaboradorPermissoes,
 		ownedEntregadorIds,
 		ownedClienteIds
 	};
-	if (!colabAuthReadFailed) cachedCallerAuth = {
+	if (!colabAuthReadFailed && !isColabSessionEmail) cachedCallerAuth = {
 		key: cacheKey,
 		expiresAt: Date.now() + 8e3,
 		ctx
 	};
 	return ctx;
+}
+function assertColabPerm(caller, perm, errorMsg) {
+	if (caller.isAdm || !caller.colaboradorLojaId) return;
+	if (!normalizeLojaColaboradorPermissoes(caller.colaboradorPermissoes)[perm]) throw new Error(errorMsg);
 }
 async function requireAdmCaller(errorMsg = "Acesso negado: esta operação é exclusiva da equipe ADM.") {
 	const ctx = await resolveCallerAuthContext();
@@ -8901,7 +9686,56 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			const rawMotivo = typeof body.pausaMotivo === "string" ? body.pausaMotivo.trim() : "";
 			patch.pausaMotivo = rawMotivo ? rawMotivo.slice(0, 180) : "Loja pausada manualmente";
 		} else if (body.abertaForaDoHorario !== void 0) patch.abertaForaDoHorario = Boolean(body.abertaForaDoHorario);
-		await putDoc("lojas", found.docId, patch);
+		if (!isOwnerOrAdm && isActiveColabForLoja) {
+			const colabPerms = normalizeLojaColaboradorPermissoes(caller.colaboradorPermissoes);
+			const touchesProdutos = "cardapio" in patch || "produtos" in patch || "categoriasCardapio" in patch;
+			const touchesHorarios = "horariosSemana" in patch;
+			const touchesClima = "climaDeclarado" in patch || "climaDeclaradoEm" in patch;
+			const touchesStatus = "ativa" in patch;
+			const touchesHeartbeatOnly = !touchesProdutos && !touchesHorarios && !touchesClima && !touchesStatus && Object.keys(patch).every((k) => [
+				"abertaForaDoHorario",
+				"online",
+				"onlineHeartbeatMs",
+				"inatividadeMinutos",
+				"inatividadeAteMs",
+				"updatedAt"
+			].includes(k));
+			if (touchesProdutos && !colabPerms.pausarProdutos) throw new Error("Você não tem permissão para pausar ou despausar produtos do cardápio.");
+			if (touchesHorarios && !colabPerms.abrirFecharLoja) throw new Error("Você não tem permissão para alterar o horário da loja.");
+			if (touchesClima && !touchesStatus && !colabPerms.abrirFecharLoja) throw new Error("Você não tem permissão para abrir ou fechar a loja.");
+			if (touchesStatus) {
+				const nextAtiva = patch.ativa;
+				const existingMotivo = String(found.data.pausaMotivo ?? "");
+				const existingPausedManual = /pausad/i.test(existingMotivo);
+				if (nextAtiva === false) {
+					const rawMotivo = typeof body.pausaMotivo === "string" ? body.pausaMotivo.trim() : "";
+					const isPauseReason = !rawMotivo || /pausad/i.test(rawMotivo);
+					if (isPauseReason && !colabPerms.pausarLoja) throw new Error("Você não tem permissão para pausar ou despausar a loja.");
+					if (!isPauseReason && !colabPerms.abrirFecharLoja) throw new Error("Você não tem permissão para abrir ou fechar a loja.");
+				} else if (nextAtiva === true) {
+					if (existingPausedManual && !colabPerms.pausarLoja) throw new Error("Você não tem permissão para pausar ou despausar a loja.");
+					if (!existingPausedManual && !colabPerms.abrirFecharLoja) throw new Error("Você não tem permissão para abrir ou fechar a loja.");
+				}
+			} else if (touchesHeartbeatOnly && !colabPerms.abrirFecharLoja && !colabPerms.pausarLoja) throw new Error("Você não tem permissão para alterar o status da loja.");
+		}
+		try {
+			await putDoc("lojas", found.docId, patch);
+		} catch (err) {
+			if (!isOwnerOrAdm && isActiveColabForLoja) console.error("Diagnóstico PATCH /api/lojas (colaborador):", JSON.stringify({
+				lojaDocId: found.docId,
+				existingIdType: typeof found.data.id,
+				existingId: found.data.id,
+				callerColabLojaId: caller.colaboradorLojaId,
+				patchKeys: Object.keys(patch),
+				existingAtiva: found.data.ativa,
+				existingPausaMotivo: found.data.pausaMotivo ?? null,
+				incomingAtiva: "ativa" in patch ? patch.ativa : void 0,
+				incomingPausaMotivo: "pausaMotivo" in patch ? patch.pausaMotivo : void 0,
+				blocked: Boolean(found.data.bloqueado || found.data.bloqueadaAdm),
+				colabPermissoes: caller.colaboradorPermissoes
+			}));
+			throw err;
+		}
 		if (editingStoreCoverage) {
 			const entDesc = patch.raioEntregadorKm === null ? "padrão global" : patch.raioEntregadorKm !== void 0 ? `${patch.raioEntregadorKm} km` : found.data.raioEntregadorKm ? `${found.data.raioEntregadorKm} km` : "padrão global";
 			const cobDesc = patch.coberturaEntregaKm === null ? "padrão global" : patch.coberturaEntregaKm !== void 0 ? `${patch.coberturaEntregaKm} km` : found.data.coberturaEntregaKm ? `${found.data.coberturaEntregaKm} km` : "padrão global";
@@ -10172,6 +11006,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		const reqTargetId = body.targetId ? Number(body.targetId) : null;
 		if (!callerNotif.isAdm) {
 			if (!(reqTargetId !== null && (reqPortal === "CLIENTE" && callerNotif.ownedClienteIds.has(reqTargetId) || reqPortal === "LOJA" && (callerNotif.ownedLojaIds.has(reqTargetId) || callerNotif.colaboradorLojaId === reqTargetId) || reqPortal === "ENTREGADOR" && callerNotif.ownedEntregadorIds.has(reqTargetId)))) throw new Error("Apenas administradores podem enviar avisos gerais.");
+			if (reqPortal === "LOJA" && callerNotif.colaboradorLojaId === reqTargetId) assertColabPerm(callerNotif, "verNotificacoes", "Você não tem permissão para acessar as notificações da loja.");
 		}
 		const id = generateNumericId();
 		const notif = {
@@ -10191,6 +11026,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 	if (pathname === "/api/notificacoes/ler" && method === "POST") {
 		const callerRead = await resolveCallerAuthContext();
 		if (!callerRead.authenticated) throw new Error("Sessão expirada. Faça login novamente.");
+		if (!callerRead.isAdm && callerRead.colaboradorLojaId) assertColabPerm(callerRead, "verNotificacoes", "Você não tem permissão para acessar as notificações da loja.");
 		const portalFilter = String(body.portal ?? "").toUpperCase();
 		const targetFilter = body.targetId ? Number(body.targetId) : null;
 		const targetDocs = [];
@@ -10239,14 +11075,17 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		if (found) {
 			const n = found.data;
 			const ownsTarget = n.targetId !== null && n.targetId !== void 0 && (n.portal === "CLIENTE" && callerDelNotif.ownedClienteIds.has(Number(n.targetId)) || n.portal === "LOJA" && (callerDelNotif.ownedLojaIds.has(Number(n.targetId)) || callerDelNotif.colaboradorLojaId === Number(n.targetId)) || n.portal === "ENTREGADOR" && callerDelNotif.ownedEntregadorIds.has(Number(n.targetId)));
-			if (callerDelNotif.isAdm || ownsTarget) await removeDoc("notificacoes", found.docId);
-			else if (n.portal === "ALL") await putDoc("notificacoes", found.docId, { lida: true });
+			if (callerDelNotif.isAdm || ownsTarget) {
+				if (!callerDelNotif.isAdm && n.portal === "LOJA" && callerDelNotif.colaboradorLojaId === Number(n.targetId)) assertColabPerm(callerDelNotif, "verNotificacoes", "Você não tem permissão para acessar as notificações da loja.");
+				await removeDoc("notificacoes", found.docId);
+			} else if (n.portal === "ALL") await putDoc("notificacoes", found.docId, { lida: true });
 		}
 		return { ok: true };
 	}
 	if (pathname === "/api/notificacoes" && method === "DELETE") {
 		const callerDelAll = await resolveCallerAuthContext();
 		if (!callerDelAll.authenticated) throw new Error("Sessão expirada. Faça login novamente.");
+		if (!callerDelAll.isAdm && callerDelAll.colaboradorLojaId) assertColabPerm(callerDelAll, "verNotificacoes", "Você não tem permissão para acessar as notificações da loja.");
 		const portalFilter = (parsedUrl.searchParams.get("portal") || "").toUpperCase();
 		const targetDocs = [];
 		if (callerDelAll.isAdm) targetDocs.push(...await listCollection("notificacoes", 200));
@@ -11388,6 +12227,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			const isAcceptingOwnDriver = nextStatus === "EM_ENTREGA" && requestedDriverId > 0 && callerStatus.ownedEntregadorIds.has(requestedDriverId);
 			if (!callerStatus.isAdm) {
 				if (isOwningStore && origemNorm !== "ENTREGADOR" && origemNorm !== "CLIENTE") {
+					if (!callerStatus.ownedLojaIds.has(Number(pedido.lojaId)) && callerStatus.colaboradorLojaId === Number(pedido.lojaId)) assertColabPerm(callerStatus, "gerenciarPedidos", "Você não tem permissão para gerenciar pedidos.");
 					if (isPedidoLockedByAppDriver(pedido)) throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
 				} else if (isAssignedDriver || isAcceptingOwnDriver) {
 					if (nextStatus !== "EM_ENTREGA" && nextStatus !== "ENTREGUE") throw new Error("Entregador só pode aceitar ou finalizar entregas atribuídas a ele.");
@@ -11876,6 +12716,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			const callerCall = await resolveCallerAuthContext();
 			const ownsStoreForCall = callerCall.ownedLojaIds.has(Number(pedido.lojaId)) || callerCall.colaboradorLojaId === Number(pedido.lojaId);
 			if (!callerCall.authenticated || !callerCall.isAdm && !ownsStoreForCall) throw new Error("Acesso negado: apenas a loja titular ou o ADM pode chamar entregador.");
+			if (!callerCall.isAdm && !callerCall.ownedLojaIds.has(Number(pedido.lojaId)) && callerCall.colaboradorLojaId === Number(pedido.lojaId)) assertColabPerm(callerCall, "gerenciarPedidos", "Você não tem permissão para gerenciar pedidos.");
 			if (!callerCall.isAdm && isPedidoLockedByAppDriver(pedido)) throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
 			if (pedido.status === "AGUARDANDO_CONFIRMACAO" || !isPedidoConfirmedPaid(pedido)) throw new Error("Pagamento ainda não confirmado pelo cliente. Não é possível chamar entregador para este pedido.");
 			const [entregadores, loja, cfgs, allPedidosCall] = await Promise.all([
@@ -11908,8 +12749,12 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			const ownsDriverDisp = driverId > 0 && callerDisp.ownedEntregadorIds.has(driverId) || pedido.chamadaEntregadorId != null && callerDisp.ownedEntregadorIds.has(Number(pedido.chamadaEntregadorId));
 			if (action === "expirar-chamada") {
 				if (!callerDisp.authenticated || !callerDisp.isAdm && !ownsLojaDisp) throw new Error("Acesso negado: apenas a loja do pedido ou ADM pode expirar a chamada.");
+				if (!callerDisp.isAdm && !callerDisp.ownedLojaIds.has(Number(pedido.lojaId)) && callerDisp.colaboradorLojaId === Number(pedido.lojaId)) assertColabPerm(callerDisp, "gerenciarPedidos", "Você não tem permissão para gerenciar pedidos.");
 				if (isPedidoLockedByAppDriver(pedido)) throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
-			} else if (!callerDisp.authenticated || !callerDisp.isAdm && !ownsLojaDisp && !ownsDriverDisp) throw new Error("Acesso negado: você não tem permissão para recusar esta chamada.");
+			} else {
+				if (!callerDisp.authenticated || !callerDisp.isAdm && !ownsLojaDisp && !ownsDriverDisp) throw new Error("Acesso negado: você não tem permissão para recusar esta chamada.");
+				if (!callerDisp.isAdm && !ownsDriverDisp && !callerDisp.ownedLojaIds.has(Number(pedido.lojaId)) && callerDisp.colaboradorLojaId === Number(pedido.lojaId)) assertColabPerm(callerDisp, "gerenciarPedidos", "Você não tem permissão para gerenciar pedidos.");
+			}
 			const recusados = action === "expirar-chamada" ? [] : driverId ? Array.from(/* @__PURE__ */ new Set([...pedido.recusadoPorIds || [], driverId])) : pedido.recusadoPorIds || [];
 			const [entregadores, loja, cfgs, allPedidosNext] = await Promise.all([
 				listCollection("entregadores", 200),
@@ -12094,6 +12939,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			const callerGenDev = await resolveCallerAuthContext();
 			const ownsStoreGenDev = callerGenDev.ownedLojaIds.has(Number(pedido.lojaId)) || callerGenDev.colaboradorLojaId === Number(pedido.lojaId);
 			if (!callerGenDev.authenticated || !callerGenDev.isAdm && !ownsStoreGenDev) throw new Error("Acesso negado: apenas a loja titular ou o ADM pode gerar o código de devolução.");
+			if (!callerGenDev.isAdm && !callerGenDev.ownedLojaIds.has(Number(pedido.lojaId)) && callerGenDev.colaboradorLojaId === Number(pedido.lojaId)) assertColabPerm(callerGenDev, "gerenciarPedidos", "Você não tem permissão para gerenciar pedidos.");
 			const code = String(Math.floor(1e3 + Math.random() * 9e3));
 			await putDoc("pedidos", found.docId, {
 				codigoDevolucaoLoja: code,
@@ -12110,7 +12956,9 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			const ownsDriverDev = pedido.entregadorId !== null && pedido.entregadorId !== void 0 && callerDevRes.ownedEntregadorIds.has(Number(pedido.entregadorId));
 			if (action === "resolver-devolucao") {
 				if (!callerDevRes.authenticated || !callerDevRes.isAdm && !ownsStoreDev) throw new Error("Acesso negado: apenas a loja titular ou o ADM pode resolver devolução.");
+				if (!callerDevRes.isAdm && !callerDevRes.ownedLojaIds.has(Number(pedido.lojaId)) && callerDevRes.colaboradorLojaId === Number(pedido.lojaId)) assertColabPerm(callerDevRes, "gerenciarPedidos", "Você não tem permissão para gerenciar pedidos.");
 			} else if (!callerDevRes.authenticated || !callerDevRes.isAdm && !ownsStoreDev && !ownsDriverDev) throw new Error("Acesso negado: você não tem permissão para confirmar esta devolução.");
+			else if (!callerDevRes.isAdm && !ownsDriverDev && !callerDevRes.ownedLojaIds.has(Number(pedido.lojaId)) && callerDevRes.colaboradorLojaId === Number(pedido.lojaId)) assertColabPerm(callerDevRes, "gerenciarPedidos", "Você não tem permissão para gerenciar pedidos.");
 			if (action === "devolver-com-codigo" && pedido.codigoDevolucaoLoja && String(body.codigo ?? "").trim() !== String(pedido.codigoDevolucaoLoja).trim()) throw new Error("Código de devolução da loja incorreto.");
 			const nextStatus = String(body.resultado ?? body.status ?? "DEVOLVIDO").trim().toUpperCase() === "NAO_DEVOLVIDO" ? "NAO_DEVOLVIDO" : "DEVOLVIDO";
 			const ts = nowIso();
@@ -12501,6 +13349,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			const callerMsg = await resolveCallerAuthContext();
 			const isParticipant = callerMsg.isAdm || callerMsg.ownedLojaIds.has(Number(pedido.lojaId)) || callerMsg.colaboradorLojaId === Number(pedido.lojaId) || pedido.clienteId !== null && pedido.clienteId !== void 0 && callerMsg.ownedClienteIds.has(Number(pedido.clienteId)) || pedido.entregadorId !== null && pedido.entregadorId !== void 0 && callerMsg.ownedEntregadorIds.has(Number(pedido.entregadorId));
 			if (!callerMsg.authenticated || !isParticipant) throw new Error("Acesso negado: você não participa do chat deste pedido.");
+			if (!callerMsg.isAdm && !callerMsg.ownedLojaIds.has(Number(pedido.lojaId)) && callerMsg.colaboradorLojaId === Number(pedido.lojaId)) assertColabPerm(callerMsg, "usarChat", "Você não tem permissão para usar o chat do pedido.");
 			const cleanMsg = String(body.mensagem ?? "").trim();
 			if (!cleanMsg) throw new Error("Digite uma mensagem antes de enviar.");
 			const ownsLojaMsg = callerMsg.ownedLojaIds.has(Number(pedido.lojaId)) || callerMsg.colaboradorLojaId === Number(pedido.lojaId);
@@ -13033,7 +13882,7 @@ async function prefetchDeliveryOfflinePackage(params) {
 	const task = (async () => {
 		try {
 			const { prefetchDeliveryCorridorMapAndRoutes } = await __vitePreload(async () => {
-				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-DNaATv4K.js").then((n) => n.p);
+				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-V08KXI0X.js").then((n) => n.p);
 				return { prefetchDeliveryCorridorMapAndRoutes };
 			}, __vite__mapDeps([0,1,2]));
 			const result = await prefetchDeliveryCorridorMapAndRoutes({
@@ -14099,654 +14948,6 @@ function subscribeSingleDeviceSession(identity, expectedToken, onSessionRevoked)
 	return () => {
 		revoked = true;
 		unsubscribe();
-	};
-}
-// src/lib/loja-colaboradores.ts
-var LOJA_COLAB_AUTH_SUFFIX = ".loja-colab@portal.btmfood.app";
-var LOJA_COLAB_PIN_LOCKOUT_MS = 6e5;
-var COLAB_USERNAME_TOO_SHORT_MSG = "usuário muito curto, use pelo menos 8 caracteres";
-var COLAB_USERNAME_TAKEN_MSG = "esse usuário já existe, escolha outro";
-var COLAB_USERNAME_AT_MSG = "Não use @ no nome de usuário. Use apenas letras minúsculas, números, ponto e underline.";
-var COLAB_USERNAME_SPACE_MSG = "Não use espaços no nome de usuário.";
-var COLAB_USERNAME_CHARS_MSG = "Use apenas letras minúsculas, números, ponto e underline.";
-var COLAB_USER_PIN_NOT_CONFIGURED_MSG = "Seu PIN individual ainda não foi cadastrado pelo dono da loja. Peça para ele cadastrar em Perfil → Colaboradores.";
-function isLojaColaboradorAuthEmail(email) {
-	return String(email ?? "").trim().toLowerCase().endsWith(LOJA_COLAB_AUTH_SUFFIX);
-}
-function validateLojaColaboradorUsername(raw) {
-	const rawStr = String(raw ?? "");
-	if (!rawStr.trim()) return {
-		valid: false,
-		username: "",
-		error: "Informe um nome de usuário."
-	};
-	if (rawStr.includes("@")) return {
-		valid: false,
-		username: rawStr.trim().toLowerCase(),
-		error: COLAB_USERNAME_AT_MSG
-	};
-	if (/\s/.test(rawStr)) return {
-		valid: false,
-		username: rawStr.trim().toLowerCase(),
-		error: COLAB_USERNAME_SPACE_MSG
-	};
-	if (!/^[a-z0-9._]+$/.test(rawStr)) return {
-		valid: false,
-		username: rawStr.trim().toLowerCase(),
-		error: COLAB_USERNAME_CHARS_MSG
-	};
-	if (rawStr.length < 8) return {
-		valid: false,
-		username: rawStr,
-		error: COLAB_USERNAME_TOO_SHORT_MSG
-	};
-	if (rawStr.length > 40) return {
-		valid: false,
-		username: rawStr,
-		error: "Nome de usuário muito longo (máximo 40 caracteres)."
-	};
-	return {
-		valid: true,
-		username: rawStr,
-		error: null
-	};
-}
-var COLAB_PASSWORD_SIMILAR_MSG = "Essa senha é muito fácil de adivinhar. Não use o nome nem o usuário na senha.";
-function normalizeForSimilarity(raw) {
-	return String(raw ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[\s._-]+/g, "");
-}
-function collectForbiddenPasswordTerms(context) {
-	if (!context) return [];
-	const terms = /* @__PURE__ */ new Set();
-	const sources = [
-		context.nome,
-		context.username,
-		context.lojaNome
-	];
-	for (const source of sources) {
-		const raw = String(source ?? "").trim();
-		if (!raw) continue;
-		const fullNorm = normalizeForSimilarity(raw);
-		if (fullNorm.length >= 3) terms.add(fullNorm);
-		const parts = raw.split(/[\s._-]+/);
-		for (const part of parts) {
-			const partNorm = normalizeForSimilarity(part);
-			if (partNorm.length >= 3) terms.add(partNorm);
-		}
-	}
-	return Array.from(terms);
-}
-function validateLojaColaboradorPassword(raw, context) {
-	const value = String(raw ?? "");
-	const hasMinLength = value.length >= 8;
-	const hasLetter = /[a-zA-Z]/.test(value);
-	const hasNumber = /\d/.test(value);
-	const normPassword = normalizeForSimilarity(value);
-	const forbiddenTerms = collectForbiddenPasswordTerms(context);
-	const isTooSimilar = normPassword.length > 0 && forbiddenTerms.some((term) => normPassword.includes(term));
-	const missing = [];
-	if (!hasMinLength) missing.push("mínimo 8 caracteres");
-	if (!hasLetter) missing.push("pelo menos 1 letra");
-	if (!hasNumber) missing.push("pelo menos 1 número");
-	const valid = hasMinLength && hasLetter && hasNumber && !isTooSimilar;
-	return {
-		valid,
-		hasMinLength,
-		hasLetter,
-		hasNumber,
-		isTooSimilar,
-		missing,
-		error: valid ? null : isTooSimilar ? COLAB_PASSWORD_SIMILAR_MSG : `Falta: ${missing.join(", ")}.`
-	};
-}
-function bytesToHex(bytes) {
-	return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-function generateRandomHex(byteCount = 16) {
-	const arr = new Uint8Array(byteCount);
-	if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") crypto.getRandomValues(arr);
-	else for (let i = 0; i < byteCount; i++) arr[i] = Math.floor(Math.random() * 256);
-	return bytesToHex(arr);
-}
-function constantTimeEqual(a, b) {
-	if (a.length !== b.length) return false;
-	let diff = 0;
-	for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	return diff === 0;
-}
-/**
-* Gera hash seguro PBKDF2-SHA256 com salt aleatório (nunca armazena senha ou PIN em texto puro).
-*/
-async function hashColabSecret(secret, saltHex) {
-	const normalized = String(secret ?? "");
-	try {
-		if (typeof crypto !== "undefined" && crypto.subtle && typeof TextEncoder !== "undefined") {
-			const enc = new TextEncoder();
-			const keyMaterial = await crypto.subtle.importKey("raw", enc.encode(normalized), "PBKDF2", false, ["deriveBits"]);
-			const saltBytes = new Uint8Array((saltHex.match(/.{1,2}/g) || []).map((h) => parseInt(h, 16)));
-			const bits = await crypto.subtle.deriveBits({
-				name: "PBKDF2",
-				salt: saltBytes,
-				iterations: 1e5,
-				hash: "SHA-256"
-			}, keyMaterial, 256);
-			return `pbkdf2_v1$${bytesToHex(new Uint8Array(bits))}`;
-		}
-	} catch {}
-	return `sha256_v1$${await hashPasswordForHistory(`btm-colab:${saltHex}`, normalized)}`;
-}
-async function verifyColabSecret(secret, saltHex, storedHash) {
-	if (!saltHex || !storedHash) return false;
-	return constantTimeEqual(await hashColabSecret(secret, saltHex), storedHash);
-}
-function getSecondaryAuthApp() {
-	const name = "btm-colab-provisioner";
-	const existing = getApps().find((a) => a.name === name);
-	if (existing) return existing;
-	return initializeApp(firebase_applet_config_default, name);
-}
-function buildColabAuthEmail(username) {
-	return `${username}.${generateRandomHex(6)}${LOJA_COLAB_AUTH_SUFFIX}`;
-}
-function getNowFormatted() {
-	const now = /* @__PURE__ */ new Date();
-	const hh = String(now.getHours()).padStart(2, "0");
-	const mm = String(now.getMinutes()).padStart(2, "0");
-	const dd = String(now.getDate()).padStart(2, "0");
-	const mo = String(now.getMonth() + 1).padStart(2, "0");
-	const yyyy = String(now.getFullYear());
-	return {
-		iso: now.toISOString(),
-		ms: now.getTime(),
-		horaLabel: `${hh}:${mm}`,
-		dataLabel: `${dd}/${mo}/${yyyy}`
-	};
-}
-/**
-* Registra uma ação importante no histórico imutável da loja (salvo no Firestore).
-* Resolve automaticamente a identidade real do colaborador a partir da sessão autenticada.
-* Falhas de rede não bloqueiam operações principais da loja.
-*/
-async function appendLojaHistorico(params) {
-	const cleanLojaId = Number(params.lojaId);
-	if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) return;
-	const isAutomatic = Boolean(params.isAutomatic);
-	let normalizedTipo = params.actor.tipo === "COLABORADOR" ? "COLABORADOR" : params.actor.tipo === "ADM" ? "ADM" : "LOJA";
-	let resolvedNome = normalizedTipo === "COLABORADOR" ? params.actor.nome.trim() || "Colaborador" : normalizedTipo === "ADM" ? "ADM" : "Loja";
-	let resolvedUsername = normalizedTipo === "COLABORADOR" ? (params.actor.username || "").trim().toLowerCase() : "";
-	const currentUser = auth.currentUser;
-	if (currentUser && isLojaColaboradorAuthEmail(currentUser.email)) {
-		const authColab = await resolveActiveLojaColaboradorByAuthUid(currentUser.uid);
-		if (authColab && authColab.lojaId === cleanLojaId) {
-			normalizedTipo = "COLABORADOR";
-			resolvedNome = authColab.nome.trim() || authColab.username;
-			resolvedUsername = authColab.username.trim().toLowerCase();
-		}
-	}
-	const { iso, ms, horaLabel, dataLabel } = getNowFormatted();
-	const safeDedup = String(params.dedupKey || "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_").slice(0, 64);
-	const entryId = safeDedup ? `h_${cleanLojaId}_${safeDedup}` : `h_${cleanLojaId}_${ms}_${generateRandomHex(4)}`;
-	const cleanDesc = params.descricao.trim();
-	const usernamePart = normalizedTipo === "COLABORADOR" && resolvedUsername ? ` (${resolvedUsername})` : "";
-	const fullDesc = isAutomatic ? `${horaLabel} - ${cleanDesc}` : `${horaLabel} - ${resolvedNome}${usernamePart} ${cleanDesc}`;
-	const payload = {
-		id: entryId,
-		lojaId: cleanLojaId,
-		actorTipo: normalizedTipo,
-		actorNome: resolvedNome,
-		...normalizedTipo === "COLABORADOR" && resolvedUsername ? { actorUsername: resolvedUsername } : {},
-		acao: params.acao.trim().slice(0, 60),
-		descricao: fullDesc.slice(0, 400),
-		horaLabel,
-		dataLabel,
-		createdAt: iso,
-		createdAtMs: ms
-	};
-	try {
-		await setDoc(doc(db, "loja_historico", entryId), payload);
-	} catch (err) {
-		const code = err && typeof err === "object" && "code" in err ? String(err.code || "") : "";
-		if (safeDedup && (code.includes("already-exists") || code.includes("permission-denied"))) return;
-		console.warn("Não foi possível registrar no histórico da loja:", err);
-	}
-}
-function subscribeLojaHistorico(lojaId, onEntries, onError, maxItems = 250) {
-	const cleanLojaId = Number(lojaId);
-	if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) {
-		onEntries([]);
-		return () => {};
-	}
-	const q = query(collection(db, "loja_historico"), where("lojaId", "==", cleanLojaId), limit(Math.max(1, Math.min(500, maxItems))));
-	return onSnapshot(q, (snap) => {
-		onEntries(snap.docs.map((d) => d.data()).sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0)));
-	}, (err) => {
-		onError?.(err instanceof Error ? err : /* @__PURE__ */ new Error("Não foi possível carregar o histórico."));
-	});
-}
-async function checkLojaColaboradorUsernameAvailable(rawUsername) {
-	const check = validateLojaColaboradorUsername(rawUsername);
-	if (!check.valid) return {
-		available: false,
-		error: check.error
-	};
-	if ((await getDoc(doc(db, "loja_colaborador_usernames", check.username))).exists()) return {
-		available: false,
-		error: COLAB_USERNAME_TAKEN_MSG
-	};
-	return {
-		available: true,
-		error: null
-	};
-}
-async function listLojaColaboradores(lojaId) {
-	const cleanLojaId = Number(lojaId);
-	if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) return [];
-	return (await getDocs(query(collection(db, "loja_colaboradores"), where("lojaId", "==", cleanLojaId), limit(100)))).docs.map((d) => {
-		const data = d.data();
-		return {
-			id: data.id || d.id,
-			lojaId: Number(data.lojaId),
-			nome: String(data.nome || ""),
-			username: String(data.username || ""),
-			authUid: String(data.authUid || ""),
-			authEmail: String(data.authEmail || ""),
-			credVersion: Number(data.credVersion || 1),
-			ativo: Boolean(data.ativo),
-			createdAt: String(data.createdAt || ""),
-			updatedAt: String(data.updatedAt || "")
-		};
-	}).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-}
-async function provisionSecondaryAuthUser(authEmail, password) {
-	const secondaryApp = getSecondaryAuthApp();
-	const secondaryAuth = getAuth(secondaryApp);
-	const uid = (await createUserWithEmailAndPassword(secondaryAuth, authEmail, password)).user.uid;
-	await signOut(secondaryAuth).catch(() => {});
-	return uid;
-}
-async function createLojaColaborador(params) {
-	const cleanNome = params.nome.trim();
-	if (cleanNome.length < 2) throw new Error("Informe o nome do colaborador.");
-	const userCheck = validateLojaColaboradorUsername(params.username);
-	if (!userCheck.valid) throw new Error(userCheck.error || "Nome de usuário inválido.");
-	const cleanPassword = String(params.password ?? "");
-	const passwordCheck = validateLojaColaboradorPassword(cleanPassword, {
-		nome: cleanNome,
-		username: userCheck.username,
-		lojaNome: params.lojaNome
-	});
-	if (!passwordCheck.valid) throw new Error(passwordCheck.error || "A senha do colaborador precisa ter pelo menos 8 caracteres, com letra e número.");
-	const avail = await checkLojaColaboradorUsernameAvailable(userCheck.username);
-	if (!avail.available) throw new Error(avail.error || "esse usuário já existe, escolha outro");
-	const authEmail = buildColabAuthEmail(userCheck.username);
-	const authUid = await provisionSecondaryAuthUser(authEmail, cleanPassword);
-	const saltHex = generateRandomHex(16);
-	const passwordHash = await hashColabSecret(cleanPassword, saltHex);
-	const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-	const colabId = `c_${params.lojaId}_${Date.now()}_${generateRandomHex(4)}`;
-	const record = {
-		id: colabId,
-		lojaId: Number(params.lojaId),
-		nome: cleanNome.slice(0, 120),
-		username: userCheck.username,
-		authUid,
-		authEmail,
-		credVersion: 1,
-		passwordHash,
-		passwordSalt: saltHex,
-		ativo: true,
-		createdAt: nowIso,
-		updatedAt: nowIso
-	};
-	const batch = writeBatch(db);
-	batch.set(doc(db, "loja_colaboradores", colabId), record);
-	batch.set(doc(db, "loja_colaborador_usernames", userCheck.username), {
-		username: userCheck.username,
-		lojaId: Number(params.lojaId),
-		colabId,
-		authEmail,
-		ativo: true,
-		updatedAt: nowIso
-	});
-	batch.set(doc(db, "loja_colaborador_auth", authUid), {
-		authUid,
-		lojaId: Number(params.lojaId),
-		colabId,
-		username: userCheck.username,
-		ativo: true,
-		updatedAt: nowIso
-	});
-	await batch.commit();
-	await appendLojaHistorico({
-		lojaId: params.lojaId,
-		actor: {
-			tipo: "DONO",
-			nome: "Dono"
-		},
-		acao: "COLABORADOR_CRIADO",
-		descricao: `cadastrou o colaborador ${cleanNome} (${userCheck.username})`
-	});
-	return {
-		id: record.id,
-		lojaId: record.lojaId,
-		nome: record.nome,
-		username: record.username,
-		authUid: record.authUid,
-		authEmail: record.authEmail,
-		credVersion: record.credVersion,
-		ativo: record.ativo,
-		createdAt: record.createdAt,
-		updatedAt: record.updatedAt
-	};
-}
-async function changeLojaColaboradorPassword(params) {
-	const cleanPassword = String(params.newPassword ?? "");
-	const passwordCheck = validateLojaColaboradorPassword(cleanPassword, {
-		nome: params.colab.nome,
-		username: params.colab.username,
-		lojaNome: params.lojaNome
-	});
-	if (!passwordCheck.valid) throw new Error(passwordCheck.error || "A nova senha precisa ter pelo menos 8 caracteres, com letra e número.");
-	const nextAuthEmail = buildColabAuthEmail(params.colab.username);
-	const nextAuthUid = await provisionSecondaryAuthUser(nextAuthEmail, cleanPassword);
-	const saltHex = generateRandomHex(16);
-	const passwordHash = await hashColabSecret(cleanPassword, saltHex);
-	const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-	const nextVersion = Number(params.colab.credVersion || 1) + 1;
-	const batch = writeBatch(db);
-	batch.update(doc(db, "loja_colaboradores", params.colab.id), {
-		authUid: nextAuthUid,
-		authEmail: nextAuthEmail,
-		credVersion: nextVersion,
-		passwordHash,
-		passwordSalt: saltHex,
-		updatedAt: nowIso
-	});
-	batch.update(doc(db, "loja_colaborador_usernames", params.colab.username), {
-		authEmail: nextAuthEmail,
-		updatedAt: nowIso
-	});
-	batch.set(doc(db, "loja_colaborador_auth", nextAuthUid), {
-		authUid: nextAuthUid,
-		lojaId: Number(params.lojaId),
-		colabId: params.colab.id,
-		username: params.colab.username,
-		ativo: Boolean(params.colab.ativo),
-		updatedAt: nowIso
-	});
-	if (params.colab.authUid && params.colab.authUid !== nextAuthUid) batch.delete(doc(db, "loja_colaborador_auth", params.colab.authUid));
-	await batch.commit();
-	await appendLojaHistorico({
-		lojaId: params.lojaId,
-		actor: {
-			tipo: "DONO",
-			nome: "Dono"
-		},
-		acao: "COLABORADOR_SENHA",
-		descricao: `trocou a senha do colaborador ${params.colab.nome}`
-	});
-	return {
-		...params.colab,
-		authUid: nextAuthUid,
-		authEmail: nextAuthEmail,
-		credVersion: nextVersion,
-		updatedAt: nowIso
-	};
-}
-async function toggleLojaColaboradorAtivo(params) {
-	const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-	const batch = writeBatch(db);
-	batch.update(doc(db, "loja_colaboradores", params.colab.id), {
-		ativo: params.nextAtivo,
-		updatedAt: nowIso
-	});
-	batch.update(doc(db, "loja_colaborador_usernames", params.colab.username), {
-		ativo: params.nextAtivo,
-		updatedAt: nowIso
-	});
-	if (params.colab.authUid) batch.update(doc(db, "loja_colaborador_auth", params.colab.authUid), {
-		ativo: params.nextAtivo,
-		updatedAt: nowIso
-	});
-	await batch.commit();
-	await appendLojaHistorico({
-		lojaId: params.lojaId,
-		actor: {
-			tipo: "DONO",
-			nome: "Dono"
-		},
-		acao: params.nextAtivo ? "COLABORADOR_ATIVADO" : "COLABORADOR_DESATIVADO",
-		descricao: params.nextAtivo ? `reativou o colaborador ${params.colab.nome}` : `desativou o colaborador ${params.colab.nome}`
-	});
-	return {
-		...params.colab,
-		ativo: params.nextAtivo,
-		updatedAt: nowIso
-	};
-}
-async function deleteLojaColaborador(params) {
-	const batch = writeBatch(db);
-	batch.delete(doc(db, "loja_colaboradores", params.colab.id));
-	batch.delete(doc(db, "loja_colaborador_usernames", params.colab.username));
-	batch.delete(doc(db, "loja_colaborador_user_pins", params.colab.id));
-	if (params.colab.authUid) batch.delete(doc(db, "loja_colaborador_auth", params.colab.authUid));
-	await batch.commit();
-	await appendLojaHistorico({
-		lojaId: params.lojaId,
-		actor: {
-			tipo: "DONO",
-			nome: "Dono"
-		},
-		acao: "COLABORADOR_EXCLUIDO",
-		descricao: `excluiu o colaborador ${params.colab.nome} (${params.colab.username})`
-	});
-}
-async function loginLojaColaborador(rawUsername, password) {
-	const userCheck = validateLojaColaboradorUsername(rawUsername);
-	if (!userCheck.valid) throw new Error(userCheck.error || "Nome de usuário inválido.");
-	if (!password) throw new Error("Informe sua senha.");
-	const lookupSnap = await getDoc(doc(db, "loja_colaborador_usernames", userCheck.username));
-	if (!lookupSnap.exists()) throw new Error("Usuário ou senha incorretos.");
-	const lookup = lookupSnap.data();
-	if (lookup.ativo === false) throw new Error("Este acesso de colaborador está desativado. Peça ao dono da loja para reativar.");
-	if (!lookup.authEmail || !lookup.colabId || !lookup.lojaId) throw new Error("Usuário ou senha incorretos.");
-	let cred;
-	try {
-		cred = await signInWithEmailAndPassword(auth, lookup.authEmail, password);
-	} catch {
-		throw new Error("Usuário ou senha incorretos.");
-	}
-	const colabSnap = await getDoc(doc(db, "loja_colaboradores", lookup.colabId));
-	if (!colabSnap.exists()) {
-		await signOut(auth).catch(() => {});
-		throw new Error("Este acesso de colaborador foi excluído.");
-	}
-	const colab = colabSnap.data();
-	if (!colab.ativo) {
-		await signOut(auth).catch(() => {});
-		throw new Error("Este acesso de colaborador está desativado. Peça ao dono da loja para reativar.");
-	}
-	if (colab.authUid !== cred.user.uid) {
-		await signOut(auth).catch(() => {});
-		throw new Error("A senha deste colaborador foi alterada. Use a nova senha.");
-	}
-	return {
-		lojaId: Number(colab.lojaId),
-		colabId: colab.id || colabSnap.id,
-		nome: String(colab.nome || userCheck.username),
-		username: String(colab.username || userCheck.username),
-		authUid: cred.user.uid,
-		authEmail: String(colab.authEmail || lookup.authEmail)
-	};
-}
-async function resolveActiveLojaColaboradorByAuthUid(uid) {
-	if (!uid) return null;
-	try {
-		const authSnap = await getDoc(doc(db, "loja_colaborador_auth", uid));
-		if (!authSnap.exists()) return null;
-		const authData = authSnap.data();
-		if (!authData.ativo || !authData.colabId || !authData.lojaId) return null;
-		const colabSnap = await getDoc(doc(db, "loja_colaboradores", authData.colabId));
-		if (!colabSnap.exists()) return null;
-		const colab = colabSnap.data();
-		if (!colab.ativo || colab.authUid !== uid) return null;
-		return {
-			lojaId: Number(colab.lojaId),
-			colabId: colab.id || colabSnap.id,
-			nome: String(colab.nome || authData.username || "Colaborador"),
-			username: String(colab.username || authData.username || ""),
-			ativo: true
-		};
-	} catch {
-		return null;
-	}
-}
-async function getLojaColaboradoresPinMap(lojaId) {
-	const cleanLojaId = Number(lojaId);
-	if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) return {};
-	const snap = await getDocs(query(collection(db, "loja_colaborador_user_pins"), where("lojaId", "==", cleanLojaId), limit(100)));
-	const map = {};
-	for (const d of snap.docs) {
-		const data = d.data();
-		const key = String(data.colabId || d.id);
-		map[key] = Boolean(data.pinHash && data.pinSalt);
-	}
-	return map;
-}
-async function getLojaColaboradorUserPinStatus(colabId) {
-	const cleanId = String(colabId ?? "").trim();
-	if (!cleanId) return {
-		hasPin: false,
-		failedAttempts: 0,
-		locked: false,
-		lockedUntil: null,
-		remainingLockMs: 0
-	};
-	const snap = await getDoc(doc(db, "loja_colaborador_user_pins", cleanId));
-	if (!snap.exists()) return {
-		hasPin: false,
-		failedAttempts: 0,
-		locked: false,
-		lockedUntil: null,
-		remainingLockMs: 0
-	};
-	const data = snap.data();
-	const hasPin = Boolean(data.pinHash && data.pinSalt);
-	const nowMs = Date.now();
-	const lockedUntilIso = data.lockedUntil ? String(data.lockedUntil) : null;
-	const lockedUntilMs = lockedUntilIso ? Date.parse(lockedUntilIso) : NaN;
-	const isLocked = Number.isFinite(lockedUntilMs) && lockedUntilMs > nowMs;
-	const remainingLockMs = isLocked ? Math.max(0, lockedUntilMs - nowMs) : 0;
-	return {
-		hasPin,
-		failedAttempts: isLocked ? Math.max(3, Number(data.failedAttempts ?? 3)) : lockedUntilIso && Number.isFinite(lockedUntilMs) && lockedUntilMs <= nowMs ? 0 : Math.max(0, Number(data.failedAttempts ?? 0)),
-		locked: isLocked,
-		lockedUntil: isLocked ? lockedUntilIso : null,
-		remainingLockMs
-	};
-}
-async function saveLojaColaboradorUserPin(params) {
-	const pin = String(params.rawPin ?? "").replace(/\D/g, "").trim();
-	if (!/^\d{4}$/.test(pin)) throw new Error("Informe um PIN com exatamente 4 números.");
-	try {
-		const ownerPinSnap = await getDoc(doc(db, "loja_pins", String(params.lojaId)));
-		if (ownerPinSnap.exists()) {
-			const ownerPinHash = String(ownerPinSnap.data().pinHash ?? "").trim();
-			if (ownerPinHash) {
-				if (constantTimeEqual(await hashPasswordForHistory(`loja-panel-pin:${params.lojaId}`, pin), ownerPinHash)) throw new Error("O PIN do colaborador precisa ser diferente do PIN do dono.");
-			}
-		}
-	} catch (err) {
-		if (err instanceof Error && err.message.includes("diferente do PIN do dono")) throw err;
-	}
-	const saltHex = generateRandomHex(16);
-	const pinHash = await hashColabSecret(pin, saltHex);
-	const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-	await setDoc(doc(db, "loja_colaborador_user_pins", params.colab.id), {
-		colabId: params.colab.id,
-		lojaId: Number(params.lojaId),
-		pinHash,
-		pinSalt: saltHex,
-		failedAttempts: 0,
-		lockedUntil: null,
-		updatedAt: nowIso,
-		createdAt: nowIso
-	});
-	await appendLojaHistorico({
-		lojaId: params.lojaId,
-		actor: {
-			tipo: "LOJA",
-			nome: "Loja"
-		},
-		acao: "PIN_COLABORADOR",
-		descricao: params.isUpdate ? `trocou o PIN do colaborador ${params.colab.nome}` : `cadastrou o PIN do colaborador ${params.colab.nome}`
-	});
-}
-async function verifyLojaColaboradorUserPin(colabId, rawPin) {
-	const cleanId = String(colabId ?? "").trim();
-	if (!cleanId) return {
-		ok: false,
-		verified: false,
-		hasPin: false,
-		error: COLAB_USER_PIN_NOT_CONFIGURED_MSG
-	};
-	const pinRef = doc(db, "loja_colaborador_user_pins", cleanId);
-	const snap = await getDoc(pinRef);
-	if (!snap.exists()) return {
-		ok: false,
-		verified: false,
-		hasPin: false,
-		error: COLAB_USER_PIN_NOT_CONFIGURED_MSG
-	};
-	const data = snap.data();
-	if (!data.pinHash || !data.pinSalt) return {
-		ok: false,
-		verified: false,
-		hasPin: false,
-		error: COLAB_USER_PIN_NOT_CONFIGURED_MSG
-	};
-	const nowMs = Date.now();
-	const prevLockedUntilIso = data.lockedUntil ? String(data.lockedUntil) : null;
-	const prevLockedUntilMs = prevLockedUntilIso ? Date.parse(prevLockedUntilIso) : NaN;
-	if (Number.isFinite(prevLockedUntilMs) && prevLockedUntilMs > nowMs) return {
-		ok: false,
-		verified: false,
-		locked: true,
-		lockedUntil: prevLockedUntilIso,
-		remainingLockMs: Math.max(0, prevLockedUntilMs - nowMs),
-		attemptsLeft: 0,
-		error: "PIN bloqueado temporariamente. Tente novamente mais tarde."
-	};
-	const pin = String(rawPin ?? "").replace(/\D/g, "").trim();
-	if (/^\d{4}$/.test(pin) && await verifyColabSecret(pin, data.pinSalt, data.pinHash)) {
-		await updateDoc(pinRef, {
-			failedAttempts: 0,
-			lockedUntil: null,
-			lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
-		}).catch(() => {});
-		return {
-			ok: true,
-			verified: true,
-			locked: false,
-			lockedUntil: null,
-			remainingLockMs: 0
-		};
-	}
-	const nextAttempts = (prevLockedUntilIso && Number.isFinite(prevLockedUntilMs) && prevLockedUntilMs <= nowMs ? 0 : Number(data.failedAttempts ?? 0)) + 1;
-	const shouldLock = nextAttempts >= 3;
-	const lockedUntil = shouldLock ? new Date(nowMs + LOJA_COLAB_PIN_LOCKOUT_MS).toISOString() : null;
-	await updateDoc(pinRef, {
-		failedAttempts: nextAttempts,
-		lockedUntil
-	}).catch(() => {});
-	return {
-		ok: false,
-		verified: false,
-		locked: shouldLock,
-		lockedUntil,
-		remainingLockMs: shouldLock ? LOJA_COLAB_PIN_LOCKOUT_MS : 0,
-		attemptsLeft: Math.max(0, 3 - nextAttempts),
-		error: shouldLock ? "PIN incorreto 3 vezes. Bloqueado por 10 minutos." : "PIN incorreto, tente novamente"
 	};
 }
 // src/context/AuthContext.tsx
@@ -22152,16 +22353,16 @@ function resolveDriverEmailByPhone(phone) {
 		return null;
 	}
 }
-var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-COwuUotf.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14,15])));
-var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-9EiSqzob.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
-var LojaPublicWelcomeScreen = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-9EiSqzob.js").then((m) => ({ default: m.LojaPublicWelcomeScreen })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
-var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-gXpzVLlu.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([19,1,6,10,11,12,9,2,14,4,13,0,8,18,20,21])));
-var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-1IJ7Dw4I.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([22,1,6,2,7,8,14,4,13,0,18,11,12,10,17,21])));
-var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate--6r2QGVy.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([23,1,6,2,24,17,11,12])));
-var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-Bp0FEGRb.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([25,1,6,11,12])));
-var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-BHdhvs69.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([24,1,6,17,11,12])));
-var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-COxMB-kP.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([26,1,6,2,11,12])));
-var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-BBy3QTPC.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([27,1,6,20,2,11,12])));
+var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-CR8OwSVD.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14,15])));
+var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-89f07SjA.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
+var LojaPublicWelcomeScreen = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-89f07SjA.js").then((m) => ({ default: m.LojaPublicWelcomeScreen })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
+var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-Cc95xU9T.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([19,1,6,10,11,12,9,2,14,4,13,0,8,18,20,21])));
+var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-DdsNseU6.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([22,1,6,2,7,8,14,4,13,0,18,11,12,10,17,21])));
+var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-hGhx-CP2.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([23,1,6,2,24,17,11,12])));
+var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-B7LDh2AW.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([25,1,6,11,12])));
+var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-DkNgWLEg.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([24,1,6,17,11,12])));
+var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-DW5rxH7n.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([26,1,6,2,11,12])));
+var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-CJBcMuyU.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([27,1,6,20,2,11,12])));
 var PORTAL_ENTRIES = [
 	{
 		id: "CLIENTE",
@@ -29895,4 +30096,4 @@ if (typeof window !== "undefined") {
 	if (document.readyState === "complete") initServiceWorkerAndCache();
 	else window.addEventListener("load", initServiceWorkerAndCache, { once: true });
 }
-export { useAuth as $, matchesLastAccessFilter as $t, entregador_motoboy_btm_1797771051444_default as A, DEFAULT_STATE_MAINTENANCE_MESSAGE as At, dish_churrasquinho_espetinho_1796949514421_default as B, computeRemainingPolylineKm as Bt, PasswordInput as C, getConfiguracoesFirestore as Ct, getQuickTopicsForOrigin as D, saveMaintenanceConfigFirestore as Dt, buildOrganizedTicketPayload as E, verifyCaixaPinFirestore as Et, DEFAULT_CAROUSEL_ADS as F, resolveMaintenanceForLocation as Ft, dish_pizza_artesanal_1796686874431_default as G, subscribeOnlineDriversFirestore as Gt, dish_bebidas_geladas_1796949512176_default as H, selectBestPavedOsrmRoute as Ht, compressCarouselImageFile as I, fetchStoreRouteDistances as It, FACE_MISMATCH_MESSAGE as J, checkRegisteredAccountForPasswordReset as Jt, dish_torta_capixaba_1796686875542_default as K, ACCOUNT_NOT_FOUND_FOR_RESET_MSG as Kt, resolveCarouselAdsFromConfigs as L, getCachedStoreRouteDistance as Lt, BUILTIN_CAROUSEL_IMAGES as M, buildActiveRegionGroups as Mt, CAROUSEL_ADS_CONFIG_KEY as N, isOrderInProgressStatus as Nt, parseSupportTicketMeta as O, DEFAULT_CITY_MAINTENANCE_MESSAGE as Ot, CAROUSEL_IMG_KEY_PREFIX as P, normalizePlainText as Pt, validateDriverSelfieBrowser as Q, getLastAccessInfo as Qt, saveCarouselAdsCache as R, isValidRouteCoord as Rt, GfoodBellAndMenu as S, findDocById as St, SUPPORT_PRIORITY_LABELS as T, upsertConfiguracoesFirestore as Tt, dish_comida_japonesa_1796686877205_default as U, selectBestPavedValhallaTrip as Ut, dish_coxinha_brasileira_1796949513791_default as V, decodePolyline6 as Vt, dish_acai_bowl_1796686875791_default as W, isAiStudioEditMode as Wt, compressSelfieDataUrl as X, shouldShowLinkStoreScreen as Xt, compareDriverSelfiesBrowser as Y, normalizeLojaId as Yt, preloadFaceModels as Z, compareByLastAccess as Zt, lookupCepAddress as _, OFFLINE_PACKAGE_UPDATED_EVENT as _t, unlockLojaBellAudio as a, DRIVER_HIDDEN_CUSTOMER_LABEL as an, createLojaColaborador as at, WeatherResponsibilityWarningBox as b, appendRegistro as bt, enableDriverPushNotifications as c, normalizeDeliveryPin4 as cn, getLojaColaboradoresPinMap as ct, syncDriverPushSubscriptionIfAllowed as d, isProtectedAdminEmailAccount as dn, subscribeLojaHistorico as dt, closeLojaNowFirestore as en, COLAB_USERNAME_TAKEN_MSG as et, AddressPinMap as f, isProtectedAdminEmailSync as fn, toggleLojaColaboradorAtivo as ft, geocodeBrazilianAddressClient as g, registerPlugin as gn, writePersistentBootstrapCache as gt, formatCepMask as h, WebPlugin as hn, verifyLojaColaboradorUserPin as ht, stopLojaOrderBellAlert as i, DELIVERY_PIN_ERROR_MSG as in, checkLojaColaboradorUsernameAvailable as it, ClientFoodCarousel as j, EMPTY_MAINTENANCE_CONFIG as jt, useMobileFullscreenOverlay as k, DEFAULT_GLOBAL_MAINTENANCE_MESSAGE as kt, getPushPermissionState as l, verifyDeliveryPinHash as ln, listLojaColaboradores as lt, composeAddressFromParts as m, CapacitorException as mn, validateLojaColaboradorUsername as mt, playLojaRestaurantBellTest as n, resolveLojaDocId as nn, appendLojaHistorico as nt, downloadTermsPdf as o, canDriverSeeCustomerName as on, deleteLojaColaborador as ot, CepAddressInput as p, Capacitor as pn, validateLojaColaboradorPassword as pt, dish_moqueca_capixaba_1796686872120_default as q, PASSWORD_RESET_LINK_SENT_MSG as qt, requestLojaNotificationPermission as r, syncLojaInactivityDeadlineKeepalive as rn, changeLojaColaboradorPassword as rt, readValidatedUploadFile as s, extractPedidoPinHash as sn, getLojaColaboradorUserPinStatus as st, getLojaNotificationPermission as t, isLojaOnlineAndOpen as tn, COLAB_USER_PIN_NOT_CONFIGURED_MSG as tt, pingDriverServiceWorkerKeepAlive as u, ADMIN_EMAIL_LOCKED_MSG as un, saveLojaColaboradorUserPin as ut, stripCepDigits as v, getOfflineDeliveryPackage as vt, SUPPORT_CATEGORY_LABELS as w, isPortalScopedAuthEmail as wt, BirthDateAgeFields as x, fetchFreshClienteSaldoFromFirestore as xt, OrderClimaProofCard as y, prefetchDeliveryOfflinePackage as yt, toFoodCarouselSlides as z, computePolylineLengthKm as zt };
+export { useAuth as $, checkRegisteredAccountForPasswordReset as $t, entregador_motoboy_btm_1797771051444_default as A, COLAB_USER_PIN_NOT_CONFIGURED_MSG as At, dish_churrasquinho_espetinho_1796949514421_default as B, listLojaColaboradores as Bt, PasswordInput as C, computePolylineLengthKm as Ct, getQuickTopicsForOrigin as D, selectBestPavedValhallaTrip as Dt, buildOrganizedTicketPayload as E, selectBestPavedOsrmRoute as Et, DEFAULT_CAROUSEL_ADS as F, checkLojaColaboradorUsernameAvailable as Ft, dish_pizza_artesanal_1796686874431_default as G, toggleLojaColaboradorAtivo as Gt, dish_bebidas_geladas_1796949512176_default as H, saveLojaColaboradorUserPin as Ht, compressCarouselImageFile as I, createLojaColaborador as It, FACE_MISMATCH_MESSAGE as J, validateLojaColaboradorUsername as Jt, dish_torta_capixaba_1796686875542_default as K, updateLojaColaboradorPermissao as Kt, resolveCarouselAdsFromConfigs as L, deleteLojaColaborador as Lt, BUILTIN_CAROUSEL_IMAGES as M, LOJA_COLABORADOR_PERMISSOES_LIST as Mt, CAROUSEL_ADS_CONFIG_KEY as N, appendLojaHistorico as Nt, parseSupportTicketMeta as O, isAiStudioEditMode as Ot, CAROUSEL_IMG_KEY_PREFIX as P, changeLojaColaboradorPassword as Pt, validateDriverSelfieBrowser as Q, PASSWORD_RESET_LINK_SENT_MSG as Qt, saveCarouselAdsCache as R, getLojaColaboradorUserPinStatus as Rt, GfoodBellAndMenu as S, isValidRouteCoord as St, SUPPORT_PRIORITY_LABELS as T, decodePolyline6 as Tt, dish_comida_japonesa_1796686877205_default as U, subscribeLojaColaboradorPermissoes as Ut, dish_coxinha_brasileira_1796949513791_default as V, normalizeLojaColaboradorPermissoes as Vt, dish_acai_bowl_1796686875791_default as W, subscribeLojaHistorico as Wt, compressSelfieDataUrl as X, subscribeOnlineDriversFirestore as Xt, compareDriverSelfiesBrowser as Y, verifyLojaColaboradorUserPin as Yt, preloadFaceModels as Z, ACCOUNT_NOT_FOUND_FOR_RESET_MSG as Zt, lookupCepAddress as _, isProtectedAdminEmailSync as _n, isOrderInProgressStatus as _t, unlockLojaBellAudio as a, closeLojaNowFirestore as an, fetchFreshClienteSaldoFromFirestore as at, WeatherResponsibilityWarningBox as b, WebPlugin as bn, fetchStoreRouteDistances as bt, enableDriverPushNotifications as c, syncLojaInactivityDeadlineKeepalive as cn, isPortalScopedAuthEmail as ct, syncDriverPushSubscriptionIfAllowed as d, canDriverSeeCustomerName as dn, saveMaintenanceConfigFirestore as dt, normalizeLojaId as en, writePersistentBootstrapCache as et, AddressPinMap as f, extractPedidoPinHash as fn, DEFAULT_CITY_MAINTENANCE_MESSAGE as ft, geocodeBrazilianAddressClient as g, isProtectedAdminEmailAccount as gn, buildActiveRegionGroups as gt, formatCepMask as h, ADMIN_EMAIL_LOCKED_MSG as hn, EMPTY_MAINTENANCE_CONFIG as ht, stopLojaOrderBellAlert as i, matchesLastAccessFilter as in, appendRegistro as it, ClientFoodCarousel as j, DEFAULT_LOJA_COLABORADOR_PERMISSOES as jt, useMobileFullscreenOverlay as k, COLAB_USERNAME_TAKEN_MSG as kt, getPushPermissionState as l, DELIVERY_PIN_ERROR_MSG as ln, upsertConfiguracoesFirestore as lt, composeAddressFromParts as m, verifyDeliveryPinHash as mn, DEFAULT_STATE_MAINTENANCE_MESSAGE as mt, playLojaRestaurantBellTest as n, compareByLastAccess as nn, getOfflineDeliveryPackage as nt, downloadTermsPdf as o, isLojaOnlineAndOpen as on, findDocById as ot, CepAddressInput as p, normalizeDeliveryPin4 as pn, DEFAULT_GLOBAL_MAINTENANCE_MESSAGE as pt, dish_moqueca_capixaba_1796686872120_default as q, validateLojaColaboradorPassword as qt, requestLojaNotificationPermission as r, getLastAccessInfo as rn, prefetchDeliveryOfflinePackage as rt, readValidatedUploadFile as s, resolveLojaDocId as sn, getConfiguracoesFirestore as st, getLojaNotificationPermission as t, shouldShowLinkStoreScreen as tn, OFFLINE_PACKAGE_UPDATED_EVENT as tt, pingDriverServiceWorkerKeepAlive as u, DRIVER_HIDDEN_CUSTOMER_LABEL as un, verifyCaixaPinFirestore as ut, stripCepDigits as v, Capacitor as vn, normalizePlainText as vt, SUPPORT_CATEGORY_LABELS as w, computeRemainingPolylineKm as wt, BirthDateAgeFields as x, registerPlugin as xn, getCachedStoreRouteDistance as xt, OrderClimaProofCard as y, CapacitorException as yn, resolveMaintenanceForLocation as yt, toFoodCarouselSlides as z, getLojaColaboradoresPinMap as zt };

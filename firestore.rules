@@ -277,25 +277,50 @@ service cloud.firestore {
       );
     }
 
+    function colabAuthData() {
+      return get(/databases/$(database)/documents/loja_colaborador_auth/$(request.auth.uid)).data;
+    }
+
     function isActiveLojaColaboradorOf(lojaIdInt) {
       return isSignedIn() &&
         lojaIdInt is int &&
         lojaIdInt > 0 &&
         exists(/databases/$(database)/documents/loja_colaborador_auth/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/loja_colaborador_auth/$(request.auth.uid)).data.ativo == true &&
-        get(/databases/$(database)/documents/loja_colaborador_auth/$(request.auth.uid)).data.lojaId == lojaIdInt;
+        colabAuthData().ativo == true &&
+        colabAuthData().lojaId == lojaIdInt;
     }
 
-    function isPedidoColabLoja(data) {
+    function colabHasPerm(permKey) {
+      return !('permissoes' in colabAuthData()) ||
+        !(colabAuthData().permissoes is map) ||
+        !(permKey in colabAuthData().permissoes) ||
+        colabAuthData().permissoes[permKey] == true;
+    }
+
+    function hasColabPerm(lojaIdInt, permKey) {
+      return isActiveLojaColaboradorOf(lojaIdInt) && colabHasPerm(permKey);
+    }
+
+    function targetLojaMatchesColab(lojaIdStr, existingData) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/loja_colaborador_auth/$(request.auth.uid)) &&
+        colabAuthData().ativo == true &&
+        colabAuthData().lojaId is int && (
+          (lojaIdStr.matches('^[0-9]{1,18}$') && colabAuthData().lojaId == int(lojaIdStr)) ||
+          ('id' in existingData && existingData.id is int && colabAuthData().lojaId == existingData.id)
+        );
+    }
+
+    function isPedidoColabLojaWithPerm(data, permKey) {
       return (
         'lojaId' in data &&
         data.lojaId is int &&
-        isActiveLojaColaboradorOf(data.lojaId)
+        hasColabPerm(data.lojaId, permKey)
       ) || (
         'lojaId' in data &&
         data.lojaId is string &&
         data.lojaId.matches('^[0-9]{1,18}$') &&
-        isActiveLojaColaboradorOf(int(data.lojaId))
+        hasColabPerm(int(data.lojaId), permKey)
       );
     }
 
@@ -847,7 +872,7 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))) && (
           isPedidoOwningCliente(get(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))).data) ||
           isPedidoOwningLoja(get(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))).data) ||
-          isPedidoColabLoja(get(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))).data) ||
+          isPedidoColabLojaWithPerm(get(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))).data, 'usarChat') ||
           isPedidoAssignedEntregador(get(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))).data)
         );
     }
@@ -1079,6 +1104,26 @@ service cloud.firestore {
         (!('portals' in data) || data.portals is map);
     }
 
+    function isValidLojaColaboradorPermissoes(data) {
+      return !('permissoes' in data) || (
+        data.permissoes is map &&
+        data.permissoes.keys().hasOnly([
+          'abrirFecharLoja',
+          'pausarLoja',
+          'pausarProdutos',
+          'gerenciarPedidos',
+          'usarChat',
+          'verNotificacoes'
+        ]) &&
+        (!('abrirFecharLoja' in data.permissoes) || data.permissoes.abrirFecharLoja is bool) &&
+        (!('pausarLoja' in data.permissoes) || data.permissoes.pausarLoja is bool) &&
+        (!('pausarProdutos' in data.permissoes) || data.permissoes.pausarProdutos is bool) &&
+        (!('gerenciarPedidos' in data.permissoes) || data.permissoes.gerenciarPedidos is bool) &&
+        (!('usarChat' in data.permissoes) || data.permissoes.usarChat is bool) &&
+        (!('verNotificacoes' in data.permissoes) || data.permissoes.verNotificacoes is bool)
+      );
+    }
+
     function isValidLojaColaborador(data) {
       return data.keys().hasAll([
           'id',
@@ -1105,6 +1150,7 @@ service cloud.firestore {
           'passwordHash',
           'passwordSalt',
           'ativo',
+          'permissoes',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -1122,6 +1168,7 @@ service cloud.firestore {
         isStrLen(data.passwordHash, 16, 256) &&
         isStrLen(data.passwordSalt, 16, 128) &&
         data.ativo is bool &&
+        isValidLojaColaboradorPermissoes(data) &&
         isStrLen(data.createdAt, 1, 64) &&
         isStrLen(data.updatedAt, 1, 64);
     }
@@ -1142,7 +1189,7 @@ service cloud.firestore {
 
     function isValidLojaColaboradorAuth(data) {
       return data.keys().hasAll(['authUid', 'lojaId', 'colabId', 'username', 'ativo', 'updatedAt']) &&
-        data.keys().hasOnly(['authUid', 'lojaId', 'colabId', 'username', 'ativo', 'updatedAt']) &&
+        data.keys().hasOnly(['authUid', 'lojaId', 'colabId', 'username', 'ativo', 'permissoes', 'updatedAt']) &&
         isStrLen(data.authUid, 1, 128) &&
         data.lojaId is int &&
         data.lojaId > 0 &&
@@ -1150,6 +1197,7 @@ service cloud.firestore {
         data.username is string &&
         data.username.matches('^[a-z0-9._]{8,40}$') &&
         data.ativo is bool &&
+        isValidLojaColaboradorPermissoes(data) &&
         isStrLen(data.updatedAt, 1, 64);
     }
 
@@ -1461,30 +1509,118 @@ service cloud.firestore {
           )
         ) ||
         (
-          (
-            ('id' in existing() && existing().id is int && isActiveLojaColaboradorOf(existing().id)) ||
-            (lojaId.matches('^[0-9]{1,18}$') && isActiveLojaColaboradorOf(int(lojaId)))
-          ) &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'ativa',
-            'abertaEm',
-            'abertaForaDoHorario',
-            'climaDeclarado',
-            'climaDeclaradoEm',
-            'online',
-            'onlineHeartbeatMs',
-            'inatividadeMinutos',
-            'inatividadeAteMs',
-            'pausadaEm',
-            'pausaMotivo',
-            'cardapio',
-            'produtos',
-            'horariosSemana',
-            'categoriasCardapio',
-            'updatedAt'
-          ]) &&
+          targetLojaMatchesColab(lojaId, existing()) &&
           (!('bloqueadaAdm' in existing()) || existing().bloqueadaAdm != true || !('ativa' in incoming()) || incoming().ativa == false) &&
-          (!('bloqueado' in existing()) || existing().bloqueado != true || !('ativa' in incoming()) || incoming().ativa == false)
+          (!('bloqueado' in existing()) || existing().bloqueado != true || !('ativa' in incoming()) || incoming().ativa == false) &&
+          (
+            // Pausar a loja (ativa: false manual pause) ou retomar pausa manual (ativa: true quando estava pausada)
+            (
+              colabHasPerm('pausarLoja') &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'ativa',
+                'abertaEm',
+                'abertaForaDoHorario',
+                'climaDeclarado',
+                'climaDeclaradoEm',
+                'online',
+                'onlineHeartbeatMs',
+                'inatividadeMinutos',
+                'inatividadeAteMs',
+                'pausadaEm',
+                'pausaMotivo',
+                'updatedAt'
+              ]) &&
+              (
+                (
+                  'ativa' in incoming() &&
+                  incoming().ativa == false &&
+                  (
+                    !('pausaMotivo' in incoming()) ||
+                    incoming().pausaMotivo == null ||
+                    (incoming().pausaMotivo is string && incoming().pausaMotivo.lower().matches('.*pausad.*'))
+                  )
+                ) || (
+                  'ativa' in incoming() &&
+                  incoming().ativa == true &&
+                  'pausaMotivo' in existing() &&
+                  existing().pausaMotivo is string &&
+                  existing().pausaMotivo.lower().matches('.*pausad.*')
+                )
+              )
+            ) ||
+            // Abrir/fechar loja e declarar clima
+            (
+              colabHasPerm('abrirFecharLoja') &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'ativa',
+                'abertaEm',
+                'abertaForaDoHorario',
+                'climaDeclarado',
+                'climaDeclaradoEm',
+                'online',
+                'onlineHeartbeatMs',
+                'inatividadeMinutos',
+                'inatividadeAteMs',
+                'pausadaEm',
+                'pausaMotivo',
+                'updatedAt'
+              ]) &&
+              (
+                (
+                  'ativa' in incoming() &&
+                  incoming().ativa == true &&
+                  !(
+                    'pausaMotivo' in existing() &&
+                    existing().pausaMotivo is string &&
+                    existing().pausaMotivo.lower().matches('.*pausad.*')
+                  )
+                ) || (
+                  'ativa' in incoming() &&
+                  incoming().ativa == false &&
+                  'pausaMotivo' in incoming() &&
+                  incoming().pausaMotivo is string &&
+                  (
+                    incoming().pausaMotivo.lower().matches('.*fechad.*') ||
+                    incoming().pausaMotivo.lower().matches('.*horário.*') ||
+                    incoming().pausaMotivo.lower().matches('.*horario.*') ||
+                    incoming().pausaMotivo.matches('^Loja pausada automaticamente .*')
+                  )
+                ) || (
+                  !('ativa' in incoming().diff(existing()).affectedKeys())
+                )
+              )
+            ) ||
+            // Heartbeat/cronômetro de inatividade enquanto a loja está aberta
+            (
+              (colabHasPerm('abrirFecharLoja') || colabHasPerm('pausarLoja')) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'abertaForaDoHorario',
+                'online',
+                'onlineHeartbeatMs',
+                'inatividadeMinutos',
+                'inatividadeAteMs',
+                'updatedAt'
+              ])
+            ) ||
+            // Pausar e despausar produtos do cardápio
+            (
+              colabHasPerm('pausarProdutos') &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'cardapio',
+                'produtos',
+                'categoriasCardapio',
+                'updatedAt'
+              ])
+            ) ||
+            // Salvar horários da semana
+            (
+              colabHasPerm('abrirFecharLoja') &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'horariosSemana',
+                'updatedAt'
+              ])
+            )
+          )
         )
       );
       allow delete: if isValidId(lojaId) && isAdmin();
@@ -1592,7 +1728,8 @@ service cloud.firestore {
         isPedidoOwningCliente(existing()) ||
         isPedidoAssignedEntregador(existing()) ||
         (isApprovedEntregadorCaller() && existing().status in ['PRONTO', 'AGUARDANDO_ENTREGADOR'] && isOpenForAppDriver(existing())) ||
-        isPedidoColabLoja(existing())
+        isPedidoColabLojaWithPerm(existing(), 'gerenciarPedidos') ||
+        isPedidoColabLojaWithPerm(existing(), 'usarChat')
       );
 
       allow list: if isSignedIn() && (
@@ -1607,8 +1744,8 @@ service cloud.firestore {
         (isApprovedEntregadorCaller() && 'disponivelEntregadorApp' in existing() && existing().disponivelEntregadorApp == true) ||
         ('lojaId' in existing() && isLojaOwnedByCallerId(existing().lojaId)) ||
         ('lojaId' in existing() && existing().lojaId is string && existing().lojaId.matches('^[0-9]{1,18}$') && isLojaOwnedByCallerId(int(existing().lojaId))) ||
-        ('lojaId' in existing() && existing().lojaId is int && isActiveLojaColaboradorOf(existing().lojaId)) ||
-        ('lojaId' in existing() && existing().lojaId is string && existing().lojaId.matches('^[0-9]{1,18}$') && isActiveLojaColaboradorOf(int(existing().lojaId)))
+        ('lojaId' in existing() && existing().lojaId is int && (hasColabPerm(existing().lojaId, 'gerenciarPedidos') || hasColabPerm(existing().lojaId, 'usarChat'))) ||
+        ('lojaId' in existing() && existing().lojaId is string && existing().lojaId.matches('^[0-9]{1,18}$') && (hasColabPerm(int(existing().lojaId), 'gerenciarPedidos') || hasColabPerm(int(existing().lojaId), 'usarChat')))
       );
 
       allow create: if isValidId(pedidoId) && isSignedIn() && (
@@ -1684,8 +1821,8 @@ service cloud.firestore {
         (isAdmin() && isValidPedidoAdminUpdate(incoming())) ||
         (isValidPedido(incoming()) && (
         (
-          // 1. Owning Store workflow updates (or active collaborator of the same store)
-          (isPedidoOwningLoja(existing()) || isPedidoColabLoja(existing())) &&
+          // 1. Owning Store workflow updates (or active collaborator with gerenciarPedidos permission)
+          (isPedidoOwningLoja(existing()) || isPedidoColabLojaWithPerm(existing(), 'gerenciarPedidos')) &&
           !incoming().diff(existing()).affectedKeys().hasAny(['formaPagamento', 'pixConfirmado']) &&
           (
             // 1a. Normal operational progression before app-driver lock
@@ -1926,7 +2063,7 @@ service cloud.firestore {
         isSignedIn() && (
           ('clienteUid' in existing() && existing().clienteUid == request.auth.uid) ||
           ('lojaUid' in existing() && existing().lojaUid == request.auth.uid) ||
-          ('lojaId' in existing() && existing().lojaId is int && isActiveLojaColaboradorOf(existing().lojaId)) ||
+          ('lojaId' in existing() && existing().lojaId is int && hasColabPerm(existing().lojaId, 'usarChat')) ||
           ('entregadorUid' in existing() && existing().entregadorUid == request.auth.uid) ||
           ('remetenteUid' in existing() && existing().remetenteUid == request.auth.uid)
         )
@@ -1973,7 +2110,7 @@ service cloud.firestore {
         data.targetId is int &&
         data.targetId > 0 && (
           (data.portal == 'CLIENTE' && isClienteOwnedByCallerId(data.targetId)) ||
-          (data.portal == 'LOJA' && (isLojaOwnedByCallerId(data.targetId) || isActiveLojaColaboradorOf(data.targetId))) ||
+          (data.portal == 'LOJA' && (isLojaOwnedByCallerId(data.targetId) || hasColabPerm(data.targetId, 'verNotificacoes'))) ||
           (data.portal == 'ENTREGADOR' && isEntregadorOwnedByCallerId(data.targetId))
         );
     }
@@ -1993,7 +2130,7 @@ service cloud.firestore {
               existing().targetId == getCallerPortalId('CLIENTE') ||
               existing().targetId == getCallerPortalId('LOJA') ||
               existing().targetId == getCallerPortalId('ENTREGADOR') ||
-              (existing().portal == 'LOJA' && isActiveLojaColaboradorOf(existing().targetId))
+              (existing().portal == 'LOJA' && hasColabPerm(existing().targetId, 'verNotificacoes'))
             )
           )
         )

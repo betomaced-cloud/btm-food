@@ -208,9 +208,12 @@ import { LojaHistoricoPanel } from './LojaHistoricoPanel.tsx';
 import {
   appendLojaHistorico,
   COLAB_USER_PIN_NOT_CONFIGURED_MSG,
+  DEFAULT_LOJA_COLABORADOR_PERMISSOES,
   getLojaColaboradorUserPinStatus,
+  subscribeLojaColaboradorPermissoes,
   verifyLojaColaboradorUserPin,
   type LojaActorIdentity,
+  type LojaColaboradorPermissoes,
 } from '../lib/loja-colaboradores.ts';
 
 export interface LojaMenuSignal {
@@ -656,6 +659,50 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           },
     [isLojaColaborador, colaboradorNome, colaboradorUsername]
   );
+
+  // Permissões em tempo real do colaborador (padrão: todas ligadas para compatibilidade)
+  const [colabPermissoes, setColabPermissoes] =
+    useState<LojaColaboradorPermissoes>(DEFAULT_LOJA_COLABORADOR_PERMISSOES);
+
+  useEffect(() => {
+    if (!isLojaColaborador) {
+      setColabPermissoes(DEFAULT_LOJA_COLABORADOR_PERMISSOES);
+      return;
+    }
+    const uid = auth.currentUser?.uid?.trim() || '';
+    if (!uid) return;
+    return subscribeLojaColaboradorPermissoes(uid, (state) => {
+      setColabPermissoes(
+        state.ativo
+          ? state.permissoes
+          : {
+              abrirFecharLoja: false,
+              pausarLoja: false,
+              pausarProdutos: false,
+              gerenciarPedidos: false,
+              usarChat: false,
+              verNotificacoes: false,
+            }
+      );
+    });
+  }, [isLojaColaborador, colaboradorId]);
+
+  const canAbrirFecharLoja = !isLojaColaborador || colabPermissoes.abrirFecharLoja;
+  const canPausarLoja = !isLojaColaborador || colabPermissoes.pausarLoja;
+  const canPausarProdutos = !isLojaColaborador || colabPermissoes.pausarProdutos;
+  const canGerenciarPedidos = !isLojaColaborador || colabPermissoes.gerenciarPedidos;
+  const canUsarChat = !isLojaColaborador || colabPermissoes.usarChat;
+  const canVerNotificacoes = !isLojaColaborador || colabPermissoes.verNotificacoes;
+
+  const isStorePausedManually =
+    loja !== null &&
+    !loja.ativa &&
+    typeof loja.pausaMotivo === 'string' &&
+    /pausad/i.test(loja.pausaMotivo);
+  const canPauseStoreAction = canPausarLoja;
+  const canOpenOrResumeStoreAction = isStorePausedManually
+    ? canPausarLoja
+    : canAbrirFecharLoja;
 
   const navigateToSection = useCallback(
     (next: LojaSectionKey) => {
@@ -2215,6 +2262,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const handlePauseLoja = useCallback(
     async (pausaMotivo?: string) => {
       if (!loja) return;
+      const isManualPause = !pausaMotivo || /pausada manualmente/i.test(pausaMotivo);
+      if (isManualPause && !canPausarLoja) {
+        onNotify?.('err', 'Você não tem permissão para pausar ou despausar a loja.');
+        return;
+      }
       const wasOpen = Boolean(loja.ativa);
       stopLojaOrderBellAlert();
       const motivoFinal = pausaMotivo || 'Loja pausada manualmente';
@@ -2285,7 +2337,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         });
       }
     },
-    [loja, onToggleLoja, clearStoredInactivityDeadline, postLojaInactivityToSw, actorIdentity]
+    [loja, onToggleLoja, clearStoredInactivityDeadline, postLojaInactivityToSw, actorIdentity, canPausarLoja, onNotify]
   );
 
   const handlePauseLojaRef = useRef(handlePauseLoja);
@@ -2365,6 +2417,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const handleRequestOpenLoja = useCallback(() => {
     if (!loja) return;
+    if (!canOpenOrResumeStoreAction) {
+      onNotify?.(
+        'err',
+        isStorePausedManually
+          ? 'Você não tem permissão para pausar ou despausar a loja.'
+          : 'Você não tem permissão para abrir ou fechar a loja.'
+      );
+      return;
+    }
     unlockLojaBellAudio();
     if (notifPerm === 'default') {
       void requestLojaNotificationPermission().then((perm) => setNotifPerm(perm));
@@ -2378,7 +2439,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     }
     setSelectedStoreClima('');
     setOpenStoreWeatherModal(true);
-  }, [loja, notifPerm]);
+  }, [loja, notifPerm, canOpenOrResumeStoreAction, isStorePausedManually, onNotify]);
 
   const handleConfirmOpenOutOfHours = useCallback(async () => {
     if (!loja) return;
@@ -2511,6 +2572,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const performSaveHorariosSemana = async () => {
     if (!loja || !onUpdateLojaConfig || horariosSaving) return;
+    if (!canAbrirFecharLoja) {
+      onNotify?.('err', 'Você não tem permissão para alterar o horário da loja.');
+      return;
+    }
     setHorariosSaving(true);
     try {
       const prevHorarios = loja.horariosSemana || {};
@@ -2555,6 +2620,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const handleSaveHorariosSemana = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!loja || !onUpdateLojaConfig || horariosSaving) return;
+    if (!canAbrirFecharLoja) {
+      onNotify?.('err', 'Você não tem permissão para alterar o horário da loja.');
+      return;
+    }
     await openActionPinGate('Salvar Horário da Loja', () => {
       void performSaveHorariosSemana();
     });
@@ -3266,6 +3335,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     retryLabel: string,
     fn: () => Promise<void>
   ) => {
+    if (!canGerenciarPedidos) {
+      onNotify?.('err', 'Você não tem permissão para gerenciar pedidos.');
+      return;
+    }
     if (orderBusyById[pedidoId]) return;
     setOrderBusyById((prev) => ({ ...prev, [pedidoId]: true }));
     setOrderErrorById((prev) => {
@@ -3543,6 +3616,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   }, [hasActiveOrders, lojaPedidos, onRefresh]);
 
   const handleChamarEntregadorClick = async (pedido: Pedido) => {
+    if (!canGerenciarPedidos) {
+      onNotify?.('err', 'Você não tem permissão para gerenciar pedidos.');
+      return;
+    }
     if (
       pedido.status === 'AGUARDANDO_ENTREGADOR' ||
       Boolean(callingDriverMap[pedido.id]) ||
@@ -4058,6 +4135,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   };
 
   const handleTogglePauseCardapioItem = async (item: MenuItem) => {
+    if (!canPausarProdutos) {
+      onNotify?.(
+        'err',
+        'Você não tem permissão para pausar ou despausar produtos do cardápio.'
+      );
+      return;
+    }
     const nextPaused = !item.pausado;
     const nextList = cardapioDraft.map((it) =>
       it.id === item.id ? { ...it, pausado: nextPaused ? true : false } : it
@@ -4115,6 +4199,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   };
 
   const handleGenerateReturnCode = async (pedidoId: number) => {
+    if (!canGerenciarPedidos) {
+      onNotify?.('err', 'Você não tem permissão para gerenciar pedidos.');
+      return;
+    }
     setReturnCodeBusyId(pedidoId);
     try {
       await apiFetch(`/api/pedidos/${pedidoId}/gerar-codigo-devolucao`, {
@@ -4143,6 +4231,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     remetenteNome: string;
     mensagem: string;
   }) => {
+    if (!canUsarChat) {
+      onNotify?.('err', 'Você não tem permissão para usar o chat do pedido.');
+      return;
+    }
     try {
       await apiFetch(`/api/pedidos/${payload.pedidoId}/mensagens`, {
         method: 'POST',
@@ -5177,31 +5269,35 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <GfoodBellAndMenu
-                        portal="LOJA"
-                        targetId={loja.id}
-                        notificacoes={data.notificacoes ?? []}
-                        cupons={data.cupons ?? []}
-                        hideMenu
-                        blinkWhenUnread
-                        bellButtonClassName="bg-[rgba(15,15,15,0.55)] hover:bg-[rgba(30,30,30,0.68)] backdrop-blur-[14px] border border-[rgba(255,255,255,0.18)] text-white shadow-lg shadow-black/25"
-                        onMarkNotificationsRead={
-                          onMarkNotificationsRead ?? (async () => {})
-                        }
-                        onDeleteNotification={onDeleteNotification}
-                        onDeleteAllNotifications={onDeleteAllNotifications}
-                        onSelectMenuAction={() => {}}
-                      />
+                      {canVerNotificacoes && (
+                        <GfoodBellAndMenu
+                          portal="LOJA"
+                          targetId={loja.id}
+                          notificacoes={data.notificacoes ?? []}
+                          cupons={data.cupons ?? []}
+                          hideMenu
+                          blinkWhenUnread
+                          bellButtonClassName="bg-[rgba(15,15,15,0.55)] hover:bg-[rgba(30,30,30,0.68)] backdrop-blur-[14px] border border-[rgba(255,255,255,0.18)] text-white shadow-lg shadow-black/25"
+                          onMarkNotificationsRead={
+                            onMarkNotificationsRead ?? (async () => {})
+                          }
+                          onDeleteNotification={onDeleteNotification}
+                          onDeleteAllNotifications={onDeleteAllNotifications}
+                          onSelectMenuAction={() => {}}
+                        />
+                      )}
 
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handlePauseLoja()}
-                        className="shrink-0 h-10 px-5 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-lg shadow-black/25 bg-[rgba(15,15,15,0.55)] hover:bg-[rgba(30,30,30,0.68)] backdrop-blur-[14px] text-white border border-[rgba(255,255,255,0.18)]"
-                      >
-                        <PauseCircle className="w-4 h-4 text-[#FF7A00] shrink-0" />
-                        <span>PAUSAR LOJA</span>
-                      </button>
+                      {canPauseStoreAction && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handlePauseLoja()}
+                          className="shrink-0 h-10 px-5 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-lg shadow-black/25 bg-[rgba(15,15,15,0.55)] hover:bg-[rgba(30,30,30,0.68)] backdrop-blur-[14px] text-white border border-[rgba(255,255,255,0.18)]"
+                        >
+                          <PauseCircle className="w-4 h-4 text-[#FF7A00] shrink-0" />
+                          <span>PAUSAR LOJA</span>
+                        </button>
+                      )}
 
                       {onSignOut && (
                         <div className="relative group shrink-0">
@@ -5291,31 +5387,35 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <GfoodBellAndMenu
-                      portal="LOJA"
-                      targetId={loja.id}
-                      notificacoes={data.notificacoes ?? []}
-                      cupons={data.cupons ?? []}
-                      hideMenu
-                      blinkWhenUnread
-                      bellButtonClassName="bg-[#FFF3EA] hover:bg-[#FFE4D1] border border-[#FFD6BA] text-[#E55F00] shadow-xs"
-                      onMarkNotificationsRead={
-                        onMarkNotificationsRead ?? (async () => {})
-                      }
-                      onDeleteNotification={onDeleteNotification}
-                      onDeleteAllNotifications={onDeleteAllNotifications}
-                      onSelectMenuAction={() => {}}
-                    />
+                    {canVerNotificacoes && (
+                      <GfoodBellAndMenu
+                        portal="LOJA"
+                        targetId={loja.id}
+                        notificacoes={data.notificacoes ?? []}
+                        cupons={data.cupons ?? []}
+                        hideMenu
+                        blinkWhenUnread
+                        bellButtonClassName="bg-[#FFF3EA] hover:bg-[#FFE4D1] border border-[#FFD6BA] text-[#E55F00] shadow-xs"
+                        onMarkNotificationsRead={
+                          onMarkNotificationsRead ?? (async () => {})
+                        }
+                        onDeleteNotification={onDeleteNotification}
+                        onDeleteAllNotifications={onDeleteAllNotifications}
+                        onSelectMenuAction={() => {}}
+                      />
+                    )}
 
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleRequestOpenLoja}
-                      className="shrink-0 h-11 px-6 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap bg-gradient-to-r from-[#FF6A00] via-[#FF5E00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white shadow-lg shadow-[#FF6A00]/30"
-                    >
-                      <PlayCircle className="w-4 h-4 text-white shrink-0" />
-                      <span>ABRIR LOJA</span>
-                    </button>
+                    {canOpenOrResumeStoreAction && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleRequestOpenLoja}
+                        className="shrink-0 h-11 px-6 rounded-xl text-sm font-black tracking-wide inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap bg-gradient-to-r from-[#FF6A00] via-[#FF5E00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white shadow-lg shadow-[#FF6A00]/30"
+                      >
+                        <PlayCircle className="w-4 h-4 text-white shrink-0" />
+                        <span>ABRIR LOJA</span>
+                      </button>
+                    )}
 
                     {onSignOut && (
                       <div className="relative group shrink-0">
@@ -5392,34 +5492,36 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    if (loja.ativa) {
-                      void handlePauseLoja();
-                    } else {
-                      handleRequestOpenLoja();
-                    }
-                  }}
-                  className={`w-full lg:w-auto lg:min-w-[215px] lg:shrink-0 min-h-[58px] lg:min-h-[52px] py-3.5 lg:py-3 px-5 lg:px-7 rounded-2xl text-base sm:text-lg lg:text-base font-black tracking-wide flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${
-                    loja.ativa
-                      ? 'bg-white hover:bg-red-50/60 border-2 border-red-500 text-red-600 shadow-xs'
-                      : 'bg-gradient-to-r from-[#FF6A00] via-[#FF5E00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white shadow-lg shadow-[#FF6A00]/30'
-                  }`}
-                >
-                  {loja.ativa ? (
-                    <>
-                      <PauseCircle className="w-6 h-6 lg:w-5 lg:h-5 text-red-600 shrink-0" />
-                      <span>PAUSAR LOJA</span>
-                    </>
-                  ) : (
-                    <>
-                      <PlayCircle className="w-6 h-6 lg:w-5 lg:h-5 text-white shrink-0" />
-                      <span>ABRIR LOJA</span>
-                    </>
-                  )}
-                </button>
+                {(loja.ativa ? canPauseStoreAction : canOpenOrResumeStoreAction) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (loja.ativa) {
+                        void handlePauseLoja();
+                      } else {
+                        handleRequestOpenLoja();
+                      }
+                    }}
+                    className={`w-full lg:w-auto lg:min-w-[215px] lg:shrink-0 min-h-[58px] lg:min-h-[52px] py-3.5 lg:py-3 px-5 lg:px-7 rounded-2xl text-base sm:text-lg lg:text-base font-black tracking-wide flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${
+                      loja.ativa
+                        ? 'bg-white hover:bg-red-50/60 border-2 border-red-500 text-red-600 shadow-xs'
+                        : 'bg-gradient-to-r from-[#FF6A00] via-[#FF5E00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white shadow-lg shadow-[#FF6A00]/30'
+                    }`}
+                  >
+                    {loja.ativa ? (
+                      <>
+                        <PauseCircle className="w-6 h-6 lg:w-5 lg:h-5 text-red-600 shrink-0" />
+                        <span>PAUSAR LOJA</span>
+                      </>
+                    ) : (
+                      <>
+                        <PlayCircle className="w-6 h-6 lg:w-5 lg:h-5 text-white shrink-0" />
+                        <span>ABRIR LOJA</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
 
               {loja.ativa ? (
@@ -6005,24 +6107,26 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     );
                   })()}
 
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    if (loja.ativa) {
-                      void handlePauseLoja();
-                    } else {
-                      handleRequestOpenLoja();
-                    }
-                  }}
-                  className={`lg:hidden h-10 px-3 rounded-xl text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    loja.ativa
-                      ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100'
-                      : 'bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] hover:bg-[#FFE3D1]'
-                  }`}
-                >
-                  {loja.ativa ? 'Aberta · Pausar' : 'Pausada · Abrir'}
-                </button>
+                {(loja.ativa ? canPauseStoreAction : canOpenOrResumeStoreAction) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (loja.ativa) {
+                        void handlePauseLoja();
+                      } else {
+                        handleRequestOpenLoja();
+                      }
+                    }}
+                    className={`lg:hidden h-10 px-3 rounded-xl text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      loja.ativa
+                        ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                        : 'bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] hover:bg-[#FFE3D1]'
+                    }`}
+                  >
+                    {loja.ativa ? 'Aberta · Pausar' : 'Pausada · Abrir'}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -6047,15 +6151,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleRequestOpenLoja}
-                  className="h-10 px-4 rounded-xl bg-gradient-to-r from-[#FF6A00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white text-xs font-black tracking-wide inline-flex items-center gap-1.5 shrink-0 shadow-sm shadow-[#FF6A00]/25 cursor-pointer"
-                >
-                  <PlayCircle className="w-4 h-4 shrink-0" />
-                  <span>ABRIR LOJA</span>
-                </button>
+                {canOpenOrResumeStoreAction && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleRequestOpenLoja}
+                    className="h-10 px-4 rounded-xl bg-gradient-to-r from-[#FF6A00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white text-xs font-black tracking-wide inline-flex items-center gap-1.5 shrink-0 shadow-sm shadow-[#FF6A00]/25 cursor-pointer"
+                  >
+                    <PlayCircle className="w-4 h-4 shrink-0" />
+                    <span>ABRIR LOJA</span>
+                  </button>
+                )}
               </div>
             )}
             {activeSection === 'clima' ? (
@@ -6547,18 +6653,24 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     >
                       Voltar
                     </button>
-                    <button
-                      type="submit"
-                      disabled={busy || horariosSaving || !onUpdateLojaConfig}
-                      className="h-11 px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold shadow-sm shadow-[#FF6A00]/20 disabled:opacity-50 inline-flex items-center gap-2 cursor-pointer"
-                    >
-                      {horariosSaving ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Check className="w-4 h-4" />
-                      )}
-                      <span>Salvar Horário da Loja</span>
-                    </button>
+                    {canAbrirFecharLoja ? (
+                      <button
+                        type="submit"
+                        disabled={busy || horariosSaving || !onUpdateLojaConfig}
+                        className="h-11 px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold shadow-sm shadow-[#FF6A00]/20 disabled:opacity-50 inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        {horariosSaving ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Check className="w-4 h-4" />
+                        )}
+                        <span>Salvar Horário da Loja</span>
+                      </button>
+                    ) : (
+                      <span className="h-11 px-4 rounded-xl bg-neutral-100 border border-neutral-200 text-neutral-500 lg:bg-white/10 lg:border-white/20 lg:text-white/70 text-xs font-bold inline-flex items-center">
+                        Sem permissão para alterar o horário
+                      </span>
+                    )}
                   </div>
                 </div>
               </form>
@@ -7977,28 +8089,34 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               </div>
 
                               <div className="flex items-center pt-2 border-t border-neutral-100">
-                                <button
-                                  type="button"
-                                  disabled={busy || cardapioSaving}
-                                  onClick={() => void handleTogglePauseCardapioItem(item)}
-                                  className={`w-full min-h-[32px] px-2.5 rounded-lg border text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
-                                    isItemPaused
-                                      ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white'
-                                      : 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-800'
-                                  }`}
-                                >
-                                  {isItemPaused ? (
-                                    <>
-                                      <PlayCircle className="w-3.5 h-3.5 shrink-0" />
-                                      Despausar
-                                    </>
-                                  ) : (
-                                    <>
-                                      <PauseCircle className="w-3.5 h-3.5 shrink-0" />
-                                      Pausar
-                                    </>
-                                  )}
-                                </button>
+                                {canPausarProdutos ? (
+                                  <button
+                                    type="button"
+                                    disabled={busy || cardapioSaving}
+                                    onClick={() => void handleTogglePauseCardapioItem(item)}
+                                    className={`w-full min-h-[32px] px-2.5 rounded-lg border text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
+                                      isItemPaused
+                                        ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white'
+                                        : 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-800'
+                                    }`}
+                                  >
+                                    {isItemPaused ? (
+                                      <>
+                                        <PlayCircle className="w-3.5 h-3.5 shrink-0" />
+                                        Despausar
+                                      </>
+                                    ) : (
+                                      <>
+                                        <PauseCircle className="w-3.5 h-3.5 shrink-0" />
+                                        Pausar
+                                      </>
+                                    )}
+                                  </button>
+                                ) : (
+                                  <span className="w-full min-h-[32px] px-2.5 rounded-lg bg-neutral-100 border border-neutral-200 text-neutral-500 text-[11px] font-bold inline-flex items-center justify-center">
+                                    Sem permissão para pausar
+                                  </span>
+                                )}
                               </div>
                             </div>
                           );
@@ -9160,52 +9278,58 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                   </div>
                                 </div>
 
-                                <button
-                                  type="button"
-                                  disabled={Boolean(orderBusyById[p.id])}
-                                  onClick={() =>
-                                    void runOrderAction(
-                                      p.id,
-                                      'Confirmar retirada',
-                                      async () => {
-                                        await onUpdatePedidoStatus(p.id, 'ENTREGUE');
-                                        setLastRetiradaReceipt({
-                                          pedidoId: p.id,
-                                          clienteNome: p.clienteNome || 'Cliente',
-                                          paymentMethodLabel: paySummary.paymentMethodLabel,
-                                          cashDueCents: paySummary.cashDueCents,
-                                          valorLojaCents: paySummary.valorLojaCents,
-                                          feeDeductedFromSaldoCents:
-                                            paySummary.feeDeductedFromSaldoCents,
-                                          creditToSaldoCents: paySummary.creditToSaldoCents,
-                                          taxaLojaCents: paySummary.taxaLojaCents,
-                                        });
-                                        onNotify?.(
-                                          'ok',
-                                          paySummary.feeDeductedFromSaldoCents > 0
-                                            ? `Retirada #${p.id} confirmada! Recebido ${formatCentsBRL(
-                                                paySummary.cashDueCents
-                                              )} em dinheiro · Líquido ${formatCentsBRL(
-                                                paySummary.valorLojaCents
-                                              )} (taxa de ${formatCentsBRL(
-                                                paySummary.feeDeductedFromSaldoCents
-                                              )} descontada do seu saldo).`
-                                            : `Retirada #${p.id} confirmada! Recebido ${formatCentsBRL(
-                                                paySummary.cashDueCents
-                                              )} em dinheiro · Líquido ${formatCentsBRL(
-                                                paySummary.valorLojaCents
-                                              )}.`
-                                        );
-                                      }
-                                    )
-                                  }
-                                  className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
-                                >
-                                  <CheckCircle2 className="w-5 h-5 shrink-0" />
-                                  {orderBusyById[p.id]
-                                    ? 'Finalizando retirada...'
-                                    : `Confirmar Retirada · ${formatCentsBRL(paySummary.cashDueCents)}`}
-                                </button>
+                                {canGerenciarPedidos ? (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(orderBusyById[p.id])}
+                                    onClick={() =>
+                                      void runOrderAction(
+                                        p.id,
+                                        'Confirmar retirada',
+                                        async () => {
+                                          await onUpdatePedidoStatus(p.id, 'ENTREGUE');
+                                          setLastRetiradaReceipt({
+                                            pedidoId: p.id,
+                                            clienteNome: p.clienteNome || 'Cliente',
+                                            paymentMethodLabel: paySummary.paymentMethodLabel,
+                                            cashDueCents: paySummary.cashDueCents,
+                                            valorLojaCents: paySummary.valorLojaCents,
+                                            feeDeductedFromSaldoCents:
+                                              paySummary.feeDeductedFromSaldoCents,
+                                            creditToSaldoCents: paySummary.creditToSaldoCents,
+                                            taxaLojaCents: paySummary.taxaLojaCents,
+                                          });
+                                          onNotify?.(
+                                            'ok',
+                                            paySummary.feeDeductedFromSaldoCents > 0
+                                              ? `Retirada #${p.id} confirmada! Recebido ${formatCentsBRL(
+                                                  paySummary.cashDueCents
+                                                )} em dinheiro · Líquido ${formatCentsBRL(
+                                                  paySummary.valorLojaCents
+                                                )} (taxa de ${formatCentsBRL(
+                                                  paySummary.feeDeductedFromSaldoCents
+                                                )} descontada do seu saldo).`
+                                              : `Retirada #${p.id} confirmada! Recebido ${formatCentsBRL(
+                                                  paySummary.cashDueCents
+                                                )} em dinheiro · Líquido ${formatCentsBRL(
+                                                  paySummary.valorLojaCents
+                                                )}.`
+                                          );
+                                        }
+                                      )
+                                    }
+                                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+                                  >
+                                    <CheckCircle2 className="w-5 h-5 shrink-0" />
+                                    {orderBusyById[p.id]
+                                      ? 'Finalizando retirada...'
+                                      : `Confirmar Retirada · ${formatCentsBRL(paySummary.cashDueCents)}`}
+                                  </button>
+                                ) : (
+                                  <span className="w-full min-h-[40px] px-3 rounded-xl bg-neutral-100 border border-neutral-200 text-neutral-500 text-xs font-bold inline-flex items-center justify-center">
+                                    Sem permissão para gerenciar pedidos
+                                  </span>
+                                )}
 
                                 <div className="rounded-xl bg-white/90 border border-[#FFD6BA] px-3 py-2 text-[11px] text-neutral-700 leading-relaxed">
                                   {paySummary.feeDeductedFromSaldoCents > 0 ? (
@@ -9264,47 +9388,54 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                       </strong>
                                     </p>
                                   </div>
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(orderBusyById[p.id])}
-                                    onClick={() =>
-                                      void runOrderAction(
-                                        p.id,
-                                        'Confirmar retirada',
-                                        async () => {
-                                          await onUpdatePedidoStatus(p.id, 'ENTREGUE');
-                                          setLastRetiradaReceipt({
-                                            pedidoId: p.id,
-                                            clienteNome: p.clienteNome || 'Cliente',
-                                            paymentMethodLabel: 'Pago',
-                                            cashDueCents: 0,
-                                            valorLojaCents: paySummary.valorLojaCents,
-                                            feeDeductedFromSaldoCents: 0,
-                                            creditToSaldoCents: paySummary.creditToSaldoCents,
-                                            taxaLojaCents: paySummary.taxaLojaCents,
-                                          });
-                                          onNotify?.(
-                                            'ok',
-                                            `Retirada #${p.id} confirmada! Pago · ${formatCentsBRL(
-                                              paySummary.valorLojaCents
-                                            )} creditado no seu saldo.`
-                                          );
-                                        }
-                                      )
-                                    }
-                                    className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                                  >
-                                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                                    {orderBusyById[p.id]
-                                      ? 'Finalizando...'
-                                      : 'Confirmar Retirada (Pago)'}
-                                  </button>
+                                  {canGerenciarPedidos ? (
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(orderBusyById[p.id])}
+                                      onClick={() =>
+                                        void runOrderAction(
+                                          p.id,
+                                          'Confirmar retirada',
+                                          async () => {
+                                            await onUpdatePedidoStatus(p.id, 'ENTREGUE');
+                                            setLastRetiradaReceipt({
+                                              pedidoId: p.id,
+                                              clienteNome: p.clienteNome || 'Cliente',
+                                              paymentMethodLabel: 'Pago',
+                                              cashDueCents: 0,
+                                              valorLojaCents: paySummary.valorLojaCents,
+                                              feeDeductedFromSaldoCents: 0,
+                                              creditToSaldoCents: paySummary.creditToSaldoCents,
+                                              taxaLojaCents: paySummary.taxaLojaCents,
+                                            });
+                                            onNotify?.(
+                                              'ok',
+                                              `Retirada #${p.id} confirmada! Pago · ${formatCentsBRL(
+                                                paySummary.valorLojaCents
+                                              )} creditado no seu saldo.`
+                                            );
+                                          }
+                                        )
+                                      }
+                                      className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                                    >
+                                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                      {orderBusyById[p.id]
+                                        ? 'Finalizando...'
+                                        : 'Confirmar Retirada (Pago)'}
+                                    </button>
+                                  ) : (
+                                    <span className="min-h-[36px] px-3 rounded-xl bg-neutral-100 border border-neutral-200 text-neutral-500 text-[11px] font-bold inline-flex items-center">
+                                      Sem permissão para gerenciar pedidos
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             )}
 
                             <div className="flex flex-wrap items-center gap-2.5">
-                              {effectiveStatus === 'PRONTO' &&
+                              {canGerenciarPedidos &&
+                                effectiveStatus === 'PRONTO' &&
                                 !isRetirada &&
                                 !isProprio && (
                                   <button
@@ -9324,39 +9455,42 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                     <Clock className="w-3.5 h-3.5 shrink-0" />
                                     Aguardando ({remMin}:{remSec})
                                   </span>
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(orderBusyById[p.id])}
-                                    onClick={() =>
-                                      void runOrderAction(
-                                        p.id,
-                                        'Destravar chamada',
-                                        async () => {
-                                          setCallingDriverMap((prev) => {
-                                            const next = { ...prev };
-                                            delete next[p.id];
-                                            return next;
-                                          });
-                                          if (onExpirarChamadaEntregador) {
-                                            await onExpirarChamadaEntregador(
-                                              p.id,
-                                              true
-                                            );
-                                          } else {
-                                            await onUpdatePedidoStatus(p.id, 'PRONTO');
+                                  {canGerenciarPedidos && (
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(orderBusyById[p.id])}
+                                      onClick={() =>
+                                        void runOrderAction(
+                                          p.id,
+                                          'Destravar chamada',
+                                          async () => {
+                                            setCallingDriverMap((prev) => {
+                                              const next = { ...prev };
+                                              delete next[p.id];
+                                              return next;
+                                            });
+                                            if (onExpirarChamadaEntregador) {
+                                              await onExpirarChamadaEntregador(
+                                                p.id,
+                                                true
+                                              );
+                                            } else {
+                                              await onUpdatePedidoStatus(p.id, 'PRONTO');
+                                            }
                                           }
-                                        }
-                                      )
-                                    }
-                                    className="h-9 px-3 rounded-lg bg-white hover:bg-[#FFF0E6] border border-[#FF6A00]/40 text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
-                                  >
-                                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                                    Cancelar Chamada
-                                  </button>
+                                        )
+                                      }
+                                      className="h-9 px-3 rounded-lg bg-white hover:bg-[#FFF0E6] border border-[#FF6A00]/40 text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
+                                    >
+                                      <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                                      Cancelar Chamada
+                                    </button>
+                                  )}
                                 </>
                               )}
 
-                              {p.status === 'PRONTO' &&
+                              {canGerenciarPedidos &&
+                                p.status === 'PRONTO' &&
                                 isProprio &&
                                 !isRetirada && (
                                   <button
@@ -9380,7 +9514,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                   </button>
                                 )}
 
-                              {p.status === 'EM_ENTREGA' &&
+                              {canGerenciarPedidos &&
+                                p.status === 'EM_ENTREGA' &&
                                 isProprio &&
                                 !isRetirada &&
                                 !isPedidoLockedByAppDriver(p) && (
@@ -9493,20 +9628,22 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                       <RotateCcw className="w-4 h-4 shrink-0" />
                                       Devolução na Loja (Código de 4 dígitos)
                                     </span>
-                                    <button
-                                      type="button"
-                                      disabled={busy || returnCodeBusyId === p.id}
-                                      onClick={() =>
-                                        void handleGenerateReturnCode(p.id)
-                                      }
-                                      className="min-h-[34px] py-1.5 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold text-center leading-tight disabled:opacity-50"
-                                    >
-                                      {returnCodeBusyId === p.id
-                                        ? 'Gerando...'
-                                        : p.codigoDevolucaoLoja
-                                        ? 'Ver / Manter Código'
-                                        : 'Gerar Código de Devolução (4 dígitos)'}
-                                    </button>
+                                    {canGerenciarPedidos && (
+                                      <button
+                                        type="button"
+                                        disabled={busy || returnCodeBusyId === p.id}
+                                        onClick={() =>
+                                          void handleGenerateReturnCode(p.id)
+                                        }
+                                        className="min-h-[34px] py-1.5 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold text-center leading-tight disabled:opacity-50"
+                                      >
+                                        {returnCodeBusyId === p.id
+                                          ? 'Gerando...'
+                                          : p.codigoDevolucaoLoja
+                                          ? 'Ver / Manter Código'
+                                          : 'Gerar Código de Devolução (4 dígitos)'}
+                                      </button>
+                                    )}
                                   </div>
                                   {p.codigoDevolucaoLoja && (
                                     <div className="bg-white border-2 border-[#FF6A00] rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
@@ -9609,17 +9746,23 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                             {renderClimaProofAndUnlock(p)}
 
-                            <OrderChatBox
-                              pedidoId={p.id}
-                              mensagens={data.pedidoMensagens ?? []}
-                              remetenteTipo="LOJA"
-                              remetenteNome={loja.nome}
-                              clienteFotoUrl={
-                                data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
-                              }
-                              onSendMessage={handleSendChatMessage}
-                              climaRegistro={p.climaRegistro}
-                            />
+                            {canUsarChat ? (
+                              <OrderChatBox
+                                pedidoId={p.id}
+                                mensagens={data.pedidoMensagens ?? []}
+                                remetenteTipo="LOJA"
+                                remetenteNome={loja.nome}
+                                clienteFotoUrl={
+                                  data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
+                                }
+                                onSendMessage={handleSendChatMessage}
+                                climaRegistro={p.climaRegistro}
+                              />
+                            ) : (
+                              <p className="text-[11px] font-bold text-neutral-500 lg:text-white/60 bg-neutral-100/80 lg:bg-white/5 border border-neutral-200 lg:border-white/10 rounded-xl px-3 py-2 text-center">
+                                Sem permissão para usar o chat
+                              </p>
+                            )}
                           </div>
                         );
                       })}
@@ -9797,7 +9940,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                                 {renderOrderActionError(p.id)}
 
-                                {isRetirada ? (
+                                {!canGerenciarPedidos ? (
+                                  <div className="rounded-xl bg-neutral-100 border border-neutral-200 text-neutral-500 lg:bg-white/8 lg:border-white/15 lg:text-white/70 px-3 py-2 text-xs font-bold text-center">
+                                    Sem permissão para gerenciar pedidos
+                                  </div>
+                                ) : isRetirada ? (
                                   <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                                     <button
                                       type="button"
@@ -9844,17 +9991,23 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                                 {renderClimaProofAndUnlock(p)}
 
-                                <OrderChatBox
-                                  pedidoId={p.id}
-                                  mensagens={data.pedidoMensagens ?? []}
-                                  remetenteTipo="LOJA"
-                                  remetenteNome={loja.nome}
-                                  clienteFotoUrl={
-                                    data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
-                                  }
-                                  onSendMessage={handleSendChatMessage}
-                                  climaRegistro={p.climaRegistro}
-                                />
+                                {canUsarChat ? (
+                                  <OrderChatBox
+                                    pedidoId={p.id}
+                                    mensagens={data.pedidoMensagens ?? []}
+                                    remetenteTipo="LOJA"
+                                    remetenteNome={loja.nome}
+                                    clienteFotoUrl={
+                                      data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
+                                    }
+                                    onSendMessage={handleSendChatMessage}
+                                    climaRegistro={p.climaRegistro}
+                                  />
+                                ) : (
+                                  <p className="text-[11px] font-bold text-neutral-500 lg:text-white/60 bg-neutral-100/80 lg:bg-white/5 border border-neutral-200 lg:border-white/10 rounded-xl px-3 py-2 text-center">
+                                    Sem permissão para usar o chat
+                                  </p>
+                                )}
                               </div>
                             );
                           })}
@@ -9985,21 +10138,31 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                                 {renderClimaProofAndUnlock(p)}
 
-                                <OrderChatBox
-                                  pedidoId={p.id}
-                                  mensagens={data.pedidoMensagens ?? []}
-                                  remetenteTipo="LOJA"
-                                  remetenteNome={loja.nome}
-                                  clienteFotoUrl={
-                                    data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
-                                  }
-                                  onSendMessage={handleSendChatMessage}
-                                  climaRegistro={p.climaRegistro}
-                                />
+                                {canUsarChat ? (
+                                  <OrderChatBox
+                                    pedidoId={p.id}
+                                    mensagens={data.pedidoMensagens ?? []}
+                                    remetenteTipo="LOJA"
+                                    remetenteNome={loja.nome}
+                                    clienteFotoUrl={
+                                      data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
+                                    }
+                                    onSendMessage={handleSendChatMessage}
+                                    climaRegistro={p.climaRegistro}
+                                  />
+                                ) : (
+                                  <p className="text-[11px] font-bold text-neutral-500 lg:text-white/60 bg-neutral-100/80 lg:bg-white/5 border border-neutral-200 lg:border-white/10 rounded-xl px-3 py-2 text-center">
+                                    Sem permissão para usar o chat
+                                  </p>
+                                )}
 
                                 {renderOrderActionError(p.id)}
 
-                                {!isPedidoLockedByAppDriver(p) ? (
+                                {!canGerenciarPedidos ? (
+                                  <div className="rounded-xl bg-neutral-100 border border-neutral-200 text-neutral-500 lg:bg-white/8 lg:border-white/15 lg:text-white/70 px-3 py-2 text-xs font-bold text-center">
+                                    Sem permissão para gerenciar pedidos
+                                  </div>
+                                ) : !isPedidoLockedByAppDriver(p) ? (
                                   <div className="flex flex-col sm:flex-row sm:items-center flex-wrap gap-2">
                                     {isProprio && !isRetirada ? (
                                       <button

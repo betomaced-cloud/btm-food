@@ -9,6 +9,7 @@ import {
   MoreVertical,
   Plus,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   UserCheck,
   UserPlus,
@@ -24,10 +25,14 @@ import {
   deleteLojaColaborador,
   getLojaColaboradoresPinMap,
   listLojaColaboradores,
+  LOJA_COLABORADOR_PERMISSOES_LIST,
+  normalizeLojaColaboradorPermissoes,
   saveLojaColaboradorUserPin,
   toggleLojaColaboradorAtivo,
+  updateLojaColaboradorPermissao,
   validateLojaColaboradorPassword,
   validateLojaColaboradorUsername,
+  type LojaColaboradorPermissaoKey,
   type LojaColaboradorPublic,
 } from '../lib/loja-colaboradores.ts';
 
@@ -86,6 +91,13 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
   const [showModalPassword, setShowModalPassword] = useState(false);
   const [pwdSaving, setPwdSaving] = useState(false);
   const [pwdError, setPwdError] = useState<string | null>(null);
+
+  // Modal Permissões individuais do colaborador
+  const [permModalColab, setPermModalColab] =
+    useState<LojaColaboradorPublic | null>(null);
+  const [permSavingKey, setPermSavingKey] =
+    useState<LojaColaboradorPermissaoKey | null>(null);
+  const [permError, setPermError] = useState<string | null>(null);
 
   // Ações
   const [busyColabId, setBusyColabId] = useState<string | null>(null);
@@ -196,6 +208,54 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
     setPinInput('');
     setPinConfirm('');
     setPinError(null);
+  };
+
+  const handleOpenPermModal = (colab: LojaColaboradorPublic) => {
+    setOpenMenuColabId(null);
+    setPermModalColab({
+      ...colab,
+      permissoes: normalizeLojaColaboradorPermissoes(colab.permissoes),
+    });
+    setPermSavingKey(null);
+    setPermError(null);
+  };
+
+  const handleTogglePermissao = async (
+    colab: LojaColaboradorPublic,
+    permissao: LojaColaboradorPermissaoKey,
+    nextEnabled: boolean
+  ) => {
+    if (permSavingKey) return;
+    setPermSavingKey(permissao);
+    setPermError(null);
+    try {
+      const updated = await updateLojaColaboradorPermissao({
+        lojaId,
+        colab,
+        permissao,
+        enabled: nextEnabled,
+      });
+      setColaboradores((prev) =>
+        prev.map((c) => (c.id === updated.id ? updated : c))
+      );
+      setPermModalColab(updated);
+      const itemLabel =
+        LOJA_COLABORADOR_PERMISSOES_LIST.find((p) => p.key === permissao)?.label ||
+        permissao;
+      onNotify?.(
+        'ok',
+        `${itemLabel} ${nextEnabled ? 'ligada' : 'desligada'} para ${colab.nome}.`
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível atualizar a permissão agora.';
+      setPermError(msg);
+      onNotify?.('err', msg);
+    } finally {
+      setPermSavingKey(null);
+    }
   };
 
   const handleSaveUserPin = async (e: React.FormEvent) => {
@@ -665,6 +725,25 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
                         >
                           {hasPin ? 'PIN ativo' : 'Sem PIN'}
                         </span>
+                        {(() => {
+                          const normalizedPerms =
+                            normalizeLojaColaboradorPermissoes(colab.permissoes);
+                          const activeCount = LOJA_COLABORADOR_PERMISSOES_LIST.filter(
+                            (item) => normalizedPerms[item.key]
+                          ).length;
+                          const totalCount = LOJA_COLABORADOR_PERMISSOES_LIST.length;
+                          return (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                activeCount === totalCount
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+                              }`}
+                            >
+                              {activeCount}/{totalCount} permissões
+                            </span>
+                          );
+                        })()}
                       </div>
                       <p className="text-xs text-neutral-600 font-mono-num">
                         Usuário:{' '}
@@ -695,6 +774,16 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
                       aria-label={`Ações para ${colab.nome}`}
                       className="absolute right-3 top-[calc(100%-6px)] z-30 w-52 rounded-2xl bg-white border-2 border-[#FFD6BA] shadow-xl py-1.5 overflow-hidden"
                     >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleOpenPermModal(colab)}
+                        className="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <SlidersHorizontal className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                        <span>Permissões</span>
+                      </button>
+
                       <button
                         type="button"
                         role="menuitem"
@@ -1032,6 +1121,126 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
                     className="h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer"
                   >
                     Continuar com PIN
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal Permissões individuais do colaborador */}
+      {permModalColab &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Permissões de ${permModalColab.nome}`}
+            onClick={() => {
+              if (!permSavingKey) setPermModalColab(null);
+            }}
+            className="fixed inset-0 z-[1300] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white border-2 border-[#FFD6BA] rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+            >
+              <div className="bg-[#FF6A00] text-white px-5 py-4 flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-extrabold truncate">
+                    Permissões de {permModalColab.nome}
+                  </h3>
+                  <p className="text-[11px] text-white/90 font-mono-num truncate">
+                    @{permModalColab.username} · Vale na hora, sem sair da conta
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={Boolean(permSavingKey)}
+                  onClick={() => setPermModalColab(null)}
+                  className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-3 overflow-y-auto">
+                {permError && (
+                  <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-bold text-red-700">
+                    {permError}
+                  </div>
+                )}
+
+                <div className="divide-y divide-[#FFF0E6] border border-[#FFD6BA] rounded-2xl overflow-hidden">
+                  {LOJA_COLABORADOR_PERMISSOES_LIST.map((perm) => {
+                    const currentPerms = normalizeLojaColaboradorPermissoes(
+                      permModalColab.permissoes
+                    );
+                    const isOn = currentPerms[perm.key];
+                    const isSavingThis = permSavingKey === perm.key;
+                    const isAnySaving = Boolean(permSavingKey);
+
+                    return (
+                      <div
+                        key={perm.key}
+                        className="px-4 py-3.5 bg-white flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-xs sm:text-sm font-extrabold text-neutral-900 leading-snug">
+                            {perm.label}
+                          </p>
+                          <p className="text-[11px] text-neutral-500 leading-snug">
+                            {perm.description}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isOn}
+                          aria-label={`${perm.label}: ${isOn ? 'ligado' : 'desligado'}`}
+                          disabled={isAnySaving}
+                          onClick={() =>
+                            void handleTogglePermissao(
+                              permModalColab,
+                              perm.key,
+                              !isOn
+                            )
+                          }
+                          className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                            isOn
+                              ? 'bg-emerald-600 border-emerald-700'
+                              : 'bg-neutral-200 border-neutral-300'
+                          }`}
+                        >
+                          <span
+                            className={`inline-flex h-5 w-5 items-center justify-center rounded-full bg-white shadow-sm transition-transform ${
+                              isOn ? 'translate-x-6' : 'translate-x-0.5'
+                            }`}
+                          >
+                            {isSavingThis ? (
+                              <Loader2 className="w-3 h-3 animate-spin text-[#FF6A00]" />
+                            ) : null}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <p className="text-[11px] text-neutral-500 leading-relaxed pt-1">
+                  Perfil da loja, senha do dono, colaboradores, permissões, PIN do dono, financeiro e leitura do histórico continuam exclusivos do lojista.
+                </p>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    disabled={Boolean(permSavingKey)}
+                    onClick={() => setPermModalColab(null)}
+                    className="h-10 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                  >
+                    Concluir
                   </button>
                 </div>
               </div>

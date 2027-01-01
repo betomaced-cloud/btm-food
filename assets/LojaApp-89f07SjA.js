@@ -1,13 +1,13 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
-import { An as Calendar, Bn as Banknote, C as Trash2, Cn as ChevronRight, Ct as LoaderCircle, D as Tag, Dn as Check, Dt as KeyRound, E as Thermometer, En as ChefHat, H as RefreshCw, J as Plus, Kn as ArrowLeft, Kt as Eye, Ln as Bike, Mn as Building2, Mt as House, N as ShoppingBag, Nt as History, O as Sun, P as ShieldCheck, Qt as Download, R as Search, Tn as ChevronDown, V as RotateCcw, X as Phone, Xn as require_react, Yt as EllipsisVertical, Z as Pencil, Zt as Droplets, _ as UserPlus, _n as CirclePlus, _t as LogOut, a as Wind, bn as CircleCheck, cn as Cloud, dn as CloudLightning, en as Delete, et as PackageCheck, fn as CloudFog, g as UserX, i as Wrench, it as Minus, k as Store, kn as Camera, kt as Image$1, l as Wallet, ln as CloudSun, lt as MessageCircle, m as Users, mn as Clock, mt as MapPin, n as ZoomIn, nn as Crop, ot as MessageSquare, p as UtensilsCrossed, pn as CloudDrizzle, q as Printer, qn as ArrowLeftRight, qt as EyeOff, r as X, s as WifiOff, t as ZoomOut, un as CloudRain, v as UserCheck, vn as CirclePlay, vt as LogIn, wn as ChevronLeft, wt as Link2, x as TriangleAlert, yn as CirclePause, yt as Lock, zn as BellRing } from "./vendor-icons-CWGYxHAT.js";
+import { An as Calendar, Bn as Banknote, C as Trash2, Cn as ChevronRight, Ct as LoaderCircle, D as Tag, Dn as Check, Dt as KeyRound, E as Thermometer, En as ChefHat, H as RefreshCw, J as Plus, Kn as ArrowLeft, Kt as Eye, Ln as Bike, M as SlidersHorizontal, Mn as Building2, Mt as House, N as ShoppingBag, Nt as History, O as Sun, P as ShieldCheck, Qt as Download, R as Search, Tn as ChevronDown, V as RotateCcw, X as Phone, Xn as require_react, Yt as EllipsisVertical, Z as Pencil, Zt as Droplets, _ as UserPlus, _n as CirclePlus, _t as LogOut, a as Wind, bn as CircleCheck, cn as Cloud, dn as CloudLightning, en as Delete, et as PackageCheck, fn as CloudFog, g as UserX, i as Wrench, it as Minus, k as Store, kn as Camera, kt as Image$1, l as Wallet, ln as CloudSun, lt as MessageCircle, m as Users, mn as Clock, mt as MapPin, n as ZoomIn, nn as Crop, ot as MessageSquare, p as UtensilsCrossed, pn as CloudDrizzle, q as Printer, qn as ArrowLeftRight, qt as EyeOff, r as X, s as WifiOff, t as ZoomOut, un as CloudRain, v as UserCheck, vn as CirclePlay, vt as LogIn, wn as ChevronLeft, wt as Link2, x as TriangleAlert, yn as CirclePause, yt as Lock, zn as BellRing } from "./vendor-icons-CWGYxHAT.js";
 import { d as require_react_dom } from "./vendor-maps-Dpyz2Inr.js";
-import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-BlpM1YV5.js";
-import { C as PasswordInput, Ft as resolveMaintenanceForLocation, Nt as isOrderInProgressStatus, S as GfoodBellAndMenu, Xt as shouldShowLinkStoreScreen, Yt as normalizeLojaId, a as unlockLojaBellAudio, at as createLojaColaborador, b as WeatherResponsibilityWarningBox, ct as getLojaColaboradoresPinMap, dn as isProtectedAdminEmailAccount, dt as subscribeLojaHistorico, en as closeLojaNowFirestore, f as AddressPinMap, fn as isProtectedAdminEmailSync, ft as toggleLojaColaboradorAtivo, g as geocodeBrazilianAddressClient, ht as verifyLojaColaboradorUserPin, i as stopLojaOrderBellAlert, it as checkLojaColaboradorUsernameAvailable, jt as EMPTY_MAINTENANCE_CONFIG, k as useMobileFullscreenOverlay, lt as listLojaColaboradores, mt as validateLojaColaboradorUsername, nn as resolveLojaDocId, nt as appendLojaHistorico, ot as deleteLojaColaborador, p as CepAddressInput, pt as validateLojaColaboradorPassword, r as requestLojaNotificationPermission, rn as syncLojaInactivityDeadlineKeepalive, rt as changeLojaColaboradorPassword, st as getLojaColaboradorUserPinStatus, t as getLojaNotificationPermission, tt as COLAB_USER_PIN_NOT_CONFIGURED_MSG, ut as saveLojaColaboradorUserPin, y as OrderClimaProofCard } from "./vite-entry-4NkWDu0c.js";
+import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-CAlGT7uF.js";
+import { At as COLAB_USER_PIN_NOT_CONFIGURED_MSG, Bt as listLojaColaboradores, C as PasswordInput, Ft as checkLojaColaboradorUsernameAvailable, Gt as toggleLojaColaboradorAtivo, Ht as saveLojaColaboradorUserPin, It as createLojaColaborador, Jt as validateLojaColaboradorUsername, Kt as updateLojaColaboradorPermissao, Lt as deleteLojaColaborador, Mt as LOJA_COLABORADOR_PERMISSOES_LIST, Nt as appendLojaHistorico, Pt as changeLojaColaboradorPassword, Rt as getLojaColaboradorUserPinStatus, S as GfoodBellAndMenu, Ut as subscribeLojaColaboradorPermissoes, Vt as normalizeLojaColaboradorPermissoes, Wt as subscribeLojaHistorico, Yt as verifyLojaColaboradorUserPin, _n as isProtectedAdminEmailSync, _t as isOrderInProgressStatus, a as unlockLojaBellAudio, an as closeLojaNowFirestore, b as WeatherResponsibilityWarningBox, cn as syncLojaInactivityDeadlineKeepalive, en as normalizeLojaId, f as AddressPinMap, g as geocodeBrazilianAddressClient, gn as isProtectedAdminEmailAccount, ht as EMPTY_MAINTENANCE_CONFIG, i as stopLojaOrderBellAlert, jt as DEFAULT_LOJA_COLABORADOR_PERMISSOES, k as useMobileFullscreenOverlay, p as CepAddressInput, qt as validateLojaColaboradorPassword, r as requestLojaNotificationPermission, sn as resolveLojaDocId, t as getLojaNotificationPermission, tn as shouldShowLinkStoreScreen, y as OrderClimaProofCard, yt as resolveMaintenanceForLocation, zt as getLojaColaboradoresPinMap } from "./vite-entry-BZGRKiKG.js";
 import { t as require_jsx_runtime } from "./vendor-react-D2INy1bo.js";
 import { $t as isDeliveryCategory, At as getAvailableDriversForStore, B as LOJA_PAUSA_MOTIVO_NAO_ATENDEU, Bt as getPedidoAdmFinalizacaoInfo, C as DEFAULT_TAXA_LOJA_APP_PCT, Ct as formatLojaCountdownMMSS, Dt as formatWeightKg, Fn as sanitizeLojaHorariosSemana, G as STORE_CATEGORY_PRESETS, I as LOJA_INACTIVITY_TIMEOUT_MS, Jt as getTodayLojaScheduleLabel, L as LOJA_LOCKED_BY_DRIVER_ERROR, Mn as parseGfoodPlatformRules, Ot as fromCents, P as LOJA_DIAS_SEMANA_LIST, R as LOJA_ORDER_RING_TIMEOUT_MS, Rn as toCents, S as DEFAULT_LOJA_HORARIOS_SEMANA, St as formatDateTime, T as DRIVER_CALL_TIMEOUT_MS, Xt as hasConfiguredLojaSchedule, Yn as isValidNonZeroCoords, _t as formatBRL, bt as formatCentsBRL, et as buildLojaInactivityPauseReason, hn as isWithinLojaSchedule, in as isPedidoConfirmedPaid, on as isPedidoLockedByAppDriver, pt as computePedidoStorePaymentSummary, r as ALEGRE_ES_CENTER, st as calculateStoreWaitFee, tn as isFarmaciaCategory, u as BTMFOOD_ICON_LOJA_URL, ut as clampLojaInactivityMinutes, wt as formatOrderStatusLabel, xn as normalizeStoreSignupCategory, xt as formatClimaDeclaracaoLabel, z as LOJA_PAUSA_MOTIVO_FORA_HORARIO } from "./btm-BUD3lQvv.js";
-import { C as getTodayIsoDateLocal, D as printLojaFinanceiroClosing, S as getFinanceiroOrderDate, T as normalizeFinanceiroTaxaPct, a as fetchStoreRepasses, b as formatIsoDateBR, c as subscribeStoreRepasses, d as buildLojaFinanceiroMensalHistory, h as computeStoreUnifiedRepasseSummary, i as fetchStoreFinanceiroPedidos, m as computeFinanceiroOrderSplit, v as exportLojaFinanceiroPdf, w as isFinanceiroPaidOrder, y as formatFinanceiroTaxaPct } from "./financeiro-repasses-db-D0jKutHL.js";
+import { C as getTodayIsoDateLocal, D as printLojaFinanceiroClosing, S as getFinanceiroOrderDate, T as normalizeFinanceiroTaxaPct, a as fetchStoreRepasses, b as formatIsoDateBR, c as subscribeStoreRepasses, d as buildLojaFinanceiroMensalHistory, h as computeStoreUnifiedRepasseSummary, i as fetchStoreFinanceiroPedidos, m as computeFinanceiroOrderSplit, v as exportLojaFinanceiroPdf, w as isFinanceiroPaidOrder, y as formatFinanceiroTaxaPct } from "./financeiro-repasses-db-O3Fs3KTK.js";
 import { o as auth } from "./firebase-NJ3-ie6g.js";
-import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-_yZrZtgU.js";
+import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-CfYTqgkM.js";
 // src/assets/images/loja_delivery_backdrop_1797469935563.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var import_react_dom = require_react_dom();
@@ -2045,6 +2045,9 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 	const [showModalPassword, setShowModalPassword] = (0, import_react.useState)(false);
 	const [pwdSaving, setPwdSaving] = (0, import_react.useState)(false);
 	const [pwdError, setPwdError] = (0, import_react.useState)(null);
+	const [permModalColab, setPermModalColab] = (0, import_react.useState)(null);
+	const [permSavingKey, setPermSavingKey] = (0, import_react.useState)(null);
+	const [permError, setPermError] = (0, import_react.useState)(null);
 	const [busyColabId, setBusyColabId] = (0, import_react.useState)(null);
 	const [deleteConfirmColab, setDeleteConfirmColab] = (0, import_react.useState)(null);
 	const loadAll = (0, import_react.useCallback)(async () => {
@@ -2132,6 +2135,38 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 		setPinInput("");
 		setPinConfirm("");
 		setPinError(null);
+	};
+	const handleOpenPermModal = (colab) => {
+		setOpenMenuColabId(null);
+		setPermModalColab({
+			...colab,
+			permissoes: normalizeLojaColaboradorPermissoes(colab.permissoes)
+		});
+		setPermSavingKey(null);
+		setPermError(null);
+	};
+	const handleTogglePermissao = async (colab, permissao, nextEnabled) => {
+		if (permSavingKey) return;
+		setPermSavingKey(permissao);
+		setPermError(null);
+		try {
+			const updated = await updateLojaColaboradorPermissao({
+				lojaId,
+				colab,
+				permissao,
+				enabled: nextEnabled
+			});
+			setColaboradores((prev) => prev.map((c) => c.id === updated.id ? updated : c));
+			setPermModalColab(updated);
+			const itemLabel = LOJA_COLABORADOR_PERMISSOES_LIST.find((p) => p.key === permissao)?.label || permissao;
+			onNotify?.("ok", `${itemLabel} ${nextEnabled ? "ligada" : "desligada"} para ${colab.nome}.`);
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : "Não foi possível atualizar a permissão agora.";
+			setPermError(msg);
+			onNotify?.("err", msg);
+		} finally {
+			setPermSavingKey(null);
+		}
 	};
 	const handleSaveUserPin = async (e) => {
 		e.preventDefault();
@@ -2528,7 +2563,21 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 													className: `px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${hasPin ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-amber-50 text-amber-800 border border-amber-200"}`,
 													children: hasPin ? "PIN ativo" : "Sem PIN"
-												})
+												}),
+												(() => {
+													const normalizedPerms = normalizeLojaColaboradorPermissoes(colab.permissoes);
+													const activeCount = LOJA_COLABORADOR_PERMISSOES_LIST.filter((item) => normalizedPerms[item.key]).length;
+													const totalCount = LOJA_COLABORADOR_PERMISSOES_LIST.length;
+													return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+														className: `px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${activeCount === totalCount ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-amber-50 text-amber-800 border border-amber-200"}`,
+														children: [
+															activeCount,
+															"/",
+															totalCount,
+															" permissões"
+														]
+													});
+												})()
 											]
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
@@ -2560,6 +2609,13 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 								"aria-label": `Ações para ${colab.nome}`,
 								className: "absolute right-3 top-[calc(100%-6px)] z-30 w-52 rounded-2xl bg-white border-2 border-[#FFD6BA] shadow-xl py-1.5 overflow-hidden",
 								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										role: "menuitem",
+										onClick: () => handleOpenPermModal(colab),
+										className: "w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center gap-2.5 cursor-pointer",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(SlidersHorizontal, { className: "w-4 h-4 text-[#FF6A00] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Permissões" })]
+									}),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
 										role: "menuitem",
@@ -2842,6 +2898,97 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 								children: "Continuar com PIN"
 							})]
 						})]
+					})]
+				})
+			}), document.body),
+			permModalColab && typeof document !== "undefined" && (0, import_react_dom.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				role: "dialog",
+				"aria-modal": "true",
+				"aria-label": `Permissões de ${permModalColab.nome}`,
+				onClick: () => {
+					if (!permSavingKey) setPermModalColab(null);
+				},
+				className: "fixed inset-0 z-[1300] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					onClick: (e) => e.stopPropagation(),
+					className: "bg-white border-2 border-[#FFD6BA] rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[90vh] flex flex-col",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-[#FF6A00] text-white px-5 py-4 flex items-center justify-between gap-2 shrink-0",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "min-w-0",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+								className: "text-sm font-extrabold truncate",
+								children: ["Permissões de ", permModalColab.nome]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-[11px] text-white/90 font-mono-num truncate",
+								children: [
+									"@",
+									permModalColab.username,
+									" · Vale na hora, sem sair da conta"
+								]
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							disabled: Boolean(permSavingKey),
+							onClick: () => setPermModalColab(null),
+							className: "w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer disabled:opacity-50 shrink-0",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "p-5 space-y-3 overflow-y-auto",
+						children: [
+							permError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-bold text-red-700",
+								children: permError
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "divide-y divide-[#FFF0E6] border border-[#FFD6BA] rounded-2xl overflow-hidden",
+								children: LOJA_COLABORADOR_PERMISSOES_LIST.map((perm) => {
+									const isOn = normalizeLojaColaboradorPermissoes(permModalColab.permissoes)[perm.key];
+									const isSavingThis = permSavingKey === perm.key;
+									const isAnySaving = Boolean(permSavingKey);
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "px-4 py-3.5 bg-white flex items-center justify-between gap-3",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "min-w-0 space-y-0.5",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+												className: "text-xs sm:text-sm font-extrabold text-neutral-900 leading-snug",
+												children: perm.label
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+												className: "text-[11px] text-neutral-500 leading-snug",
+												children: perm.description
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											role: "switch",
+											"aria-checked": isOn,
+											"aria-label": `${perm.label}: ${isOn ? "ligado" : "desligado"}`,
+											disabled: isAnySaving,
+											onClick: () => void handleTogglePermissao(permModalColab, perm.key, !isOn),
+											className: `relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${isOn ? "bg-emerald-600 border-emerald-700" : "bg-neutral-200 border-neutral-300"}`,
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: `inline-flex h-5 w-5 items-center justify-center rounded-full bg-white shadow-sm transition-transform ${isOn ? "translate-x-6" : "translate-x-0.5"}`,
+												children: isSavingThis ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-3 h-3 animate-spin text-[#FF6A00]" }) : null
+											})
+										})]
+									}, perm.key);
+								})
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[11px] text-neutral-500 leading-relaxed pt-1",
+								children: "Perfil da loja, senha do dono, colaboradores, permissões, PIN do dono, financeiro e leitura do histórico continuam exclusivos do lojista."
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "flex justify-end pt-1",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									disabled: Boolean(permSavingKey),
+									onClick: () => setPermModalColab(null),
+									className: "h-10 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50",
+									children: "Concluir"
+								})
+							})
+						]
 					})]
 				})
 			}), document.body)
@@ -3191,6 +3338,34 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		colaboradorNome,
 		colaboradorUsername
 	]);
+	const [colabPermissoes, setColabPermissoes] = (0, import_react.useState)(DEFAULT_LOJA_COLABORADOR_PERMISSOES);
+	(0, import_react.useEffect)(() => {
+		if (!isLojaColaborador) {
+			setColabPermissoes(DEFAULT_LOJA_COLABORADOR_PERMISSOES);
+			return;
+		}
+		const uid = auth.currentUser?.uid?.trim() || "";
+		if (!uid) return;
+		return subscribeLojaColaboradorPermissoes(uid, (state) => {
+			setColabPermissoes(state.ativo ? state.permissoes : {
+				abrirFecharLoja: false,
+				pausarLoja: false,
+				pausarProdutos: false,
+				gerenciarPedidos: false,
+				usarChat: false,
+				verNotificacoes: false
+			});
+		});
+	}, [isLojaColaborador, colaboradorId]);
+	const canAbrirFecharLoja = !isLojaColaborador || colabPermissoes.abrirFecharLoja;
+	const canPausarLoja = !isLojaColaborador || colabPermissoes.pausarLoja;
+	const canPausarProdutos = !isLojaColaborador || colabPermissoes.pausarProdutos;
+	const canGerenciarPedidos = !isLojaColaborador || colabPermissoes.gerenciarPedidos;
+	const canUsarChat = !isLojaColaborador || colabPermissoes.usarChat;
+	const canVerNotificacoes = !isLojaColaborador || colabPermissoes.verNotificacoes;
+	const isStorePausedManually = Boolean(loja) && !loja.ativa && typeof loja.pausaMotivo === "string" && /pausad/i.test(loja.pausaMotivo);
+	const canPauseStoreAction = canPausarLoja;
+	const canOpenOrResumeStoreAction = isStorePausedManually ? canPausarLoja : canAbrirFecharLoja;
 	const navigateToSection = (0, import_react.useCallback)((next) => {
 		if (isLojaColaborador && (next === "perfil" || next === "taxas" || next === "minhas_lojas")) {
 			setActiveSection("pedidos");
@@ -4393,6 +4568,10 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 	}, [postLojaInactivityToSw]);
 	const handlePauseLoja = (0, import_react.useCallback)(async (pausaMotivo) => {
 		if (!loja) return;
+		if ((!pausaMotivo || /pausada manualmente/i.test(pausaMotivo)) && !canPausarLoja) {
+			onNotify?.("err", "Você não tem permissão para pausar ou despausar a loja.");
+			return;
+		}
 		const wasOpen = Boolean(loja.ativa);
 		stopLojaOrderBellAlert();
 		const motivoFinal = pausaMotivo || "Loja pausada manualmente";
@@ -4465,7 +4644,9 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		onToggleLoja,
 		clearStoredInactivityDeadline,
 		postLojaInactivityToSw,
-		actorIdentity
+		actorIdentity,
+		canPausarLoja,
+		onNotify
 	]);
 	const handlePauseLojaRef = (0, import_react.useRef)(handlePauseLoja);
 	(0, import_react.useEffect)(() => {
@@ -4512,6 +4693,10 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 	]);
 	const handleRequestOpenLoja = (0, import_react.useCallback)(() => {
 		if (!loja) return;
+		if (!canOpenOrResumeStoreAction) {
+			onNotify?.("err", isStorePausedManually ? "Você não tem permissão para pausar ou despausar a loja." : "Você não tem permissão para abrir ou fechar a loja.");
+			return;
+		}
 		unlockLojaBellAudio();
 		if (notifPerm === "default") requestLojaNotificationPermission().then((perm) => setNotifPerm(perm));
 		if (hasConfiguredLojaSchedule(loja.horariosSemana) && !isWithinLojaSchedule(loja.horariosSemana, /* @__PURE__ */ new Date())) {
@@ -4520,7 +4705,13 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		}
 		setSelectedStoreClima("");
 		setOpenStoreWeatherModal(true);
-	}, [loja, notifPerm]);
+	}, [
+		loja,
+		notifPerm,
+		canOpenOrResumeStoreAction,
+		isStorePausedManually,
+		onNotify
+	]);
 	const handleConfirmOpenOutOfHours = (0, import_react.useCallback)(async () => {
 		if (!loja) return;
 		setOutOfHoursConfirmModal(false);
@@ -4630,6 +4821,10 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 	};
 	const performSaveHorariosSemana = async () => {
 		if (!loja || !onUpdateLojaConfig || horariosSaving) return;
+		if (!canAbrirFecharLoja) {
+			onNotify?.("err", "Você não tem permissão para alterar o horário da loja.");
+			return;
+		}
 		setHorariosSaving(true);
 		try {
 			const prevHorarios = loja.horariosSemana || {};
@@ -4661,6 +4856,10 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 	const handleSaveHorariosSemana = async (e) => {
 		e.preventDefault();
 		if (!loja || !onUpdateLojaConfig || horariosSaving) return;
+		if (!canAbrirFecharLoja) {
+			onNotify?.("err", "Você não tem permissão para alterar o horário da loja.");
+			return;
+		}
 		await openActionPinGate("Salvar Horário da Loja", () => {
 			performSaveHorariosSemana();
 		});
@@ -5130,6 +5329,10 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		onNotify
 	]);
 	const runOrderAction = async (pedidoId, retryLabel, fn) => {
+		if (!canGerenciarPedidos) {
+			onNotify?.("err", "Você não tem permissão para gerenciar pedidos.");
+			return;
+		}
 		if (orderBusyById[pedidoId]) return;
 		setOrderBusyById((prev) => ({
 			...prev,
@@ -5321,6 +5524,10 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		onRefresh
 	]);
 	const handleChamarEntregadorClick = async (pedido) => {
+		if (!canGerenciarPedidos) {
+			onNotify?.("err", "Você não tem permissão para gerenciar pedidos.");
+			return;
+		}
 		if (pedido.status === "AGUARDANDO_ENTREGADOR" || Boolean(callingDriverMap[pedido.id]) || Boolean(orderBusyById[pedido.id])) return;
 		const clickTs = Date.now();
 		setCallingDriverMap((prev) => ({
@@ -5702,6 +5909,10 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		}
 	};
 	const handleTogglePauseCardapioItem = async (item) => {
+		if (!canPausarProdutos) {
+			onNotify?.("err", "Você não tem permissão para pausar ou despausar produtos do cardápio.");
+			return;
+		}
 		const nextPaused = !item.pausado;
 		const nextList = cardapioDraft.map((it) => it.id === item.id ? {
 			...it,
@@ -5739,6 +5950,10 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		}));
 	};
 	const handleGenerateReturnCode = async (pedidoId) => {
+		if (!canGerenciarPedidos) {
+			onNotify?.("err", "Você não tem permissão para gerenciar pedidos.");
+			return;
+		}
 		setReturnCodeBusyId(pedidoId);
 		try {
 			await apiFetch(`/api/pedidos/${pedidoId}/gerar-codigo-devolucao`, { method: "POST" });
@@ -5751,6 +5966,10 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		}
 	};
 	const handleSendChatMessage = async (payload) => {
+		if (!canUsarChat) {
+			onNotify?.("err", "Você não tem permissão para usar o chat do pedido.");
+			return;
+		}
 		try {
 			await apiFetch(`/api/pedidos/${payload.pedidoId}/mensagens`, {
 				method: "POST",
@@ -6598,7 +6817,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 												className: "flex items-center gap-2 shrink-0",
 												children: [
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)(GfoodBellAndMenu, {
+													canVerNotificacoes && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(GfoodBellAndMenu, {
 														portal: "LOJA",
 														targetId: loja.id,
 														notificacoes: data.notificacoes ?? [],
@@ -6611,7 +6830,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 														onDeleteAllNotifications,
 														onSelectMenuAction: () => {}
 													}),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+													canPauseStoreAction && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 														type: "button",
 														disabled: busy,
 														onClick: () => void handlePauseLoja(),
@@ -6720,7 +6939,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 											className: "flex items-center gap-2 shrink-0",
 											children: [
-												/* @__PURE__ */ (0, import_jsx_runtime.jsx)(GfoodBellAndMenu, {
+												canVerNotificacoes && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(GfoodBellAndMenu, {
 													portal: "LOJA",
 													targetId: loja.id,
 													notificacoes: data.notificacoes ?? [],
@@ -6733,7 +6952,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 													onDeleteAllNotifications,
 													onSelectMenuAction: () => {}
 												}),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+												canOpenOrResumeStoreAction && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 													type: "button",
 													disabled: busy,
 													onClick: handleRequestOpenLoja,
@@ -6801,7 +7020,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 														})]
 													})]
 												})]
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											}), (loja.ativa ? canPauseStoreAction : canOpenOrResumeStoreAction) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 												type: "button",
 												disabled: busy,
 												onClick: () => {
@@ -7265,7 +7484,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 										})
 									]
 								});
-							})(), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							})(), (loja.ativa ? canPauseStoreAction : canOpenOrResumeStoreAction) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
 								disabled: busy,
 								onClick: () => {
@@ -7293,7 +7512,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 									children: "Para abrir de novo, aperte em ABRIR LOJA."
 								})]
 							})]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						}), canOpenOrResumeStoreAction && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "button",
 							disabled: busy,
 							onClick: handleRequestOpenLoja,
@@ -7737,11 +7956,14 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 										onClick: () => navigateToSection("home"),
 										className: "h-11 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 lg:bg-white/10 lg:hover:bg-white/20 lg:text-white text-xs font-extrabold cursor-pointer",
 										children: "Voltar"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									}), canAbrirFecharLoja ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "submit",
 										disabled: busy || horariosSaving || !onUpdateLojaConfig,
 										className: "h-11 px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold shadow-sm shadow-[#FF6A00]/20 disabled:opacity-50 inline-flex items-center gap-2 cursor-pointer",
 										children: [horariosSaving ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-4 h-4 animate-spin" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Salvar Horário da Loja" })]
+									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "h-11 px-4 rounded-xl bg-neutral-100 border border-neutral-200 text-neutral-500 lg:bg-white/10 lg:border-white/20 lg:text-white/70 text-xs font-bold inline-flex items-center",
+										children: "Sem permissão para alterar o horário"
 									})]
 								})
 							]
@@ -8977,12 +9199,15 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 													})]
 												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 													className: "flex items-center pt-2 border-t border-neutral-100",
-													children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													children: canPausarProdutos ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 														type: "button",
 														disabled: busy || cardapioSaving,
 														onClick: () => void handleTogglePauseCardapioItem(item),
 														className: `w-full min-h-[32px] px-2.5 rounded-lg border text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${isItemPaused ? "bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white" : "bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-800"}`,
 														children: isItemPaused ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CirclePlay, { className: "w-3.5 h-3.5 shrink-0" }), "Despausar"] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CirclePause, { className: "w-3.5 h-3.5 shrink-0" }), "Pausar"] })
+													}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "w-full min-h-[32px] px-2.5 rounded-lg bg-neutral-100 border border-neutral-200 text-neutral-500 text-[11px] font-bold inline-flex items-center justify-center",
+														children: "Sem permissão para pausar"
 													})
 												})]
 											}, item.id);
@@ -9915,7 +10140,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 															})]
 														})]
 													}),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+													canGerenciarPedidos ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 														type: "button",
 														disabled: Boolean(orderBusyById[p.id]),
 														onClick: () => void runOrderAction(p.id, "Confirmar retirada", async () => {
@@ -9934,6 +10159,9 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 														}),
 														className: "w-full min-h-[48px] px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer",
 														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-5 h-5 shrink-0" }), orderBusyById[p.id] ? "Finalizando retirada..." : `Confirmar Retirada · ${formatCentsBRL(paySummary.cashDueCents)}`]
+													}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "w-full min-h-[40px] px-3 rounded-xl bg-neutral-100 border border-neutral-200 text-neutral-500 text-xs font-bold inline-flex items-center justify-center",
+														children: "Sem permissão para gerenciar pedidos"
 													}),
 													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 														className: "rounded-xl bg-white/90 border border-[#FFD6BA] px-3 py-2 text-[11px] text-neutral-700 leading-relaxed",
@@ -10007,7 +10235,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 																children: formatCentsBRL(paySummary.valorLojaCents)
 															})
 														]
-													})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+													})] }), canGerenciarPedidos ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 														type: "button",
 														disabled: Boolean(orderBusyById[p.id]),
 														onClick: () => void runOrderAction(p.id, "Confirmar retirada", async () => {
@@ -10026,13 +10254,16 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 														}),
 														className: "min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer",
 														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-4 h-4 shrink-0" }), orderBusyById[p.id] ? "Finalizando..." : "Confirmar Retirada (Pago)"]
+													}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "min-h-[36px] px-3 rounded-xl bg-neutral-100 border border-neutral-200 text-neutral-500 text-[11px] font-bold inline-flex items-center",
+														children: "Sem permissão para gerenciar pedidos"
 													})]
 												})
 											}),
 											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 												className: "flex flex-wrap items-center gap-2.5",
 												children: [
-													effectiveStatus === "PRONTO" && !isRetirada && !isProprio && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+													canGerenciarPedidos && effectiveStatus === "PRONTO" && !isRetirada && !isProprio && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 														type: "button",
 														disabled: Boolean(orderBusyById[p.id]),
 														onClick: () => void handleChamarEntregadorClick(p),
@@ -10049,7 +10280,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 															remSec,
 															")"
 														]
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+													}), canGerenciarPedidos && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 														type: "button",
 														disabled: Boolean(orderBusyById[p.id]),
 														onClick: () => void runOrderAction(p.id, "Destravar chamada", async () => {
@@ -10064,14 +10295,14 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 														className: "h-9 px-3 rounded-lg bg-white hover:bg-[#FFF0E6] border border-[#FF6A00]/40 text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50",
 														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-3.5 h-3.5 shrink-0" }), "Cancelar Chamada"]
 													})] }),
-													p.status === "PRONTO" && isProprio && !isRetirada && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													canGerenciarPedidos && p.status === "PRONTO" && isProprio && !isRetirada && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 														type: "button",
 														disabled: Boolean(orderBusyById[p.id]),
 														onClick: () => void runOrderAction(p.id, "Saiu para entrega", () => onUpdatePedidoStatus(p.id, "EM_ENTREGA", "PROPRIO")),
 														className: "min-h-[36px] py-1.5 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold disabled:opacity-50",
 														children: "Saiu para entrega"
 													}),
-													p.status === "EM_ENTREGA" && isProprio && !isRetirada && !isPedidoLockedByAppDriver(p) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													canGerenciarPedidos && p.status === "EM_ENTREGA" && isProprio && !isRetirada && !isPedidoLockedByAppDriver(p) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 														type: "button",
 														disabled: Boolean(orderBusyById[p.id]),
 														onClick: () => void runOrderAction(p.id, "Finalizar entrega", () => onUpdatePedidoStatus(p.id, "ENTREGUE", "PROPRIO")),
@@ -10137,7 +10368,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 														className: "text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5",
 														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-4 h-4 shrink-0" }), "Devolução na Loja (Código de 4 dígitos)"]
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													}), canGerenciarPedidos && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 														type: "button",
 														disabled: busy || returnCodeBusyId === p.id,
 														onClick: () => void handleGenerateReturnCode(p.id),
@@ -10224,7 +10455,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 											}),
 											ent && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DriverAvatarCard, { entregador: ent }),
 											renderClimaProofAndUnlock(p),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(OrderChatBox, {
+											canUsarChat ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(OrderChatBox, {
 												pedidoId: p.id,
 												mensagens: data.pedidoMensagens ?? [],
 												remetenteTipo: "LOJA",
@@ -10232,6 +10463,9 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 												clienteFotoUrl: data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl,
 												onSendMessage: handleSendChatMessage,
 												climaRegistro: p.climaRegistro
+											}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+												className: "text-[11px] font-bold text-neutral-500 lg:text-white/60 bg-neutral-100/80 lg:bg-white/5 border border-neutral-200 lg:border-white/10 rounded-xl px-3 py-2 text-center",
+												children: "Sem permissão para usar o chat"
 											})
 										]
 									}, p.id);
@@ -10416,7 +10650,10 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 																})]
 															}),
 															renderOrderActionError(p.id),
-															isRetirada ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+															!canGerenciarPedidos ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																className: "rounded-xl bg-neutral-100 border border-neutral-200 text-neutral-500 lg:bg-white/8 lg:border-white/15 lg:text-white/70 px-3 py-2 text-xs font-bold text-center",
+																children: "Sem permissão para gerenciar pedidos"
+															}) : isRetirada ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 																className: "flex flex-col sm:flex-row sm:items-center gap-2",
 																children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 																	type: "button",
@@ -10436,7 +10673,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 																})
 															}),
 															renderClimaProofAndUnlock(p),
-															/* @__PURE__ */ (0, import_jsx_runtime.jsx)(OrderChatBox, {
+															canUsarChat ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(OrderChatBox, {
 																pedidoId: p.id,
 																mensagens: data.pedidoMensagens ?? [],
 																remetenteTipo: "LOJA",
@@ -10444,6 +10681,9 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 																clienteFotoUrl: data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl,
 																onSendMessage: handleSendChatMessage,
 																climaRegistro: p.climaRegistro
+															}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+																className: "text-[11px] font-bold text-neutral-500 lg:text-white/60 bg-neutral-100/80 lg:bg-white/5 border border-neutral-200 lg:border-white/10 rounded-xl px-3 py-2 text-center",
+																children: "Sem permissão para usar o chat"
 															})
 														]
 													}, p.id);
@@ -10596,7 +10836,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 															}),
 															ent && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DriverAvatarCard, { entregador: ent }),
 															renderClimaProofAndUnlock(p),
-															/* @__PURE__ */ (0, import_jsx_runtime.jsx)(OrderChatBox, {
+															canUsarChat ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(OrderChatBox, {
 																pedidoId: p.id,
 																mensagens: data.pedidoMensagens ?? [],
 																remetenteTipo: "LOJA",
@@ -10604,9 +10844,15 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 																clienteFotoUrl: data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl,
 																onSendMessage: handleSendChatMessage,
 																climaRegistro: p.climaRegistro
+															}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+																className: "text-[11px] font-bold text-neutral-500 lg:text-white/60 bg-neutral-100/80 lg:bg-white/5 border border-neutral-200 lg:border-white/10 rounded-xl px-3 py-2 text-center",
+																children: "Sem permissão para usar o chat"
 															}),
 															renderOrderActionError(p.id),
-															!isPedidoLockedByAppDriver(p) ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+															!canGerenciarPedidos ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																className: "rounded-xl bg-neutral-100 border border-neutral-200 text-neutral-500 lg:bg-white/8 lg:border-white/15 lg:text-white/70 px-3 py-2 text-xs font-bold text-center",
+																children: "Sem permissão para gerenciar pedidos"
+															}) : !isPedidoLockedByAppDriver(p) ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 																className: "flex flex-col sm:flex-row sm:items-center flex-wrap gap-2",
 																children: isProprio && !isRetirada ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 																	type: "button",
