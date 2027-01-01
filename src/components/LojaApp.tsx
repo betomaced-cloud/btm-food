@@ -557,8 +557,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [selectedCardapioCategoryKey, setSelectedCardapioCategoryKey] =
     useState<string>('');
   const [perfilTab, setPerfilTab] = useState<
-    'perfil' | 'logo' | 'endereco' | 'senha' | 'pin' | 'categoria'
+    'perfil' | 'endereco' | 'senha' | 'categoria'
   >('perfil');
+  const [showLogoEditorModal, setShowLogoEditorModal] = useState(false);
   const [pcSidebarCollapsed, setPcSidebarCollapsed] = useState(true);
   const [confirmSignOutOpen, setConfirmSignOutOpen] = useState(false);
   const pcSidebarRef = useRef<HTMLElement | null>(null);
@@ -771,7 +772,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         navigateToSection('perfil');
         gateData.afterUnlock?.();
         if (gateData.openForgotPin) {
-          setPerfilTab('pin');
+          setPerfilTab('senha');
           setForgotPinPassword('');
           setForgotPinNew('');
           setForgotPinConfirm('');
@@ -5720,20 +5721,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             {activeSection === 'clima' ? (
               <div className="space-y-4">
                 {/* 1. Previsão Real da Cidade da Loja (Open-Meteo ao vivo, atualiza a cada 30 min) */}
-                <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xs">
+                <div className="bg-white border-2 border-[#FFD6BA] lg:bg-[rgba(15,15,15,0.55)] lg:backdrop-blur-[14px] lg:border lg:border-[rgba(255,255,255,0.18)] lg:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.45)] rounded-3xl lg:rounded-[20px] p-5 sm:p-6 space-y-5 shadow-2xs">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#FF6A00]">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#FF6A00] lg:text-[#FF7A00]">
                         Previsão real · Ao vivo
                       </p>
-                      <h2 className="text-base sm:text-lg font-extrabold text-neutral-900 flex items-center gap-1.5 mt-0.5 truncate">
-                        <MapPin className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                      <h2 className="text-base sm:text-lg font-extrabold text-neutral-900 lg:text-white flex items-center gap-1.5 mt-0.5 truncate">
+                        <MapPin className="w-4 h-4 text-[#FF6A00] lg:text-[#FF7A00] shrink-0" />
                         <span className="truncate">
                           {realWeather?.cityLabel || 'Localização da loja'}
                         </span>
                       </h2>
                       {realWeather?.fetchedAtIso && (
-                        <p className="text-[11px] text-neutral-500 mt-0.5">
+                        <p className="text-[11px] text-neutral-500 lg:text-white/70 mt-0.5">
                           Atualizado em {formatDateTime(realWeather.fetchedAtIso)} ·
                           Atualiza automaticamente a cada 30 min
                         </p>
@@ -5743,7 +5744,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       type="button"
                       disabled={realWeatherLoading}
                       onClick={() => void loadRealWeather(true)}
-                      className="min-h-[40px] px-3.5 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE2CC] border border-[#FFBE8F] text-[#CC4E00] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="min-h-[40px] px-3.5 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE2CC] border border-[#FFBE8F] text-[#CC4E00] lg:bg-white/10 lg:hover:bg-white/20 lg:border-white/20 lg:text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <RefreshCw
                         className={`w-3.5 h-3.5 ${
@@ -5755,14 +5756,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </div>
 
                   {realWeatherOffline && (
-                    <div className="flex items-start gap-2.5 rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 text-amber-900">
-                      <WifiOff className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <div className="flex items-start gap-2.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 lg:bg-amber-500/20 lg:border-amber-400/40 lg:text-amber-100 px-4 py-3">
+                      <WifiOff className="w-4 h-4 text-amber-700 lg:text-amber-300 shrink-0 mt-0.5" />
                       <div className="text-xs leading-snug">
                         <p className="font-extrabold">
                           Sem conexão — mostrando última atualização
                         </p>
                         {realWeatherError && (
-                          <p className="text-amber-800/90 mt-0.5">
+                          <p className="text-amber-800/90 lg:text-amber-100/85 mt-0.5">
                             {realWeatherError}
                           </p>
                         )}
@@ -5772,17 +5773,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                   {!realWeather && realWeatherLoading ? (
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 animate-pulse">
-                      <div className="h-28 rounded-2xl bg-[#FFF5EE]" />
-                      <div className="h-28 rounded-2xl bg-[#FFF5EE]" />
-                      <div className="h-28 rounded-2xl bg-[#FFF5EE]" />
+                      <div className="h-28 rounded-2xl bg-[#FFF5EE] lg:bg-white/10" />
+                      <div className="h-28 rounded-2xl bg-[#FFF5EE] lg:bg-white/10" />
+                      <div className="h-28 rounded-2xl bg-[#FFF5EE] lg:bg-white/10" />
                     </div>
                   ) : !realWeather ? (
-                    <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-5 text-center space-y-3">
-                      <WifiOff className="w-7 h-7 text-[#FF6A00] mx-auto" />
-                      <p className="text-sm font-extrabold text-neutral-900">
+                    <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] lg:bg-white/8 lg:border-white/15 p-5 text-center space-y-3">
+                      <WifiOff className="w-7 h-7 text-[#FF6A00] lg:text-[#FF7A00] mx-auto" />
+                      <p className="text-sm font-extrabold text-neutral-900 lg:text-white">
                         Não foi possível carregar a previsão agora
                       </p>
-                      <p className="text-xs text-neutral-600">
+                      <p className="text-xs text-neutral-600 lg:text-white/75">
                         Verifique sua internet e toque em tentar novamente. A tela continua operando normalmente.
                       </p>
                       <button
@@ -5795,8 +5796,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </div>
                   ) : (
                     <>
-                      {/* Temperatura atual + condição + indicadores reais (mesmo tom laranja escuro da barra lateral) */}
-                      <div className="rounded-2xl bg-[rgba(120,45,0,0.92)] backdrop-blur-[16px] border border-[rgba(255,255,255,0.18)] text-white p-5 shadow-lg shadow-black/25">
+                      {/* Temperatura atual + condição + indicadores reais (laranja vivo igual aos botões e abas) */}
+                      <div className="rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white p-5 shadow-md shadow-[#FF6A00]/25">
                         <div className="flex items-center justify-between gap-4">
                           <div>
                             <p className="text-xs font-bold text-white/85">
@@ -5859,12 +5860,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       <div
                         className={`rounded-2xl p-4 border flex items-start gap-3 ${
                           realWeather.rainOutlook.severity === 'storm'
-                            ? 'bg-red-50 border-red-300 text-red-900'
+                            ? 'bg-red-50 border-red-300 text-red-900 lg:bg-red-500/20 lg:border-red-400/40 lg:text-red-100'
                             : realWeather.rainOutlook.severity === 'rain'
-                              ? 'bg-amber-50 border-amber-300 text-amber-950'
+                              ? 'bg-amber-50 border-amber-300 text-amber-950 lg:bg-amber-500/20 lg:border-amber-400/40 lg:text-amber-100'
                               : realWeather.rainOutlook.severity === 'low'
-                                ? 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900'
-                                : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                                ? 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900 lg:bg-white/8 lg:border-white/15 lg:text-white'
+                                : 'bg-emerald-50 border-emerald-200 text-emerald-950 lg:bg-emerald-500/20 lg:border-emerald-400/40 lg:text-emerald-100'
                         }`}
                       >
                         <div
@@ -5888,7 +5889,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           <p className="text-xs sm:text-sm font-extrabold leading-snug">
                             {realWeather.rainOutlook.headline}
                           </p>
-                          <p className="text-xs opacity-90 mt-1 leading-relaxed">
+                          <p className="text-xs opacity-90 lg:text-white/85 mt-1 leading-relaxed">
                             {realWeather.rainOutlook.advice}
                           </p>
                         </div>
@@ -5896,26 +5897,28 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                       {/* Previsão de hoje e próximos dias */}
                       <div className="space-y-2.5">
-                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-neutral-600">
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-neutral-600 lg:text-white/75">
                           Previsão de hoje e próximos dias
                         </h3>
-                        <div className="divide-y divide-[#FFE7D4] rounded-2xl border border-[#FFD6BA] bg-[#FFFDFB] overflow-hidden">
+                        <div className="divide-y divide-[#FFE7D4] lg:divide-white/10 rounded-2xl border border-[#FFD6BA] lg:border-white/15 bg-[#FFFDFB] lg:bg-white/6 overflow-hidden">
                           {realWeather.daily.map((day, idx) => (
                             <div
                               key={day.dateIso}
                               className={`flex items-center justify-between gap-3 px-4 py-3 ${
-                                idx === 0 ? 'bg-[#FFF5EE]' : ''
+                                idx === 0
+                                  ? 'bg-[#FFF5EE] lg:bg-[rgba(255,122,0,0.14)]'
+                                  : ''
                               }`}
                             >
                               <div className="flex items-center gap-3 min-w-0">
-                                <div className="w-9 h-9 rounded-xl bg-white border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
+                                <div className="w-9 h-9 rounded-xl bg-white border border-[#FFD6BA] text-[#FF6A00] lg:bg-[rgba(255,122,0,0.18)] lg:border-[#FF7A00]/30 lg:text-[#FF7A00] flex items-center justify-center shrink-0">
                                   {renderRealWeatherIcon(day.icon, 'w-5 h-5')}
                                 </div>
                                 <div className="min-w-0">
-                                  <p className="text-xs sm:text-sm font-extrabold text-neutral-900 leading-tight">
+                                  <p className="text-xs sm:text-sm font-extrabold text-neutral-900 lg:text-white leading-tight">
                                     {day.dayLabel}
                                   </p>
-                                  <p className="text-[11px] text-neutral-600 truncate">
+                                  <p className="text-[11px] text-neutral-600 lg:text-white/70 truncate">
                                     {day.conditionLabel}
                                   </p>
                                 </div>
@@ -5925,19 +5928,19 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 <span
                                   className={`inline-flex items-center gap-1 text-xs font-bold font-mono-num tabular-nums ${
                                     day.rainProbabilityPct >= 45
-                                      ? 'text-blue-700'
-                                      : 'text-neutral-500'
+                                      ? 'text-blue-700 lg:text-sky-300'
+                                      : 'text-neutral-500 lg:text-white/60'
                                   }`}
                                 >
                                   <Droplets className="w-3.5 h-3.5" />
                                   {day.rainProbabilityPct}%
                                 </span>
                                 <div className="text-right font-mono-num tabular-nums text-xs sm:text-sm min-w-[66px]">
-                                  <span className="font-extrabold text-[#FF6A00]">
+                                  <span className="font-extrabold text-[#FF6A00] lg:text-[#FF7A00]">
                                     {day.tempMaxC}°
                                   </span>
-                                  <span className="text-neutral-400 mx-1">/</span>
-                                  <span className="font-semibold text-neutral-600">
+                                  <span className="text-neutral-400 lg:text-white/40 mx-1">/</span>
+                                  <span className="font-semibold text-neutral-600 lg:text-white/80">
                                     {day.tempMinC}°
                                   </span>
                                 </div>
@@ -5952,11 +5955,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                 {/* 2. Clima Sincronizado na Região da Loja (marcações dos entregadores e lojas) */}
                 <div
-                  className={`rounded-3xl p-5 sm:p-6 border space-y-4 shadow-2xs ${
+                  className={`rounded-3xl lg:rounded-[20px] p-5 sm:p-6 border space-y-4 shadow-2xs lg:backdrop-blur-[14px] lg:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.45)] ${
                     loja.climaDeclarado === 'MAU_TEMPO' ||
                     regionalWeather.totalMauTempoDrivers > 0
-                      ? 'bg-red-50 border-red-300'
-                      : 'bg-white border-[#FFD6BA]'
+                      ? 'bg-red-50 border-red-300 lg:bg-[rgba(80,15,15,0.62)] lg:border-red-400/35'
+                      : 'bg-white border-[#FFD6BA] lg:bg-[rgba(15,15,15,0.55)] lg:border-[rgba(255,255,255,0.18)]'
                   }`}
                 >
                   <div className="flex items-start gap-3">
@@ -5976,10 +5979,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       )}
                     </div>
                     <div className="space-y-1">
-                      <h2 className="text-base sm:text-lg font-extrabold text-neutral-900">
+                      <h2 className="text-base sm:text-lg font-extrabold text-neutral-900 lg:text-white">
                         Clima Sincronizado na Região da Loja
                       </h2>
-                      <p className="text-xs text-neutral-600">
+                      <p className="text-xs text-neutral-600 lg:text-white/75">
                         {loja.climaDeclarado
                           ? `Marcação atual da loja: ${formatClimaDeclaracaoLabel(loja.climaDeclarado)}`
                           : 'Nenhuma marcação de clima registrada no momento.'}
@@ -5988,35 +5991,35 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5">
-                      <p className="text-[11px] text-neutral-500 font-semibold">
+                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] lg:bg-white/8 lg:border-white/15 rounded-2xl p-3.5">
+                      <p className="text-[11px] text-neutral-500 lg:text-white/70 font-semibold">
                         Entregadores · Mau tempo
                       </p>
-                      <p className="text-xl font-extrabold text-red-700 font-mono-num tabular-nums mt-1">
+                      <p className="text-xl font-extrabold text-red-700 lg:text-red-300 font-mono-num tabular-nums mt-1">
                         {regionalWeather.totalMauTempoDrivers}
                       </p>
                     </div>
-                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5">
-                      <p className="text-[11px] text-neutral-500 font-semibold">
+                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] lg:bg-white/8 lg:border-white/15 rounded-2xl p-3.5">
+                      <p className="text-[11px] text-neutral-500 lg:text-white/70 font-semibold">
                         Entregadores · Tempo bom
                       </p>
-                      <p className="text-xl font-extrabold text-emerald-700 font-mono-num tabular-nums mt-1">
+                      <p className="text-xl font-extrabold text-emerald-700 lg:text-emerald-300 font-mono-num tabular-nums mt-1">
                         {regionalWeather.totalTempoBomDrivers}
                       </p>
                     </div>
-                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5">
-                      <p className="text-[11px] text-neutral-500 font-semibold">
+                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] lg:bg-white/8 lg:border-white/15 rounded-2xl p-3.5">
+                      <p className="text-[11px] text-neutral-500 lg:text-white/70 font-semibold">
                         Lojas · Mau tempo
                       </p>
-                      <p className="text-xl font-extrabold text-neutral-900 font-mono-num tabular-nums mt-1">
+                      <p className="text-xl font-extrabold text-neutral-900 lg:text-white font-mono-num tabular-nums mt-1">
                         {regionalWeather.totalMauTempoLojas}
                       </p>
                     </div>
-                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5">
-                      <p className="text-[11px] text-neutral-500 font-semibold">
+                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] lg:bg-white/8 lg:border-white/15 rounded-2xl p-3.5">
+                      <p className="text-[11px] text-neutral-500 lg:text-white/70 font-semibold">
                         Lojas · Tempo bom
                       </p>
-                      <p className="text-xl font-extrabold text-neutral-900 font-mono-num tabular-nums mt-1">
+                      <p className="text-xl font-extrabold text-neutral-900 lg:text-white font-mono-num tabular-nums mt-1">
                         {regionalWeather.totalTempoBomLojas}
                       </p>
                     </div>
@@ -6035,7 +6038,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       Atualizar Clima da Loja
                     </button>
                   ) : (
-                    <p className="text-xs text-neutral-600 bg-[#FFF5EE] border border-[#FFD6BA] rounded-xl px-3.5 py-2.5">
+                    <p className="text-xs text-neutral-600 lg:text-white/85 bg-[#FFF5EE] border border-[#FFD6BA] lg:bg-white/8 lg:border-white/15 rounded-xl px-3.5 py-2.5">
                       Abra a loja para atualizar a marcação de clima sincronizado da região.
                     </p>
                   )}
@@ -6043,17 +6046,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             ) : activeSection === 'horario' ? (
               <form onSubmit={handleSaveHorariosSemana} className="space-y-4">
-                <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xs">
+                <div className="bg-white border-2 border-[#FFD6BA] lg:bg-[rgba(15,15,15,0.55)] lg:backdrop-blur-[14px] lg:border lg:border-[rgba(255,255,255,0.18)] lg:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.45)] rounded-3xl lg:rounded-[20px] p-5 sm:p-6 space-y-5 shadow-2xs">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex items-start gap-3">
-                      <div className="w-11 h-11 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
+                      <div className="w-11 h-11 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] lg:bg-[rgba(255,122,0,0.18)] lg:border-[#FF7A00]/30 lg:text-[#FF7A00] flex items-center justify-center shrink-0">
                         <Clock className="w-5 h-5" />
                       </div>
                       <div>
-                        <h2 className="text-base sm:text-lg font-extrabold text-neutral-900">
+                        <h2 className="text-base sm:text-lg font-extrabold text-neutral-900 lg:text-white">
                           Horário de Funcionamento
                         </h2>
-                        <p className="text-xs text-neutral-600 mt-0.5">
+                        <p className="text-xs text-neutral-600 lg:text-white/75 mt-0.5">
                           Edite o horário de abrir e fechar de cada dia da semana. Fora desse horário, a loja fecha automaticamente.
                         </p>
                       </div>
@@ -6073,7 +6076,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           '6': { ...seg },
                         });
                       }}
-                      className="h-9 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold cursor-pointer transition-colors"
+                      className="h-9 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] lg:bg-white/10 lg:hover:bg-white/20 lg:border-white/20 lg:text-white text-xs font-extrabold cursor-pointer transition-colors"
                     >
                       Copiar Segunda para todos
                     </button>
@@ -6090,14 +6093,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                             cfg.ativo
                               ? isToday
-                                ? 'bg-[#FFF8F3] border-[#FF6A00]/60'
-                                : 'bg-white border-[#FFD6BA]'
-                              : 'bg-neutral-50 border-neutral-200'
+                                ? 'bg-[#FFF8F3] border-[#FF6A00]/60 lg:bg-[rgba(255,122,0,0.14)] lg:border-[#FF7A00]/55'
+                                : 'bg-white border-[#FFD6BA] lg:bg-white/8 lg:border-white/15'
+                              : 'bg-neutral-50 border-neutral-200 lg:bg-black/25 lg:border-white/10'
                           }`}
                         >
                           <div className="flex items-center justify-between sm:justify-start gap-3 min-w-[180px]">
                             <div>
-                              <p className="text-sm font-extrabold text-neutral-900 flex items-center gap-1.5">
+                              <p className="text-sm font-extrabold text-neutral-900 lg:text-white flex items-center gap-1.5">
                                 <span>{dia.label}</span>
                                 {isToday && (
                                   <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[#FF6A00] text-white">
@@ -6105,7 +6108,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                   </span>
                                 )}
                               </p>
-                              <p className="text-[11px] text-neutral-500">
+                              <p className="text-[11px] text-neutral-500 lg:text-white/70">
                                 {cfg.ativo
                                   ? `${cfg.abre} às ${cfg.fecha}`
                                   : 'Fechada neste dia'}
@@ -6126,7 +6129,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               className={`h-9 px-3 rounded-xl text-xs font-extrabold border transition-colors cursor-pointer shrink-0 ${
                                 cfg.ativo
                                   ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700'
-                                  : 'bg-white border-neutral-300 text-neutral-600 hover:bg-neutral-100'
+                                  : 'bg-white border-neutral-300 text-neutral-600 hover:bg-neutral-100 lg:bg-white/10 lg:border-white/25 lg:text-white/80 lg:hover:bg-white/20'
                               }`}
                             >
                               {cfg.ativo ? 'Abre' : 'Fechado'}
@@ -6135,7 +6138,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                           {cfg.ativo && (
                             <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center sm:gap-3">
-                              <label className="flex flex-col gap-1 text-[11px] font-bold text-neutral-600">
+                              <label className="flex flex-col gap-1 text-[11px] font-bold text-neutral-600 lg:text-white/80">
                                 <span>Abre às</span>
                                 <input
                                   type="time"
@@ -6151,11 +6154,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                       },
                                     }));
                                   }}
-                                  className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-extrabold text-neutral-900 font-mono-num focus:outline-none focus:border-[#FF6A00]"
+                                  className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-extrabold text-neutral-900 lg:bg-black/40 lg:border-white/20 lg:text-white lg:[color-scheme:dark] font-mono-num focus:outline-none focus:border-[#FF6A00]"
                                 />
                               </label>
 
-                              <label className="flex flex-col gap-1 text-[11px] font-bold text-neutral-600">
+                              <label className="flex flex-col gap-1 text-[11px] font-bold text-neutral-600 lg:text-white/80">
                                 <span>Fecha às</span>
                                 <input
                                   type="time"
@@ -6171,7 +6174,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                       },
                                     }));
                                   }}
-                                  className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-extrabold text-neutral-900 font-mono-num focus:outline-none focus:border-[#FF6A00]"
+                                  className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-extrabold text-neutral-900 lg:bg-black/40 lg:border-white/20 lg:text-white lg:[color-scheme:dark] font-mono-num focus:outline-none focus:border-[#FF6A00]"
                                 />
                               </label>
                             </div>
@@ -6181,8 +6184,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     })}
                   </div>
 
-                  <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3.5 text-xs text-neutral-700 space-y-1">
-                    <p className="font-extrabold text-[#FF6A00]">
+                  <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] text-neutral-700 lg:bg-white/8 lg:border-white/15 lg:text-white/85 p-3.5 text-xs space-y-1">
+                    <p className="font-extrabold text-[#FF6A00] lg:text-[#FF7A00]">
                       Como funciona o controle automático:
                     </p>
                     <p>
@@ -6200,7 +6203,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     <button
                       type="button"
                       onClick={() => navigateToSection('home')}
-                      className="h-11 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-extrabold cursor-pointer"
+                      className="h-11 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 lg:bg-white/10 lg:hover:bg-white/20 lg:text-white text-xs font-extrabold cursor-pointer"
                     >
                       Voltar
                     </button>
@@ -6788,10 +6791,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 {(
                   [
                     { key: 'perfil' as const, label: 'Perfil', icon: <Store className="w-3.5 h-3.5 shrink-0" /> },
-                    { key: 'logo' as const, label: 'Logo da Loja', icon: <ImageIcon className="w-3.5 h-3.5 shrink-0" /> },
                     { key: 'endereco' as const, label: 'Endereço e Mapa', icon: <MapPin className="w-3.5 h-3.5 shrink-0" /> },
                     { key: 'senha' as const, label: 'Trocar Senha', icon: <KeyRound className="w-3.5 h-3.5 shrink-0" /> },
-                    { key: 'pin' as const, label: 'PIN de Proteção', icon: <Lock className="w-3.5 h-3.5 shrink-0" /> },
                     { key: 'categoria' as const, label: 'Categoria e Limite de Peso', icon: <Scale className="w-3.5 h-3.5 shrink-0" /> },
                   ]
                 ).map((tab) => {
@@ -6847,7 +6848,16 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#FFF0E6] pb-4">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-12 h-12 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLogoFeedback(null);
+                      setShowLogoEditorModal(true);
+                    }}
+                    title="Clique para trocar a logo da loja"
+                    aria-label="Trocar logo da loja"
+                    className="w-12 h-12 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] hover:border-[#FF6A00] hover:ring-2 hover:ring-[#FF6A00]/20 text-[#FF6A00] flex items-center justify-center shrink-0 overflow-hidden cursor-pointer transition-all"
+                  >
                     {isSafeImageSrc(loja.imagemUrl) ? (
                       <img
                         src={loja.imagemUrl}
@@ -6857,12 +6867,25 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     ) : (
                       <Store className="w-6 h-6" />
                     )}
-                  </div>
+                  </button>
                   <div className="min-w-0">
-                    <h2 className="text-lg font-extrabold text-neutral-900 truncate">
-                      Perfil da Loja · {loja.nome}
-                    </h2>
-                    <p className="text-xs text-neutral-500 truncate">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg font-extrabold text-neutral-900 truncate">
+                        Perfil da Loja · {loja.nome}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLogoFeedback(null);
+                          setShowLogoEditorModal(true);
+                        }}
+                        className="h-7 px-2.5 rounded-lg bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                      >
+                        <Camera className="w-3 h-3 shrink-0" />
+                        Trocar logo
+                      </button>
+                    </div>
+                    <p className="text-xs text-neutral-500 truncate mt-0.5">
                       {loja.categoria}
                       {loja.categoria === 'Outro' && loja.categoriaOutro
                         ? ` (${loja.categoriaOutro})`
@@ -6930,107 +6953,141 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </>
             )}
 
-            {/* Logo da Loja (compacta: quadradinho pequeno + 2 botões pequenos lado a lado) */}
-            {perfilTab === 'logo' && (
-            <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-4 sm:p-5 space-y-3 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-14 h-14 rounded-xl border-2 border-[#FFD6BA] bg-[#FFF8F3] overflow-hidden flex items-center justify-center shrink-0 shadow-xs">
-                    {isSafeImageSrc(logoDraft) ? (
-                      <img
-                        src={logoDraft}
-                        alt={`Prévia logo ${loja.nome}`}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <Store className="w-6 h-6 text-[#FF6A00]" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
-                      Logo da Loja
-                    </h3>
-                    <p className="text-xs text-neutral-500 mt-0.5">
-                      PNG, JPG ou WEBP com ajuste de corte.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {isNativeCameraAvailable() ? (
-                    <button
-                      type="button"
-                      disabled={logoValidating || logoSaving}
-                      onClick={async () => {
-                        try {
-                          const dataUrl = await captureNativePhoto({
-                            source: 'prompt',
-                            direction: 'rear',
-                            maxWidth: 720,
-                          });
-                          if (dataUrl) {
-                            await validateAndStageStoreLogo(dataUrl);
-                          }
-                        } catch (err) {
-                          setLogoFeedback({
-                            type: 'err',
-                            text:
-                              err instanceof Error
-                                ? err.message
-                                : 'Não foi possível abrir a câmera ou galeria.',
-                          });
-                        }
-                      }}
-                      className="h-9 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-60"
-                    >
-                      <Camera className="w-3.5 h-3.5 shrink-0" />
-                      <span>Escolher e cortar novo logo</span>
-                    </button>
-                  ) : (
-                    <label className="h-9 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors">
-                      <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-                      <span>Escolher e cortar novo logo</span>
-                      <input
-                        type="file"
-                        disabled={logoValidating || logoSaving}
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={(e) => void handleSelectStoreLogoFile(e)}
-                        className="hidden"
-                      />
-                    </label>
-                  )}
-                  <button
-                    type="button"
-                    disabled={
-                      busy ||
-                      logoSaving ||
-                      logoValidating ||
-                      !onUpdateLojaConfig ||
-                      !logoDraft.trim() ||
-                      logoDraft.trim() === (loja.imagemUrl || '').trim()
-                    }
-                    onClick={() => void handleSaveStoreLogo()}
-                    className="h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs cursor-pointer transition-colors"
-                  >
-                    <Check className="w-3.5 h-3.5 shrink-0" />
-                    {logoSaving ? 'Salvando...' : 'Salvar Novo Logo'}
-                  </button>
-                </div>
-              </div>
-
-              {logoFeedback && (
-                <p
-                  className={`text-xs font-bold px-3 py-2 rounded-xl border leading-relaxed ${
-                    logoFeedback.type === 'ok'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                      : 'bg-red-50 border-red-300 text-red-700'
-                  }`}
+            {/* Modal de Trocar Logo (abre ao clicar na logo ou no botão pequeno "Trocar logo" no Perfil) */}
+            {showLogoEditorModal &&
+              typeof document !== 'undefined' &&
+              createPortal(
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Trocar logo da loja"
+                  onClick={() => {
+                    if (!logoSaving) setShowLogoEditorModal(false);
+                  }}
+                  className="fixed inset-0 z-[1200] bg-black/65 backdrop-blur-[8px] flex items-center justify-center p-4"
                 >
-                  {logoFeedback.text}
-                </p>
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-full max-w-md bg-white border-2 border-[#FFD6BA] rounded-3xl shadow-2xl overflow-hidden"
+                  >
+                    <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Camera className="w-5 h-5 shrink-0" />
+                        <h3 className="text-base font-extrabold truncate">
+                          Logo da Loja
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={logoSaving}
+                        onClick={() => setShowLogoEditorModal(false)}
+                        aria-label="Fechar"
+                        className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer disabled:opacity-50"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="p-5 space-y-4">
+                      <div className="flex items-center gap-4">
+                        <div className="w-20 h-20 rounded-2xl border-2 border-[#FFD6BA] bg-[#FFF8F3] overflow-hidden flex items-center justify-center shrink-0 shadow-xs">
+                          {isSafeImageSrc(logoDraft) ? (
+                            <img
+                              src={logoDraft}
+                              alt={`Prévia logo ${loja.nome}`}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Store className="w-8 h-8 text-[#FF6A00]" />
+                          )}
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <p className="text-sm font-extrabold text-neutral-900 truncate">
+                            {loja.nome}
+                          </p>
+                          <p className="text-xs text-neutral-500 leading-relaxed">
+                            Escolha uma imagem PNG, JPG ou WEBP para cortar e salvar.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isNativeCameraAvailable() ? (
+                          <button
+                            type="button"
+                            disabled={logoValidating || logoSaving}
+                            onClick={async () => {
+                              try {
+                                const dataUrl = await captureNativePhoto({
+                                  source: 'prompt',
+                                  direction: 'rear',
+                                  maxWidth: 720,
+                                });
+                                if (dataUrl) {
+                                  await validateAndStageStoreLogo(dataUrl);
+                                }
+                              } catch (err) {
+                                setLogoFeedback({
+                                  type: 'err',
+                                  text:
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Não foi possível abrir a câmera ou galeria.',
+                                });
+                              }
+                            }}
+                            className="flex-1 h-10 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-60"
+                          >
+                            <Camera className="w-3.5 h-3.5 shrink-0" />
+                            <span>Escolher e cortar novo logo</span>
+                          </button>
+                        ) : (
+                          <label className="flex-1 h-10 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors">
+                            <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span>Escolher e cortar novo logo</span>
+                            <input
+                              type="file"
+                              disabled={logoValidating || logoSaving}
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={(e) => void handleSelectStoreLogoFile(e)}
+                              className="hidden"
+                            />
+                          </label>
+                        )}
+                        <button
+                          type="button"
+                          disabled={
+                            busy ||
+                            logoSaving ||
+                            logoValidating ||
+                            !onUpdateLojaConfig ||
+                            !logoDraft.trim() ||
+                            logoDraft.trim() === (loja.imagemUrl || '').trim()
+                          }
+                          onClick={() => void handleSaveStoreLogo()}
+                          className="h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-xs cursor-pointer transition-colors"
+                        >
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                          {logoSaving ? 'Salvando...' : 'Salvar Novo Logo'}
+                        </button>
+                      </div>
+
+                      {logoFeedback && (
+                        <p
+                          className={`text-xs font-bold px-3 py-2 rounded-xl border leading-relaxed ${
+                            logoFeedback.type === 'ok'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                              : 'bg-red-50 border-red-300 text-red-700'
+                          }`}
+                        >
+                          {logoFeedback.text}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>,
+                document.body
               )}
-            </div>
-            )}
 
             {/* Endereço e Localização da Loja no Mapa */}
             {perfilTab === 'endereco' && (
@@ -7150,8 +7207,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </div>
             )}
 
-            {/* Trocar Senha de Acesso */}
+            {/* Trocar Senha de Acesso + PIN de Proteção (um embaixo do outro) */}
             {perfilTab === 'senha' && (
+              <div className="space-y-4">
             <form
               onSubmit={(e) => void handleChangeStorePassword(e)}
               className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-3.5 shadow-sm"
@@ -7234,10 +7292,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   {pwdSaving ? 'Atualizando senha...' : 'Atualizar Senha'}
                 </button>
             </form>
-            )}
 
-            {/* PIN de 4 dígitos da Loja (proteção de Cardápio, Horário, Perfil, Minhas Lojas e Financeiro) */}
-            {perfilTab === 'pin' && (
+            {/* PIN de 4 dígitos da Loja (embaixo de Trocar Senha) */}
             <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#FFF0E6] pb-3">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -7291,6 +7347,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </div>
             </div>
+              </div>
             )}
 
             {/* Controle de Peso por Categoria & Tipo de Entregador */}
