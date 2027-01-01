@@ -1157,6 +1157,31 @@ service cloud.firestore {
         isOptStrLen(data, 'lastVerifiedAt', 64);
     }
 
+    function isValidLojaColaboradorUserPin(data) {
+      return data.keys().hasAll(['colabId', 'lojaId', 'pinHash', 'pinSalt']) &&
+        data.keys().hasOnly([
+          'colabId',
+          'lojaId',
+          'pinHash',
+          'pinSalt',
+          'failedAttempts',
+          'lockedUntil',
+          'createdAt',
+          'updatedAt',
+          'lastVerifiedAt'
+        ]) &&
+        isStrLen(data.colabId, 1, 128) &&
+        data.lojaId is int &&
+        data.lojaId > 0 &&
+        isStrLen(data.pinHash, 16, 256) &&
+        isStrLen(data.pinSalt, 16, 128) &&
+        isOptNumber(data, 'failedAttempts') &&
+        isOptStrLen(data, 'lockedUntil', 64) &&
+        isOptStrLen(data, 'createdAt', 64) &&
+        isOptStrLen(data, 'updatedAt', 64) &&
+        isOptStrLen(data, 'lastVerifiedAt', 64);
+    }
+
     function isValidLojaHistorico(data) {
       return data.keys().hasAll([
           'id',
@@ -1186,7 +1211,7 @@ service cloud.firestore {
         isStrLen(data.id, 1, 128) &&
         data.lojaId is int &&
         data.lojaId > 0 &&
-        data.actorTipo in ['DONO', 'COLABORADOR'] &&
+        data.actorTipo in ['DONO', 'LOJA', 'ADM', 'COLABORADOR'] &&
         isStrLen(data.actorNome, 1, 160) &&
         isOptStrLen(data, 'actorUsername', 60) &&
         isStrLen(data.acao, 1, 60) &&
@@ -2215,6 +2240,42 @@ service cloud.firestore {
       allow delete: if isValidId(lojaId) && isSignedIn() && (
         isAdmin() ||
         isLojaIdOwnerByString(lojaId)
+      );
+    }
+
+    match /loja_colaborador_user_pins/{colabId} {
+      allow get: if isValidId(colabId) && isSignedIn() && (
+        isAdmin() ||
+        ('lojaId' in existing() && isLojaOwnedByCallerId(existing().lojaId)) ||
+        (
+          'lojaId' in existing() &&
+          isActiveLojaColaboradorOf(existing().lojaId) &&
+          get(/databases/$(database)/documents/loja_colaborador_auth/$(request.auth.uid)).data.colabId == colabId
+        )
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        ('lojaId' in existing() && isLojaOwnedByCallerId(existing().lojaId))
+      );
+      allow create: if isValidId(colabId) && isSignedIn() && isValidLojaColaboradorUserPin(incoming()) &&
+        incoming().colabId == colabId && (
+          isAdmin() ||
+          isLojaOwnedByCallerId(incoming().lojaId)
+        );
+      allow update: if isValidId(colabId) && isSignedIn() && isValidLojaColaboradorUserPin(incoming()) &&
+        incoming().colabId == colabId &&
+        incoming().lojaId == existing().lojaId && (
+          isAdmin() ||
+          isLojaOwnedByCallerId(existing().lojaId) ||
+          (
+            isActiveLojaColaboradorOf(existing().lojaId) &&
+            get(/databases/$(database)/documents/loja_colaborador_auth/$(request.auth.uid)).data.colabId == colabId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['failedAttempts', 'lockedUntil', 'lastVerifiedAt'])
+          )
+        );
+      allow delete: if isValidId(colabId) && isSignedIn() && (
+        isAdmin() ||
+        ('lojaId' in existing() && isLojaOwnedByCallerId(existing().lojaId))
       );
     }
 

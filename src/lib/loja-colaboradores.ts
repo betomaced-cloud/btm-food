@@ -37,6 +37,8 @@ export const COLAB_USERNAME_CHARS_MSG =
   'Use apenas letras minúsculas, números, ponto e underline.';
 export const COLAB_PIN_NOT_CONFIGURED_MSG =
   'O dono da loja ainda não criou um PIN de colaborador. Peça para ele configurar em Perfil → Colaboradores.';
+export const COLAB_USER_PIN_NOT_CONFIGURED_MSG =
+  'Seu PIN individual ainda não foi cadastrado pelo dono da loja. Peça para ele cadastrar em Perfil → Colaboradores.';
 
 export interface LojaColaboradorRecord {
   id: string;
@@ -88,7 +90,7 @@ export interface LojaColaboradorPinVerifyResult {
 export interface LojaHistoricoEntry {
   id: string;
   lojaId: number;
-  actorTipo: 'DONO' | 'COLABORADOR';
+  actorTipo: 'DONO' | 'LOJA' | 'ADM' | 'COLABORADOR';
   actorNome: string;
   actorUsername?: string;
   acao: string;
@@ -100,7 +102,7 @@ export interface LojaHistoricoEntry {
 }
 
 export interface LojaActorIdentity {
-  tipo: 'DONO' | 'COLABORADOR';
+  tipo: 'DONO' | 'LOJA' | 'ADM' | 'COLABORADOR';
   nome: string;
   username?: string;
 }
@@ -159,6 +161,33 @@ export function validateLojaColaboradorUsername(raw: string): {
     };
   }
   return { valid: true, username: rawStr, error: null };
+}
+
+export function validateLojaColaboradorPassword(raw: string): {
+  valid: boolean;
+  hasMinLength: boolean;
+  hasLetter: boolean;
+  hasNumber: boolean;
+  missing: string[];
+  error: string | null;
+} {
+  const value = String(raw ?? '');
+  const hasMinLength = value.length >= 8;
+  const hasLetter = /[a-zA-Z]/.test(value);
+  const hasNumber = /\d/.test(value);
+  const missing: string[] = [];
+  if (!hasMinLength) missing.push('mínimo 8 caracteres');
+  if (!hasLetter) missing.push('pelo menos 1 letra');
+  if (!hasNumber) missing.push('pelo menos 1 número');
+  const valid = hasMinLength && hasLetter && hasNumber;
+  return {
+    valid,
+    hasMinLength,
+    hasLetter,
+    hasNumber,
+    missing,
+    error: valid ? null : `Falta: ${missing.join(', ')}.`,
+  };
 }
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -286,17 +315,25 @@ export async function appendLojaHistorico(params: {
 }): Promise<void> {
   const cleanLojaId = Number(params.lojaId);
   if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) return;
-  const actorLabel =
-    params.actor.tipo === 'COLABORADOR'
-      ? `${params.actor.nome.trim() || 'Colaborador'} (colaborador)`
-      : 'Dono';
+  const isColab = params.actor.tipo === 'COLABORADOR';
+  const isAdm = params.actor.tipo === 'ADM';
+  const normalizedTipo: LojaHistoricoEntry['actorTipo'] = isColab
+    ? 'COLABORADOR'
+    : isAdm
+    ? 'ADM'
+    : 'LOJA';
+  const actorLabel = isColab
+    ? params.actor.nome.trim() || 'Colaborador'
+    : isAdm
+    ? 'ADM'
+    : 'Loja';
   const { iso, ms, horaLabel, dataLabel } = getNowFormatted();
   const entryId = `h_${cleanLojaId}_${ms}_${generateRandomHex(4)}`;
   const fullDesc = `${horaLabel} - ${actorLabel} ${params.descricao.trim()}`;
   const payload: LojaHistoricoEntry = {
     id: entryId,
     lojaId: cleanLojaId,
-    actorTipo: params.actor.tipo,
+    actorTipo: normalizedTipo,
     actorNome: actorLabel,
     ...(params.actor.username ? { actorUsername: params.actor.username } : {}),
     acao: params.acao.trim().slice(0, 60),
@@ -406,8 +443,12 @@ export async function createLojaColaborador(params: {
     throw new Error(userCheck.error || 'Nome de usuário inválido.');
   }
   const cleanPassword = String(params.password ?? '');
-  if (cleanPassword.length < 6) {
-    throw new Error('A senha do colaborador deve ter pelo menos 6 caracteres.');
+  const passwordCheck = validateLojaColaboradorPassword(cleanPassword);
+  if (!passwordCheck.valid) {
+    throw new Error(
+      passwordCheck.error ||
+        'A senha do colaborador precisa ter pelo menos 8 caracteres, com letra e número.'
+    );
   }
   const avail = await checkLojaColaboradorUsernameAvailable(userCheck.username);
   if (!avail.available) {
@@ -484,8 +525,12 @@ export async function changeLojaColaboradorPassword(params: {
   newPassword: string;
 }): Promise<LojaColaboradorPublic> {
   const cleanPassword = String(params.newPassword ?? '');
-  if (cleanPassword.length < 6) {
-    throw new Error('A nova senha deve ter pelo menos 6 caracteres.');
+  const passwordCheck = validateLojaColaboradorPassword(cleanPassword);
+  if (!passwordCheck.valid) {
+    throw new Error(
+      passwordCheck.error ||
+        'A nova senha precisa ter pelo menos 8 caracteres, com letra e número.'
+    );
   }
 
   const nextAuthEmail = buildColabAuthEmail(params.colab.username);
@@ -583,6 +628,7 @@ export async function deleteLojaColaborador(params: {
   const batch = writeBatch(db);
   batch.delete(doc(db, 'loja_colaboradores', params.colab.id));
   batch.delete(doc(db, 'loja_colaborador_usernames', params.colab.username));
+  batch.delete(doc(db, 'loja_colaborador_user_pins', params.colab.id));
   if (params.colab.authUid) {
     batch.delete(doc(db, 'loja_colaborador_auth', params.colab.authUid));
   }
@@ -870,6 +916,250 @@ export async function verifyLojaColaboradorPin(
 
   const currentAttempts =
     prevLockedUntilIso && Number.isFinite(prevLockedUntilMs) && prevLockedUntilMs <= nowMs
+      ? 0
+      : Number(data.failedAttempts ?? 0);
+  const nextAttempts = currentAttempts + 1;
+  const shouldLock = nextAttempts >= LOJA_COLAB_PIN_MAX_ATTEMPTS;
+  const lockedUntil = shouldLock
+    ? new Date(nowMs + LOJA_COLAB_PIN_LOCKOUT_MS).toISOString()
+    : null;
+
+  await updateDoc(pinRef, {
+    failedAttempts: nextAttempts,
+    lockedUntil,
+  }).catch(() => {});
+
+  return {
+    ok: false,
+    verified: false,
+    locked: shouldLock,
+    lockedUntil,
+    remainingLockMs: shouldLock ? LOJA_COLAB_PIN_LOCKOUT_MS : 0,
+    attemptsLeft: Math.max(0, LOJA_COLAB_PIN_MAX_ATTEMPTS - nextAttempts),
+    error: shouldLock
+      ? 'PIN incorreto 3 vezes. Bloqueado por 10 minutos.'
+      : 'PIN incorreto, tente novamente',
+  };
+}
+
+export async function getLojaColaboradoresPinMap(
+  lojaId: number
+): Promise<Record<string, boolean>> {
+  const cleanLojaId = Number(lojaId);
+  if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) return {};
+  const snap = await getDocs(
+    query(
+      collection(db, 'loja_colaborador_user_pins'),
+      where('lojaId', '==', cleanLojaId),
+      limit(100)
+    )
+  );
+  const map: Record<string, boolean> = {};
+  for (const d of snap.docs) {
+    const data = d.data() as {
+      colabId?: string;
+      pinHash?: string;
+      pinSalt?: string;
+    };
+    const key = String(data.colabId || d.id);
+    map[key] = Boolean(data.pinHash && data.pinSalt);
+  }
+  return map;
+}
+
+export async function getLojaColaboradorUserPinStatus(
+  colabId: string
+): Promise<LojaColaboradorPinStatus> {
+  const cleanId = String(colabId ?? '').trim();
+  if (!cleanId) {
+    return {
+      hasPin: false,
+      failedAttempts: 0,
+      locked: false,
+      lockedUntil: null,
+      remainingLockMs: 0,
+    };
+  }
+  const snap = await getDoc(doc(db, 'loja_colaborador_user_pins', cleanId));
+  if (!snap.exists()) {
+    return {
+      hasPin: false,
+      failedAttempts: 0,
+      locked: false,
+      lockedUntil: null,
+      remainingLockMs: 0,
+    };
+  }
+  const data = snap.data() as {
+    pinHash?: string;
+    pinSalt?: string;
+    failedAttempts?: number;
+    lockedUntil?: string | null;
+  };
+  const hasPin = Boolean(data.pinHash && data.pinSalt);
+  const nowMs = Date.now();
+  const lockedUntilIso = data.lockedUntil ? String(data.lockedUntil) : null;
+  const lockedUntilMs = lockedUntilIso ? Date.parse(lockedUntilIso) : NaN;
+  const isLocked = Number.isFinite(lockedUntilMs) && lockedUntilMs > nowMs;
+  const remainingLockMs = isLocked ? Math.max(0, lockedUntilMs - nowMs) : 0;
+  const failedAttempts = isLocked
+    ? Math.max(LOJA_COLAB_PIN_MAX_ATTEMPTS, Number(data.failedAttempts ?? 3))
+    : lockedUntilIso && Number.isFinite(lockedUntilMs) && lockedUntilMs <= nowMs
+    ? 0
+    : Math.max(0, Number(data.failedAttempts ?? 0));
+  return {
+    hasPin,
+    failedAttempts,
+    locked: isLocked,
+    lockedUntil: isLocked ? lockedUntilIso : null,
+    remainingLockMs,
+  };
+}
+
+export async function saveLojaColaboradorUserPin(params: {
+  lojaId: number;
+  colab: LojaColaboradorPublic;
+  rawPin: string;
+  isUpdate?: boolean;
+}): Promise<void> {
+  const pin = String(params.rawPin ?? '').replace(/\D/g, '').trim();
+  if (!/^\d{4}$/.test(pin)) {
+    throw new Error('Informe um PIN com exatamente 4 números.');
+  }
+
+  // Garante que o PIN do colaborador é diferente do PIN do dono
+  try {
+    const ownerPinSnap = await getDoc(
+      doc(db, 'loja_pins', String(params.lojaId))
+    );
+    if (ownerPinSnap.exists()) {
+      const ownerPinHash = String(
+        (ownerPinSnap.data() as { pinHash?: string }).pinHash ?? ''
+      ).trim();
+      if (ownerPinHash) {
+        const candidateOwnerHash = await hashPasswordForHistory(
+          `loja-panel-pin:${params.lojaId}`,
+          pin
+        );
+        if (constantTimeEqual(candidateOwnerHash, ownerPinHash)) {
+          throw new Error(
+            'O PIN do colaborador precisa ser diferente do PIN do dono.'
+          );
+        }
+      }
+    }
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      err.message.includes('diferente do PIN do dono')
+    ) {
+      throw err;
+    }
+  }
+
+  const saltHex = generateRandomHex(16);
+  const pinHash = await hashColabSecret(pin, saltHex);
+  const nowIso = new Date().toISOString();
+  await setDoc(doc(db, 'loja_colaborador_user_pins', params.colab.id), {
+    colabId: params.colab.id,
+    lojaId: Number(params.lojaId),
+    pinHash,
+    pinSalt: saltHex,
+    failedAttempts: 0,
+    lockedUntil: null,
+    updatedAt: nowIso,
+    createdAt: nowIso,
+  });
+
+  await appendLojaHistorico({
+    lojaId: params.lojaId,
+    actor: { tipo: 'LOJA', nome: 'Loja' },
+    acao: 'PIN_COLABORADOR',
+    descricao: params.isUpdate
+      ? `trocou o PIN do colaborador ${params.colab.nome}`
+      : `cadastrou o PIN do colaborador ${params.colab.nome}`,
+  });
+}
+
+export async function verifyLojaColaboradorUserPin(
+  colabId: string,
+  rawPin: string
+): Promise<LojaColaboradorPinVerifyResult> {
+  const cleanId = String(colabId ?? '').trim();
+  if (!cleanId) {
+    return {
+      ok: false,
+      verified: false,
+      hasPin: false,
+      error: COLAB_USER_PIN_NOT_CONFIGURED_MSG,
+    };
+  }
+  const pinRef = doc(db, 'loja_colaborador_user_pins', cleanId);
+  const snap = await getDoc(pinRef);
+  if (!snap.exists()) {
+    return {
+      ok: false,
+      verified: false,
+      hasPin: false,
+      error: COLAB_USER_PIN_NOT_CONFIGURED_MSG,
+    };
+  }
+  const data = snap.data() as {
+    pinHash?: string;
+    pinSalt?: string;
+    failedAttempts?: number;
+    lockedUntil?: string | null;
+  };
+  if (!data.pinHash || !data.pinSalt) {
+    return {
+      ok: false,
+      verified: false,
+      hasPin: false,
+      error: COLAB_USER_PIN_NOT_CONFIGURED_MSG,
+    };
+  }
+
+  const nowMs = Date.now();
+  const prevLockedUntilIso = data.lockedUntil ? String(data.lockedUntil) : null;
+  const prevLockedUntilMs = prevLockedUntilIso
+    ? Date.parse(prevLockedUntilIso)
+    : NaN;
+  if (Number.isFinite(prevLockedUntilMs) && prevLockedUntilMs > nowMs) {
+    return {
+      ok: false,
+      verified: false,
+      locked: true,
+      lockedUntil: prevLockedUntilIso,
+      remainingLockMs: Math.max(0, prevLockedUntilMs - nowMs),
+      attemptsLeft: 0,
+      error: 'PIN bloqueado temporariamente. Tente novamente mais tarde.',
+    };
+  }
+
+  const pin = String(rawPin ?? '').replace(/\D/g, '').trim();
+  const matched =
+    /^\d{4}$/.test(pin) &&
+    (await verifyColabSecret(pin, data.pinSalt, data.pinHash));
+
+  if (matched) {
+    await updateDoc(pinRef, {
+      failedAttempts: 0,
+      lockedUntil: null,
+      lastVerifiedAt: new Date().toISOString(),
+    }).catch(() => {});
+    return {
+      ok: true,
+      verified: true,
+      locked: false,
+      lockedUntil: null,
+      remainingLockMs: 0,
+    };
+  }
+
+  const currentAttempts =
+    prevLockedUntilIso &&
+    Number.isFinite(prevLockedUntilMs) &&
+    prevLockedUntilMs <= nowMs
       ? 0
       : Number(data.failedAttempts ?? 0);
   const nextAttempts = currentAttempts + 1;

@@ -1,4 +1,4 @@
-import { dn as Capacitor, fn as CapacitorException, mn as registerPlugin, pn as WebPlugin } from "./vite-entry-eeTdU8IQ.js";
+import { gn as registerPlugin, hn as WebPlugin, mn as CapacitorException, pn as Capacitor } from "./vite-entry-rywwA3-E.js";
 // node_modules/@capacitor/camera/dist/esm/definitions.js
 /**
 * @deprecated This enum is only meant to be used for deprecated `getPhoto` method.

@@ -50,7 +50,6 @@ import {
   QrCode,
   RefreshCw,
   RotateCcw,
-  Scale,
   Search,
   ShieldCheck,
   ShoppingBag,
@@ -208,9 +207,9 @@ import { LojaColaboradoresPanel } from './LojaColaboradoresPanel.tsx';
 import { LojaHistoricoPanel } from './LojaHistoricoPanel.tsx';
 import {
   appendLojaHistorico,
-  COLAB_PIN_NOT_CONFIGURED_MSG,
-  getLojaColaboradorPinStatus,
-  verifyLojaColaboradorPin,
+  COLAB_USER_PIN_NOT_CONFIGURED_MSG,
+  getLojaColaboradorUserPinStatus,
+  verifyLojaColaboradorUserPin,
   type LojaActorIdentity,
 } from '../lib/loja-colaboradores.ts';
 
@@ -436,7 +435,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   onDeleteNotification,
   onDeleteAllNotifications,
   isLojaColaborador = false,
-  colaboradorId: _colaboradorId,
+  colaboradorId,
   colaboradorNome,
   colaboradorUsername,
 }) => {
@@ -576,7 +575,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [selectedCardapioCategoryKey, setSelectedCardapioCategoryKey] =
     useState<string>('');
   const [perfilTab, setPerfilTab] = useState<
-    'perfil' | 'endereco' | 'senha' | 'categoria' | 'colaboradores' | 'historico'
+    'perfil' | 'endereco' | 'senha' | 'colaboradores' | 'historico'
   >('perfil');
   const [showLogoEditorModal, setShowLogoEditorModal] = useState(false);
   const [pcSidebarCollapsed, setPcSidebarCollapsed] = useState(true);
@@ -652,8 +651,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             username: colaboradorUsername?.trim() || undefined,
           }
         : {
-            tipo: 'DONO',
-            nome: 'Dono',
+            tipo: 'LOJA',
+            nome: 'Loja',
           },
     [isLojaColaborador, colaboradorNome, colaboradorUsername]
   );
@@ -964,10 +963,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     async (targetLabel: string, afterUnlock: () => void) => {
       if (!loja?.id) return;
       if (isLojaColaborador) {
+        if (!colaboradorId) {
+          onNotify?.('err', COLAB_USER_PIN_NOT_CONFIGURED_MSG);
+          return;
+        }
         try {
-          const status = await getLojaColaboradorPinStatus(loja.id);
+          const status = await getLojaColaboradorUserPinStatus(colaboradorId);
           if (!status.hasPin) {
-            onNotify?.('err', COLAB_PIN_NOT_CONFIGURED_MSG);
+            onNotify?.('err', COLAB_USER_PIN_NOT_CONFIGURED_MSG);
             return;
           }
           setStorePanelPinLockedUntil(status.locked ? status.lockedUntil : null);
@@ -978,7 +981,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             afterUnlock,
           });
         } catch {
-          onNotify?.('err', COLAB_PIN_NOT_CONFIGURED_MSG);
+          onNotify?.('err', COLAB_USER_PIN_NOT_CONFIGURED_MSG);
         }
         return;
       }
@@ -990,7 +993,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         afterUnlock,
       });
     },
-    [isLojaColaborador, loadStorePanelPinStatus, loja?.id, onNotify]
+    [colaboradorId, isLojaColaborador, loadStorePanelPinStatus, loja?.id, onNotify]
   );
 
   const requestProtectedSection = useCallback(
@@ -4559,7 +4562,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         <div
           onMouseEnter={openPcSidebar}
           onMouseLeave={scheduleClosePcSidebar}
-          className="hidden lg:block fixed top-0 left-0 bottom-0 w-3.5 z-40"
+          className="hidden lg:block fixed top-0 left-0 bottom-0 w-5 z-40"
         >
           <button
             ref={pcReopenBtnRef}
@@ -4569,9 +4572,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             onClick={openPcSidebar}
             aria-label="Abrir menu lateral"
             title="Passe o mouse na borda esquerda para abrir o menu"
-            className="absolute top-1/2 -translate-y-1/2 left-0 w-4 h-12 bg-transparent border-0 p-0 inline-flex items-center justify-center text-white/55 hover:text-white/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)] transition-colors cursor-pointer"
+            className="absolute top-1/2 -translate-y-1/2 left-0 w-7 h-20 bg-transparent border-0 p-0 inline-flex items-center justify-center text-white/65 hover:text-white/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] transition-colors cursor-pointer"
           >
-            <MoreVertical className="w-4 h-4 stroke-[2.25]" />
+            <svg
+              width="14"
+              height="38"
+              viewBox="0 0 14 38"
+              fill="currentColor"
+              aria-hidden="true"
+              className="pointer-events-none"
+            >
+              <circle cx="6" cy="7" r="3" />
+              <circle cx="6" cy="19" r="3" />
+              <circle cx="6" cy="31" r="3" />
+            </svg>
           </button>
         </div>
       )}
@@ -5788,7 +5802,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 className="flex-1 flex flex-col justify-center py-6 max-w-[740px] drop-shadow-[0_4px_18px_rgba(0,0,0,0.55)]"
               >
                 <h2 className="text-4xl xl:text-[50px] font-black text-white tracking-[-0.02em] leading-[1.08] [text-wrap:balance]">
-                  Bom trabalho hoje, {loja.nome}
+                  Bom trabalho hoje,{' '}
+                  {isLojaColaborador
+                    ? colaboradorNome?.trim() ||
+                      colaboradorUsername?.trim() ||
+                      loja.nome
+                    : loja.nome}
                 </h2>
                 <p className="text-sm xl:text-[15px] font-medium text-white/70 leading-relaxed tracking-wide mt-4 max-w-[540px]">
                   Acompanhe seus pedidos, atualize o cardápio e gerencie sua loja pelo menu à esquerda.
@@ -7062,7 +7081,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     { key: 'perfil' as const, label: 'Perfil', icon: <Store className="w-3.5 h-3.5 shrink-0" /> },
                     { key: 'endereco' as const, label: 'Endereço e Mapa', icon: <MapPin className="w-3.5 h-3.5 shrink-0" /> },
                     { key: 'senha' as const, label: 'Trocar Senha', icon: <KeyRound className="w-3.5 h-3.5 shrink-0" /> },
-                    { key: 'categoria' as const, label: 'Categoria e Limite de Peso', icon: <Scale className="w-3.5 h-3.5 shrink-0" /> },
                     { key: 'colaboradores' as const, label: 'Colaboradores', icon: <Users className="w-3.5 h-3.5 shrink-0" /> },
                     { key: 'historico' as const, label: 'Histórico', icon: <History className="w-3.5 h-3.5 shrink-0" /> },
                   ]
@@ -7619,134 +7637,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             </div>
               </div>
-            )}
-
-            {/* Controle de Peso por Categoria & Tipo de Entregador */}
-            {perfilTab === 'categoria' && (
-            <form
-              onSubmit={handleSaveLojaPesoConfig}
-              className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#FFF0E6] pb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
-                    <Scale className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-extrabold text-neutral-900">
-                      Categoria &amp; Limite de Peso
-                    </h3>
-                    <p className="text-xs text-neutral-500">
-                      Todas as entregas são feitas pelos entregadores do BTMFood.
-                    </p>
-                  </div>
-                </div>
-                <span
-                  className={`text-xs font-extrabold px-3 py-1 rounded-xl ${
-                    !isSupermercadoCategory(
-                      configCategoria,
-                      weightRestrictedCats
-                    )
-                      ? 'bg-neutral-100 text-neutral-700'
-                      : 'bg-[#FFF0E6] text-[#FF6A00]'
-                  }`}
-                >
-                  {!isSupermercadoCategory(
-                    configCategoria,
-                    weightRestrictedCats
-                  )
-                    ? 'Sem limite de peso'
-                    : `Entregador BTMFood · Limite ${maxSupermarketKg} kg`}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                    Categoria do Estabelecimento
-                  </label>
-                  <select
-                    value={configCategoria}
-                    onChange={(e) => setConfigCategoria(e.target.value)}
-                    className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-medium focus:outline-none focus:border-[#FF6A00]"
-                  >
-                    {STORE_CATEGORY_PRESETS.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                    Entregador Padrão
-                  </label>
-                  <div className="min-h-[44px] py-2 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-[#CC4E00] text-xs font-extrabold flex items-center justify-center text-center">
-                    Entregadores do App (BTMFood)
-                  </div>
-                </div>
-              </div>
-
-              {!isSupermercadoCategory(
-                configCategoria,
-                weightRestrictedCats
-              ) ? (
-                <div className="bg-neutral-50 border border-neutral-200 rounded-2xl p-3.5 text-xs text-neutral-700">
-                  {configIsFarmacia ? (
-                    <>
-                      <strong>Farmácia:</strong> sem limite de peso por pedido e
-                      com a regra de segurança ativa — o entregador informa a{' '}
-                      <strong>senha de confirmação</strong> ao cliente para
-                      liberar/receber o pedido.
-                    </>
-                  ) : (
-                    <>
-                      <strong>Delivery:</strong> sem limite de peso por pedido.
-                      As categorias dos produtos do seu cardápio (Marmitas,
-                      Bebidas, Sobremesas, etc.) são criadas e escolhidas no{' '}
-                      <strong>Cardápio / Produtos</strong>.
-                    </>
-                  )}
-                </div>
-              ) : (
-                <div className="bg-[#FFF0E6] border-2 border-[#FF6A00]/40 rounded-2xl p-3.5 text-xs text-neutral-800 space-y-1">
-                  <p className="font-extrabold text-[#FF6A00]">
-                    Supermercado com entregador do BTMFood: Limite fixo de{' '}
-                    {maxSupermarketKg} KG por pedido
-                  </p>
-                  <p>
-                    Se o pedido passar de <strong>{maxSupermarketKg} kg</strong>,
-                    o checkout trava automaticamente e o cliente precisa retirar
-                    algum item para finalizar.
-                  </p>
-                </div>
-              )}
-
-              {configFeedback && (
-                <div
-                  className={`text-xs font-bold px-3.5 py-2.5 rounded-xl border ${
-                    configFeedback.type === 'err'
-                      ? 'bg-red-50 border-red-200 text-red-700'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  }`}
-                >
-                  {configFeedback.text}
-                </div>
-              )}
-
-              {onUpdateLojaConfig && (
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full sm:w-auto h-11 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors"
-                  >
-                    Salvar Regra da Loja
-                  </button>
-                </div>
-              )}
-            </form>
             )}
 
             {perfilTab === 'colaboradores' && loja && (
@@ -10620,7 +10510,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             apiFetch={apiFetch}
             customVerify={
               pinGateModal.pinScope === 'colab'
-                ? (pin) => verifyLojaColaboradorPin(loja.id, pin)
+                ? (pin) => verifyLojaColaboradorUserPin(colaboradorId || '', pin)
                 : undefined
             }
             customTitle={

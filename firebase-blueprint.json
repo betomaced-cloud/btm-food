@@ -523,7 +523,7 @@
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
         "lojaId": { "type": "integer" },
-        "actorTipo": { "type": "string", "enum": ["DONO", "COLABORADOR"] },
+        "actorTipo": { "type": "string", "enum": ["DONO", "LOJA", "ADM", "COLABORADOR"] },
         "actorNome": { "type": "string", "maxLength": 160 },
         "actorUsername": { "type": "string", "maxLength": 60 },
         "acao": { "type": "string", "maxLength": 60 },
@@ -534,6 +534,23 @@
         "createdAtMs": { "type": "number" }
       },
       "required": ["id", "lojaId", "actorTipo", "actorNome", "acao", "descricao", "horaLabel", "dataLabel", "createdAt", "createdAtMs"]
+    },
+    "LojaColaboradorUserPin": {
+      "title": "LojaColaboradorUserPin",
+      "description": "PIN individual com hash PBKDF2-SHA256 e salt por colaborador.",
+      "type": "object",
+      "properties": {
+        "colabId": { "type": "string", "maxLength": 128 },
+        "lojaId": { "type": "integer" },
+        "pinHash": { "type": "string", "maxLength": 256 },
+        "pinSalt": { "type": "string", "maxLength": 128 },
+        "failedAttempts": { "type": "number" },
+        "lockedUntil": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "lastVerifiedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["colabId", "lojaId", "pinHash", "pinSalt"]
     }
   },
   "firestore": {
@@ -655,7 +672,11 @@
     },
     "/loja_colaborador_pins/{lojaId}": {
       "schema": { "$ref": "#/entities/LojaColaboradorPin" },
-      "description": "PIN de colaborador com hash e salt por loja."
+      "description": "PIN de colaborador legado com hash e salt por loja."
+    },
+    "/loja_colaborador_user_pins/{colabId}": {
+      "schema": { "$ref": "#/entities/LojaColaboradorUserPin" },
+      "description": "PIN individual com hash e salt por colaborador."
     },
     "/loja_historico/{entryId}": {
       "schema": { "$ref": "#/entities/LojaHistorico" },

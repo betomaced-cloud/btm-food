@@ -9,6 +9,26 @@ interface LojaHistoricoPanelProps {
   lojaId: number;
 }
 
+function formatHistoryActorBadge(entry: LojaHistoricoEntry): string {
+  if (entry.actorTipo === 'ADM') return 'ADM';
+  if (entry.actorTipo === 'DONO' || entry.actorTipo === 'LOJA') return 'LOJA';
+  const cleanedName = String(entry.actorNome || 'Colaborador')
+    .replace(/\s*\(colaborador\)\s*$/i, '')
+    .trim();
+  return cleanedName || 'Colaborador';
+}
+
+function formatHistoryDescription(entry: LojaHistoricoEntry): string {
+  const raw = String(entry.descricao || '');
+  if (entry.actorTipo === 'DONO' || entry.actorTipo === 'LOJA') {
+    return raw.replace(/^(\d{2}:\d{2}\s*-\s*)Dono\s+/, '$1Loja ');
+  }
+  if (entry.actorTipo === 'COLABORADOR') {
+    return raw.replace(/\s+\(colaborador\)(?=\s|$)/i, '');
+  }
+  return raw;
+}
+
 export const LojaHistoricoPanel: React.FC<LojaHistoricoPanelProps> = ({
   lojaId,
 }) => {
@@ -41,12 +61,16 @@ export const LojaHistoricoPanel: React.FC<LojaHistoricoPanelProps> = ({
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return entries;
-    return entries.filter(
-      (entry) =>
+    return entries.filter((entry) => {
+      const badge = formatHistoryActorBadge(entry).toLowerCase();
+      const desc = formatHistoryDescription(entry).toLowerCase();
+      return (
+        badge.includes(q) ||
         entry.actorNome.toLowerCase().includes(q) ||
         (entry.actorUsername || '').toLowerCase().includes(q) ||
-        entry.descricao.toLowerCase().includes(q)
-    );
+        desc.includes(q)
+      );
+    });
   }, [entries, searchTerm]);
 
   return (
@@ -95,30 +119,36 @@ export const LojaHistoricoPanel: React.FC<LojaHistoricoPanelProps> = ({
         </p>
       ) : (
         <div className="divide-y divide-[#FFF0E6] border border-[#FFD6BA] rounded-2xl overflow-hidden">
-          {filtered.map((entry) => (
-            <div
-              key={entry.id}
-              className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 bg-white hover:bg-[#FFFDFB]"
-            >
-              <p className="text-xs sm:text-sm font-semibold text-neutral-900 leading-snug">
-                {entry.descricao}
-              </p>
-              <div className="flex items-center gap-2 shrink-0">
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                    entry.actorTipo === 'DONO'
-                      ? 'bg-[#FFF0E6] text-[#FF6A00]'
-                      : 'bg-sky-50 text-sky-700 border border-sky-200'
-                  }`}
-                >
-                  {entry.actorTipo === 'DONO' ? 'Dono' : 'Colaborador'}
-                </span>
-                <span className="text-[11px] font-mono-num text-neutral-500 whitespace-nowrap">
-                  {entry.dataLabel}
-                </span>
+          {filtered.map((entry) => {
+            const badgeLabel = formatHistoryActorBadge(entry);
+            const displayDesc = formatHistoryDescription(entry);
+            const badgeClass =
+              entry.actorTipo === 'ADM'
+                ? 'bg-violet-50 text-violet-700 border border-violet-200'
+                : entry.actorTipo === 'DONO' || entry.actorTipo === 'LOJA'
+                ? 'bg-[#FFF0E6] text-[#FF6A00]'
+                : 'bg-sky-50 text-sky-700 border border-sky-200';
+            return (
+              <div
+                key={entry.id}
+                className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 bg-white hover:bg-[#FFFDFB]"
+              >
+                <p className="text-xs sm:text-sm font-semibold text-neutral-900 leading-snug">
+                  {displayDesc}
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${badgeClass}`}
+                  >
+                    {badgeLabel}
+                  </span>
+                  <span className="text-[11px] font-mono-num text-neutral-500 whitespace-nowrap">
+                    {entry.dataLabel}
+                  </span>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
