@@ -57,7 +57,7 @@ export default defineConfig(({mode}) => {
           if (error) {
             return;
           }
-          const rootDir = __dirname;
+          const rootDir = import.meta.dirname;
           const distDir = path.resolve(rootDir, 'dist');
           if (!fs.existsSync(distDir)) {
             return;
@@ -248,7 +248,7 @@ export default defineConfig(({mode}) => {
       cssCodeSplit: true,
       chunkSizeWarningLimit: 900,
       rollupOptions: {
-        input: path.resolve(__dirname, 'vite-entry.html'),
+        input: path.resolve(import.meta.dirname, 'vite-entry.html'),
         output: {
           manualChunks(id) {
             if (id.includes('node_modules')) {
