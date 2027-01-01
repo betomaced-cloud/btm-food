@@ -409,27 +409,27 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
     !savingNew;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Cadastrar Colaborador */}
-      <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm">
-        <div className="flex items-center gap-2.5 border-b border-[#FFF0E6] pb-3">
-          <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
-            <UserPlus className="w-5 h-5" />
+      <div className="bg-white border-2 border-[#FFD6BA] rounded-2xl sm:rounded-3xl p-4 sm:px-5 sm:py-3.5 space-y-2.5 shadow-sm">
+        <div className="flex items-center gap-2 border-b border-[#FFF0E6] pb-2">
+          <div className="w-8 h-8 rounded-lg bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
+            <UserPlus className="w-4 h-4" />
           </div>
-          <div>
-            <h3 className="text-base font-extrabold text-neutral-900">
+          <div className="min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-2">
+            <h3 className="text-sm sm:text-[15px] font-extrabold text-neutral-900 whitespace-nowrap">
               Cadastrar colaborador
             </h3>
-            <p className="text-xs text-neutral-500">
-              Ele entra pelo mesmo campo de login usando nome de usuário e senha, direto na loja {lojaNome}.
+            <p className="text-[11px] text-neutral-500 truncate">
+              Acesso pelo mesmo login na loja {lojaNome}.
             </p>
           </div>
         </div>
 
-        <form onSubmit={handleCreateSubmit} className="space-y-3.5">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-start">
-            <div>
-              <label className="block text-xs font-bold text-neutral-700 mb-1">
+        <form onSubmit={handleCreateSubmit} className="space-y-2">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-start">
+            <div className="min-w-0">
+              <label className="block text-[11px] font-bold text-neutral-700 mb-0.5">
                 Nome da pessoa *
               </label>
               <input
@@ -441,12 +441,12 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
                   setFormFeedback(null);
                 }}
                 placeholder="Ex: Maria Silva"
-                className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm focus:outline-none focus:border-[#FF6A00]"
+                className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm focus:outline-none focus:border-[#FF6A00]"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-neutral-700 mb-1">
+            <div className="min-w-0">
+              <label className="block text-[11px] font-bold text-neutral-700 mb-0.5">
                 Nome de usuário *
               </label>
               <input
@@ -461,7 +461,7 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
                   setFormFeedback(null);
                 }}
                 placeholder="Ex: maria.burguer"
-                className={`w-full h-11 px-3 rounded-xl border text-sm focus:outline-none ${
+                className={`w-full h-10 px-3 rounded-xl border text-sm focus:outline-none ${
                   usernameStatus === 'err'
                     ? 'border-red-400 bg-red-50/60 focus:border-red-500'
                     : usernameStatus === 'ok'
@@ -470,31 +470,37 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
                 }`}
               />
               {usernameStatus === 'checking' && (
-                <p className="text-[11px] font-bold text-neutral-500 mt-1 flex items-center gap-1">
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                  Verificando usuário...
+                <p className="text-[10px] font-bold text-neutral-500 mt-0.5 flex items-center gap-1 whitespace-nowrap truncate">
+                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                  <span className="truncate">Verificando usuário...</span>
                 </p>
               )}
               {usernameStatus === 'err' && usernameError && (
-                <p className="text-[11px] font-bold text-red-600 mt-1">
+                <p
+                  title={usernameError}
+                  className="text-[10px] font-bold text-red-600 mt-0.5 whitespace-nowrap truncate"
+                >
                   {usernameError}
                 </p>
               )}
               {usernameStatus === 'ok' && (
-                <p className="text-[11px] font-bold text-emerald-700 mt-1 flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" />
-                  Usuário disponível
+                <p className="text-[10px] font-bold text-emerald-700 mt-0.5 flex items-center gap-1 whitespace-nowrap truncate">
+                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                  <span className="truncate">Usuário disponível</span>
                 </p>
               )}
               {usernameStatus === 'idle' && (
-                <p className="text-[10px] text-neutral-500 mt-1">
-                  Mínimo 8 caracteres. Só letras minúsculas, números, ponto e underline (sem espaço e sem @).
+                <p
+                  title="Mínimo 8 caracteres. Só letras minúsculas, números, ponto e underline (sem espaço e sem @)."
+                  className="text-[10px] text-neutral-500 mt-0.5 whitespace-nowrap truncate"
+                >
+                  Mín. 8 chars: minúsc., números, . e _
                 </p>
               )}
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-neutral-700 mb-1">
+            <div className="min-w-0">
+              <label className="block text-[11px] font-bold text-neutral-700 mb-0.5">
                 Senha inicial *
               </label>
               <div className="relative">
@@ -507,7 +513,7 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
                     setFormFeedback(null);
                   }}
                   placeholder="Mín. 8 chars, letra e número"
-                  className={`w-full h-11 pl-3 pr-11 rounded-xl border text-sm focus:outline-none ${
+                  className={`w-full h-10 pl-3 pr-10 rounded-xl border text-sm focus:outline-none ${
                     password && !passwordCheck.valid
                       ? 'border-red-400 bg-red-50/60 focus:border-red-500'
                       : password && passwordCheck.valid
@@ -522,7 +528,7 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
                     showNewPassword ? 'Esconder senha' : 'Mostrar senha'
                   }
                   title={showNewPassword ? 'Esconder senha' : 'Mostrar senha'}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg text-neutral-500 hover:text-[#FF6A00] hover:bg-[#FFF0E6] inline-flex items-center justify-center transition-colors cursor-pointer"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-neutral-500 hover:text-[#FF6A00] hover:bg-[#FFF0E6] inline-flex items-center justify-center transition-colors cursor-pointer"
                 >
                   {showNewPassword ? (
                     <EyeOff className="w-4 h-4" />
@@ -532,16 +538,22 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
                 </button>
               </div>
               {!password ? (
-                <p className="text-[10px] text-neutral-500 mt-1">
-                  Mínimo 8 caracteres, com pelo menos 1 letra e 1 número.
+                <p
+                  title="Mínimo 8 caracteres, com pelo menos 1 letra e 1 número."
+                  className="text-[10px] text-neutral-500 mt-0.5 whitespace-nowrap truncate"
+                >
+                  Mín. 8 chars, letra e número
                 </p>
               ) : passwordCheck.valid ? (
-                <p className="text-[11px] font-bold text-emerald-700 mt-1 flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" />
-                  Senha forte válida
+                <p className="text-[10px] font-bold text-emerald-700 mt-0.5 flex items-center gap-1 whitespace-nowrap truncate">
+                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                  <span className="truncate">Senha forte válida</span>
                 </p>
               ) : (
-                <p className="text-[11px] font-bold text-red-600 mt-1">
+                <p
+                  title={passwordCheck.error || undefined}
+                  className="text-[10px] font-bold text-red-600 mt-0.5 md:whitespace-nowrap md:truncate"
+                >
                   {passwordCheck.error}
                 </p>
               )}
@@ -550,7 +562,7 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
 
           {formFeedback && (
             <div
-              className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border ${
+              className={`rounded-xl px-3 py-2 text-xs font-bold border ${
                 formFeedback.type === 'ok'
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                   : 'bg-red-50 border-red-200 text-red-700'
@@ -560,16 +572,16 @@ export const LojaColaboradoresPanel: React.FC<LojaColaboradoresPanelProps> = ({
             </div>
           )}
 
-          <div className="flex justify-end">
+          <div className="flex justify-end pt-0.5">
             <button
               type="submit"
               disabled={!canSubmitNew}
-              className="h-11 px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              className="h-9 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {savingNew ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Plus className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5" />
               )}
               <span>{savingNew ? 'Cadastrando...' : 'Salvar colaborador'}</span>
             </button>

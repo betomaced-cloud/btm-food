@@ -2215,6 +2215,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const handlePauseLoja = useCallback(
     async (pausaMotivo?: string) => {
       if (!loja) return;
+      const wasOpen = Boolean(loja.ativa);
       stopLojaOrderBellAlert();
       const motivoFinal = pausaMotivo || 'Loja pausada manualmente';
       setLocalPauseReason(motivoFinal);
@@ -2232,12 +2233,52 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       } catch {
         await closeLojaNowFirestore(loja.id, motivoFinal);
       }
-      void appendLojaHistorico({
-        lojaId: loja.id,
-        actor: actorIdentity,
-        acao: 'LOJA_FECHADA',
-        descricao: 'fechou a loja',
-      });
+      if (!wasOpen) return;
+      const now = new Date();
+      const dateKey = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+      if (pausaMotivo === LOJA_PAUSA_MOTIVO_FORA_HORARIO) {
+        const normalizedSchedule = sanitizeLojaHorariosSemana(loja.horariosSemana);
+        const dayKey = String(now.getDay()) as keyof NonNullable<typeof normalizedSchedule>;
+        const prevKey = String((now.getDay() + 6) % 7) as keyof NonNullable<typeof normalizedSchedule>;
+        const todayCfg = normalizedSchedule?.[dayKey];
+        const prevCfg = normalizedSchedule?.[prevKey];
+        const fechaLabel =
+          (todayCfg?.ativo && todayCfg.fecha) ||
+          (prevCfg?.ativo && prevCfg.fecha) ||
+          `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        void appendLojaHistorico({
+          lojaId: loja.id,
+          actor: { tipo: 'LOJA', nome: 'Loja' },
+          acao: 'LOJA_FECHADA_AUTO',
+          descricao: `Loja fechada automaticamente (horário de fechamento: ${fechaLabel})`,
+          isAutomatic: true,
+          dedupKey: `auto_close_${dateKey}_${fechaLabel.replace(':', '')}`,
+        });
+      } else if (pausaMotivo === LOJA_PAUSA_MOTIVO_NAO_ATENDEU) {
+        void appendLojaHistorico({
+          lojaId: loja.id,
+          actor: { tipo: 'LOJA', nome: 'Loja' },
+          acao: 'LOJA_PAUSADA_AUTO',
+          descricao:
+            'Loja pausada automaticamente (pedido não atendido no tempo limite)',
+          isAutomatic: true,
+        });
+      } else if (pausaMotivo && /inatividade/i.test(pausaMotivo)) {
+        void appendLojaHistorico({
+          lojaId: loja.id,
+          actor: { tipo: 'LOJA', nome: 'Loja' },
+          acao: 'LOJA_PAUSADA_AUTO',
+          descricao: 'Loja pausada automaticamente (inatividade)',
+          isAutomatic: true,
+        });
+      } else {
+        void appendLojaHistorico({
+          lojaId: loja.id,
+          actor: actorIdentity,
+          acao: 'LOJA_FECHADA',
+          descricao: 'fechou a loja',
+        });
+      }
     },
     [loja, onToggleLoja, clearStoredInactivityDeadline, postLojaInactivityToSw, actorIdentity]
   );
@@ -2355,6 +2396,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setInactivityTimerPaused(false);
     setInactivityRemainingMs(durationMs);
     setLocalPauseReason(null);
+    const wasOpen = Boolean(loja.ativa);
     await onToggleLoja(
       loja.id,
       true,
@@ -2365,12 +2407,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         inatividadeAteMs: nextDeadline,
       }
     );
-    void appendLojaHistorico({
-      lojaId: loja.id,
-      actor: actorIdentity,
-      acao: 'LOJA_ABERTA',
-      descricao: 'abriu a loja',
-    });
+    if (!wasOpen) {
+      void appendLojaHistorico({
+        lojaId: loja.id,
+        actor: actorIdentity,
+        acao: 'LOJA_ABERTA',
+        descricao: 'abriu a loja',
+      });
+    }
   }, [loja, onToggleLoja, writeStoredInactivityDeadline, actorIdentity]);
 
   const handleTogglePauseInactivityTimer = useCallback(() => {
@@ -2439,17 +2483,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       ringWatchStartByOrderRef.current.clear();
       setInactivityRemainingMs(durationMs);
       setLocalPauseReason(null);
+      const wasOpen = Boolean(loja.ativa);
       await onToggleLoja(loja.id, true, chosen, {
         abertaForaDoHorario: false,
         inatividadeMinutos: durationMin,
         inatividadeAteMs: nextDeadline,
       });
-      void appendLojaHistorico({
-        lojaId: loja.id,
-        actor: actorIdentity,
-        acao: 'LOJA_ABERTA',
-        descricao: 'abriu a loja',
-      });
+      if (!wasOpen) {
+        void appendLojaHistorico({
+          lojaId: loja.id,
+          actor: actorIdentity,
+          acao: 'LOJA_ABERTA',
+          descricao: 'abriu a loja',
+        });
+      }
     } else {
       await onToggleLoja(loja.id, true, chosen, {
         abertaForaDoHorario: Boolean(loja.abertaForaDoHorario),

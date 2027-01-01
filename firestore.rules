@@ -2286,10 +2286,15 @@ service cloud.firestore {
       );
       allow create: if isValidId(entryId) && isSignedIn() && isValidLojaHistorico(incoming()) && (
         isAdmin() ||
-        isLojaOwnedByCallerId(incoming().lojaId) ||
+        (
+          isLojaOwnedByCallerId(incoming().lojaId) &&
+          incoming().actorTipo in ['LOJA', 'DONO']
+        ) ||
         (
           isActiveLojaColaboradorOf(incoming().lojaId) &&
-          incoming().actorTipo == 'COLABORADOR'
+          incoming().actorTipo == 'COLABORADOR' &&
+          'actorUsername' in incoming() &&
+          incoming().actorUsername == get(/databases/$(database)/documents/loja_colaborador_auth/$(request.auth.uid)).data.username
         )
       );
       allow update, delete: if false;

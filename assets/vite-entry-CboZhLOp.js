@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-C4vp1g2K.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-BUD3lQvv.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-BByJNNb3.js","assets/vendor-icons-CWGYxHAT.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-BFD4FRZv.js","assets/ClienteAvatar-DCNKfgIV.js","assets/vendor-react-D2INy1bo.js","assets/vendor-maps-Dpyz2Inr.js","assets/preload-helper-BhofnfyO.js","assets/firebase-nxQG3j79.js","assets/financeiro-repasses-db-DSzlQU4N.js","assets/LojaApp-CeEe8iYL.js","assets/native-camera-Rhrg-_AM.js","assets/EmailVerificationModal-CrPNtryZ.js","assets/ClienteApp-Cpj3zkzo.js","assets/SupportRobotChat-D5ocaQay.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-DQpDDxre.js","assets/EntregadorFaceGate-Cy8ATmFD.js","assets/FaceCameraCapture-CsTTsAk7.js","assets/EntregadorEmailGate-D56AY-TI.js","assets/SignatureReviewGate-8OPyG2mG.js","assets/SupportModal-4v5bv4Oc.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-BqoMJZv8.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-BUD3lQvv.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-Fa7lu6-S.js","assets/vendor-icons-CWGYxHAT.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-BFD4FRZv.js","assets/ClienteAvatar-DCNKfgIV.js","assets/vendor-react-D2INy1bo.js","assets/vendor-maps-Dpyz2Inr.js","assets/preload-helper-BhofnfyO.js","assets/firebase-nxQG3j79.js","assets/financeiro-repasses-db-vPruk1mh.js","assets/LojaApp-D8xFK-ra.js","assets/native-camera-C-JU5rZL.js","assets/EmailVerificationModal-Dd0_8wZS.js","assets/ClienteApp-CKLZrm5z.js","assets/SupportRobotChat--niwSsof.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-BiNGZFxw.js","assets/EntregadorFaceGate-DZ_ZtpvE.js","assets/FaceCameraCapture-BOojHS8f.js","assets/EntregadorEmailGate-DY-Yer8b.js","assets/SignatureReviewGate-CIhyo5ZQ.js","assets/SupportModal-DxEPj0Rx.js"])))=>i.map(i=>d[i]);
 import { i as __toESM, n as __exportAll } from "./rolldown-runtime-BtDSRbSq.js";
 import { n as require_client, t as require_jsx_runtime } from "./vendor-react-D2INy1bo.js";
 import { A as Star, Cn as ChevronRight, Ct as LoaderCircle, Dn as Check, Dt as KeyRound, F as ShieldAlert, Ft as Headphones, H as RefreshCw, I as Settings, In as Bot, Kn as ArrowLeft, Kt as Eye, L as Send, Ln as Bike, Mt as House, N as ShoppingBag, O as Sun, On as CheckCheck, P as ShieldCheck, Qt as Download, R as Search, Rn as Bell, Sn as ChevronUp, St as LocateFixed, Tn as ChevronDown, Tt as LayoutDashboard, Ut as FileText, Xn as require_react, Yt as EllipsisVertical, _t as LogOut, bn as CircleCheck, ct as MessageSquareHeart, gn as CircleQuestionMark, gt as Mail, h as User, hn as ClipboardList, ht as MapPinOff, i as Wrench, k as Store, lt as MessageCircle, mn as Clock, mt as MapPin, ot as MessageSquare, p as UtensilsCrossed, pt as Map$1, qt as EyeOff, r as X, rn as CreditCard, tn as Crosshair, tt as Navigation, un as CloudRain, wn as ChevronLeft, x as TriangleAlert, xn as CircleAlert, y as Upload, yt as Lock, zn as BellRing } from "./vendor-icons-CWGYxHAT.js";
@@ -550,7 +550,7 @@ var SystemBarsPluginWeb = class extends WebPlugin {
 };
 registerPlugin("SystemBars", { web: () => new SystemBarsPluginWeb() });
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-Bf_fpaI_.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-DgXyx76Z.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -679,9 +679,9 @@ async function sendFirebaseEmailVerificationLink(fbUser) {
 	}
 }
 // node_modules/@capacitor/app/dist/esm/index.js
-var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-CvQA2JI4.js").then((m) => new m.AppWeb()), []) });
+var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-SW8gvfMq.js").then((m) => new m.AppWeb()), []) });
 // node_modules/@capacitor/browser/dist/esm/index.js
-var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-DVHPdUY1.js").then((m) => new m.BrowserWeb()), []) });
+var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-NRHU6sxX.js").then((m) => new m.BrowserWeb()), []) });
 var NATIVE_AUTH_CALLBACK_URL = `com.btmfood.cliente://auth-callback`;
 var PUBLIC_BRIDGE_ORIGIN = "https://btmfood.com.br";
 var BRIDGE_QUERY_FLAG = "native_google_auth";
@@ -13011,7 +13011,7 @@ async function prefetchDeliveryOfflinePackage(params) {
 	const task = (async () => {
 		try {
 			const { prefetchDeliveryCorridorMapAndRoutes } = await __vitePreload(async () => {
-				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-C4vp1g2K.js").then((n) => n.p);
+				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-BqoMJZv8.js").then((n) => n.p);
 				return { prefetchDeliveryCorridorMapAndRoutes };
 			}, __vite__mapDeps([0,1,2]));
 			const result = await prefetchDeliveryCorridorMapAndRoutes({
@@ -14129,23 +14129,52 @@ function validateLojaColaboradorUsername(raw) {
 		error: null
 	};
 }
-function validateLojaColaboradorPassword(raw) {
+var COLAB_PASSWORD_SIMILAR_MSG = "Essa senha é muito fácil de adivinhar. Não use o nome nem o usuário na senha.";
+function normalizeForSimilarity(raw) {
+	return String(raw ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[\s._-]+/g, "");
+}
+function collectForbiddenPasswordTerms(context) {
+	if (!context) return [];
+	const terms = /* @__PURE__ */ new Set();
+	const sources = [
+		context.nome,
+		context.username,
+		context.lojaNome
+	];
+	for (const source of sources) {
+		const raw = String(source ?? "").trim();
+		if (!raw) continue;
+		const fullNorm = normalizeForSimilarity(raw);
+		if (fullNorm.length >= 3) terms.add(fullNorm);
+		const parts = raw.split(/[\s._-]+/);
+		for (const part of parts) {
+			const partNorm = normalizeForSimilarity(part);
+			if (partNorm.length >= 3) terms.add(partNorm);
+		}
+	}
+	return Array.from(terms);
+}
+function validateLojaColaboradorPassword(raw, context) {
 	const value = String(raw ?? "");
 	const hasMinLength = value.length >= 8;
 	const hasLetter = /[a-zA-Z]/.test(value);
 	const hasNumber = /\d/.test(value);
+	const normPassword = normalizeForSimilarity(value);
+	const forbiddenTerms = collectForbiddenPasswordTerms(context);
+	const isTooSimilar = normPassword.length > 0 && forbiddenTerms.some((term) => normPassword.includes(term));
 	const missing = [];
 	if (!hasMinLength) missing.push("mínimo 8 caracteres");
 	if (!hasLetter) missing.push("pelo menos 1 letra");
 	if (!hasNumber) missing.push("pelo menos 1 número");
-	const valid = hasMinLength && hasLetter && hasNumber;
+	const valid = hasMinLength && hasLetter && hasNumber && !isTooSimilar;
 	return {
 		valid,
 		hasMinLength,
 		hasLetter,
 		hasNumber,
+		isTooSimilar,
 		missing,
-		error: valid ? null : `Falta: ${missing.join(", ")}.`
+		error: valid ? null : isTooSimilar ? COLAB_PASSWORD_SIMILAR_MSG : `Falta: ${missing.join(", ")}.`
 	};
 }
 function bytesToHex(bytes) {
@@ -14212,25 +14241,38 @@ function getNowFormatted() {
 	};
 }
 /**
-* Registra uma ação importante no histórico imutável da loja.
+* Registra uma ação importante no histórico imutável da loja (salvo no Firestore).
+* Resolve automaticamente a identidade real do colaborador a partir da sessão autenticada.
 * Falhas de rede não bloqueiam operações principais da loja.
 */
 async function appendLojaHistorico(params) {
 	const cleanLojaId = Number(params.lojaId);
 	if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) return;
-	const isColab = params.actor.tipo === "COLABORADOR";
-	const isAdm = params.actor.tipo === "ADM";
-	const normalizedTipo = isColab ? "COLABORADOR" : isAdm ? "ADM" : "LOJA";
-	const actorLabel = isColab ? params.actor.nome.trim() || "Colaborador" : isAdm ? "ADM" : "Loja";
+	const isAutomatic = Boolean(params.isAutomatic);
+	let normalizedTipo = params.actor.tipo === "COLABORADOR" ? "COLABORADOR" : params.actor.tipo === "ADM" ? "ADM" : "LOJA";
+	let resolvedNome = normalizedTipo === "COLABORADOR" ? params.actor.nome.trim() || "Colaborador" : normalizedTipo === "ADM" ? "ADM" : "Loja";
+	let resolvedUsername = normalizedTipo === "COLABORADOR" ? (params.actor.username || "").trim().toLowerCase() : "";
+	const currentUser = auth.currentUser;
+	if (currentUser && isLojaColaboradorAuthEmail(currentUser.email)) {
+		const authColab = await resolveActiveLojaColaboradorByAuthUid(currentUser.uid);
+		if (authColab && authColab.lojaId === cleanLojaId) {
+			normalizedTipo = "COLABORADOR";
+			resolvedNome = authColab.nome.trim() || authColab.username;
+			resolvedUsername = authColab.username.trim().toLowerCase();
+		}
+	}
 	const { iso, ms, horaLabel, dataLabel } = getNowFormatted();
-	const entryId = `h_${cleanLojaId}_${ms}_${generateRandomHex(4)}`;
-	const fullDesc = `${horaLabel} - ${actorLabel} ${params.descricao.trim()}`;
+	const safeDedup = String(params.dedupKey || "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_").slice(0, 64);
+	const entryId = safeDedup ? `h_${cleanLojaId}_${safeDedup}` : `h_${cleanLojaId}_${ms}_${generateRandomHex(4)}`;
+	const cleanDesc = params.descricao.trim();
+	const usernamePart = normalizedTipo === "COLABORADOR" && resolvedUsername ? ` (${resolvedUsername})` : "";
+	const fullDesc = isAutomatic ? `${horaLabel} - ${cleanDesc}` : `${horaLabel} - ${resolvedNome}${usernamePart} ${cleanDesc}`;
 	const payload = {
 		id: entryId,
 		lojaId: cleanLojaId,
 		actorTipo: normalizedTipo,
-		actorNome: actorLabel,
-		...params.actor.username ? { actorUsername: params.actor.username } : {},
+		actorNome: resolvedNome,
+		...normalizedTipo === "COLABORADOR" && resolvedUsername ? { actorUsername: resolvedUsername } : {},
 		acao: params.acao.trim().slice(0, 60),
 		descricao: fullDesc.slice(0, 400),
 		horaLabel,
@@ -14241,13 +14283,23 @@ async function appendLojaHistorico(params) {
 	try {
 		await setDoc(doc(db, "loja_historico", entryId), payload);
 	} catch (err) {
+		const code = err && typeof err === "object" && "code" in err ? String(err.code || "") : "";
+		if (safeDedup && (code.includes("already-exists") || code.includes("permission-denied"))) return;
 		console.warn("Não foi possível registrar no histórico da loja:", err);
 	}
 }
-async function listLojaHistorico(lojaId, maxItems = 250) {
+function subscribeLojaHistorico(lojaId, onEntries, onError, maxItems = 250) {
 	const cleanLojaId = Number(lojaId);
-	if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) return [];
-	return (await getDocs(query(collection(db, "loja_historico"), where("lojaId", "==", cleanLojaId), limit(Math.max(1, Math.min(500, maxItems)))))).docs.map((d) => d.data()).sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+	if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) {
+		onEntries([]);
+		return () => {};
+	}
+	const q = query(collection(db, "loja_historico"), where("lojaId", "==", cleanLojaId), limit(Math.max(1, Math.min(500, maxItems))));
+	return onSnapshot(q, (snap) => {
+		onEntries(snap.docs.map((d) => d.data()).sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0)));
+	}, (err) => {
+		onError?.(err instanceof Error ? err : /* @__PURE__ */ new Error("Não foi possível carregar o histórico."));
+	});
 }
 async function checkLojaColaboradorUsernameAvailable(rawUsername) {
 	const check = validateLojaColaboradorUsername(rawUsername);
@@ -14296,7 +14348,11 @@ async function createLojaColaborador(params) {
 	const userCheck = validateLojaColaboradorUsername(params.username);
 	if (!userCheck.valid) throw new Error(userCheck.error || "Nome de usuário inválido.");
 	const cleanPassword = String(params.password ?? "");
-	const passwordCheck = validateLojaColaboradorPassword(cleanPassword);
+	const passwordCheck = validateLojaColaboradorPassword(cleanPassword, {
+		nome: cleanNome,
+		username: userCheck.username,
+		lojaNome: params.lojaNome
+	});
 	if (!passwordCheck.valid) throw new Error(passwordCheck.error || "A senha do colaborador precisa ter pelo menos 8 caracteres, com letra e número.");
 	const avail = await checkLojaColaboradorUsernameAvailable(userCheck.username);
 	if (!avail.available) throw new Error(avail.error || "esse usuário já existe, escolha outro");
@@ -14363,7 +14419,11 @@ async function createLojaColaborador(params) {
 }
 async function changeLojaColaboradorPassword(params) {
 	const cleanPassword = String(params.newPassword ?? "");
-	const passwordCheck = validateLojaColaboradorPassword(cleanPassword);
+	const passwordCheck = validateLojaColaboradorPassword(cleanPassword, {
+		nome: params.colab.nome,
+		username: params.colab.username,
+		lojaNome: params.lojaNome
+	});
 	if (!passwordCheck.valid) throw new Error(passwordCheck.error || "A nova senha precisa ter pelo menos 8 caracteres, com letra e número.");
 	const nextAuthEmail = buildColabAuthEmail(params.colab.username);
 	const nextAuthUid = await provisionSecondaryAuthUser(nextAuthEmail, cleanPassword);
@@ -22070,16 +22130,16 @@ function resolveDriverEmailByPhone(phone) {
 		return null;
 	}
 }
-var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-BByJNNb3.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14,15])));
-var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-CeEe8iYL.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
-var LojaPublicWelcomeScreen = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-CeEe8iYL.js").then((m) => ({ default: m.LojaPublicWelcomeScreen })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
-var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-Cpj3zkzo.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([19,1,6,10,11,12,9,2,14,4,13,0,8,18,20,21])));
-var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-DQpDDxre.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([22,1,6,2,7,8,14,4,13,0,18,11,12,10,17,21])));
-var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-Cy8ATmFD.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([23,1,6,2,24,17,11,12])));
-var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-D56AY-TI.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([25,1,6,11,12])));
-var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-CsTTsAk7.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([24,1,6,17,11,12])));
-var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-8OPyG2mG.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([26,1,6,2,11,12])));
-var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-4v5bv4Oc.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([27,1,6,20,2,11,12])));
+var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-Fa7lu6-S.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14,15])));
+var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-D8xFK-ra.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
+var LojaPublicWelcomeScreen = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-D8xFK-ra.js").then((m) => ({ default: m.LojaPublicWelcomeScreen })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
+var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-CKLZrm5z.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([19,1,6,10,11,12,9,2,14,4,13,0,8,18,20,21])));
+var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-BiNGZFxw.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([22,1,6,2,7,8,14,4,13,0,18,11,12,10,17,21])));
+var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-DZ_ZtpvE.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([23,1,6,2,24,17,11,12])));
+var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-DY-Yer8b.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([25,1,6,11,12])));
+var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-BOojHS8f.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([24,1,6,17,11,12])));
+var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-CIhyo5ZQ.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([26,1,6,2,11,12])));
+var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-DxEPj0Rx.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([27,1,6,20,2,11,12])));
 var PORTAL_ENTRIES = [
 	{
 		id: "CLIENTE",
@@ -29812,4 +29872,4 @@ if (typeof window !== "undefined") {
 	if (document.readyState === "complete") initServiceWorkerAndCache();
 	else window.addEventListener("load", initServiceWorkerAndCache, { once: true });
 }
-export { useAuth as $, matchesLastAccessFilter as $t, entregador_motoboy_btm_1797771051444_default as A, DEFAULT_STATE_MAINTENANCE_MESSAGE as At, dish_churrasquinho_espetinho_1796949514421_default as B, computeRemainingPolylineKm as Bt, PasswordInput as C, getConfiguracoesFirestore as Ct, getQuickTopicsForOrigin as D, saveMaintenanceConfigFirestore as Dt, buildOrganizedTicketPayload as E, verifyCaixaPinFirestore as Et, DEFAULT_CAROUSEL_ADS as F, resolveMaintenanceForLocation as Ft, dish_pizza_artesanal_1796686874431_default as G, subscribeOnlineDriversFirestore as Gt, dish_bebidas_geladas_1796949512176_default as H, selectBestPavedOsrmRoute as Ht, compressCarouselImageFile as I, fetchStoreRouteDistances as It, FACE_MISMATCH_MESSAGE as J, checkRegisteredAccountForPasswordReset as Jt, dish_torta_capixaba_1796686875542_default as K, ACCOUNT_NOT_FOUND_FOR_RESET_MSG as Kt, resolveCarouselAdsFromConfigs as L, getCachedStoreRouteDistance as Lt, BUILTIN_CAROUSEL_IMAGES as M, buildActiveRegionGroups as Mt, CAROUSEL_ADS_CONFIG_KEY as N, isOrderInProgressStatus as Nt, parseSupportTicketMeta as O, DEFAULT_CITY_MAINTENANCE_MESSAGE as Ot, CAROUSEL_IMG_KEY_PREFIX as P, normalizePlainText as Pt, validateDriverSelfieBrowser as Q, getLastAccessInfo as Qt, saveCarouselAdsCache as R, isValidRouteCoord as Rt, GfoodBellAndMenu as S, findDocById as St, SUPPORT_PRIORITY_LABELS as T, upsertConfiguracoesFirestore as Tt, dish_comida_japonesa_1796686877205_default as U, selectBestPavedValhallaTrip as Ut, dish_coxinha_brasileira_1796949513791_default as V, decodePolyline6 as Vt, dish_acai_bowl_1796686875791_default as W, isAiStudioEditMode as Wt, compressSelfieDataUrl as X, shouldShowLinkStoreScreen as Xt, compareDriverSelfiesBrowser as Y, normalizeLojaId as Yt, preloadFaceModels as Z, compareByLastAccess as Zt, lookupCepAddress as _, OFFLINE_PACKAGE_UPDATED_EVENT as _t, unlockLojaBellAudio as a, DRIVER_HIDDEN_CUSTOMER_LABEL as an, createLojaColaborador as at, WeatherResponsibilityWarningBox as b, appendRegistro as bt, enableDriverPushNotifications as c, normalizeDeliveryPin4 as cn, getLojaColaboradoresPinMap as ct, syncDriverPushSubscriptionIfAllowed as d, isProtectedAdminEmailAccount as dn, saveLojaColaboradorUserPin as dt, closeLojaNowFirestore as en, COLAB_USERNAME_TAKEN_MSG as et, AddressPinMap as f, isProtectedAdminEmailSync as fn, toggleLojaColaboradorAtivo as ft, geocodeBrazilianAddressClient as g, registerPlugin as gn, writePersistentBootstrapCache as gt, formatCepMask as h, WebPlugin as hn, verifyLojaColaboradorUserPin as ht, stopLojaOrderBellAlert as i, DELIVERY_PIN_ERROR_MSG as in, checkLojaColaboradorUsernameAvailable as it, ClientFoodCarousel as j, EMPTY_MAINTENANCE_CONFIG as jt, useMobileFullscreenOverlay as k, DEFAULT_GLOBAL_MAINTENANCE_MESSAGE as kt, getPushPermissionState as l, verifyDeliveryPinHash as ln, listLojaColaboradores as lt, composeAddressFromParts as m, CapacitorException as mn, validateLojaColaboradorUsername as mt, playLojaRestaurantBellTest as n, resolveLojaDocId as nn, appendLojaHistorico as nt, downloadTermsPdf as o, canDriverSeeCustomerName as on, deleteLojaColaborador as ot, CepAddressInput as p, Capacitor as pn, validateLojaColaboradorPassword as pt, dish_moqueca_capixaba_1796686872120_default as q, PASSWORD_RESET_LINK_SENT_MSG as qt, requestLojaNotificationPermission as r, syncLojaInactivityDeadlineKeepalive as rn, changeLojaColaboradorPassword as rt, readValidatedUploadFile as s, extractPedidoPinHash as sn, getLojaColaboradorUserPinStatus as st, getLojaNotificationPermission as t, isLojaOnlineAndOpen as tn, COLAB_USER_PIN_NOT_CONFIGURED_MSG as tt, pingDriverServiceWorkerKeepAlive as u, ADMIN_EMAIL_LOCKED_MSG as un, listLojaHistorico as ut, stripCepDigits as v, getOfflineDeliveryPackage as vt, SUPPORT_CATEGORY_LABELS as w, isPortalScopedAuthEmail as wt, BirthDateAgeFields as x, fetchFreshClienteSaldoFromFirestore as xt, OrderClimaProofCard as y, prefetchDeliveryOfflinePackage as yt, toFoodCarouselSlides as z, computePolylineLengthKm as zt };
+export { useAuth as $, matchesLastAccessFilter as $t, entregador_motoboy_btm_1797771051444_default as A, DEFAULT_STATE_MAINTENANCE_MESSAGE as At, dish_churrasquinho_espetinho_1796949514421_default as B, computeRemainingPolylineKm as Bt, PasswordInput as C, getConfiguracoesFirestore as Ct, getQuickTopicsForOrigin as D, saveMaintenanceConfigFirestore as Dt, buildOrganizedTicketPayload as E, verifyCaixaPinFirestore as Et, DEFAULT_CAROUSEL_ADS as F, resolveMaintenanceForLocation as Ft, dish_pizza_artesanal_1796686874431_default as G, subscribeOnlineDriversFirestore as Gt, dish_bebidas_geladas_1796949512176_default as H, selectBestPavedOsrmRoute as Ht, compressCarouselImageFile as I, fetchStoreRouteDistances as It, FACE_MISMATCH_MESSAGE as J, checkRegisteredAccountForPasswordReset as Jt, dish_torta_capixaba_1796686875542_default as K, ACCOUNT_NOT_FOUND_FOR_RESET_MSG as Kt, resolveCarouselAdsFromConfigs as L, getCachedStoreRouteDistance as Lt, BUILTIN_CAROUSEL_IMAGES as M, buildActiveRegionGroups as Mt, CAROUSEL_ADS_CONFIG_KEY as N, isOrderInProgressStatus as Nt, parseSupportTicketMeta as O, DEFAULT_CITY_MAINTENANCE_MESSAGE as Ot, CAROUSEL_IMG_KEY_PREFIX as P, normalizePlainText as Pt, validateDriverSelfieBrowser as Q, getLastAccessInfo as Qt, saveCarouselAdsCache as R, isValidRouteCoord as Rt, GfoodBellAndMenu as S, findDocById as St, SUPPORT_PRIORITY_LABELS as T, upsertConfiguracoesFirestore as Tt, dish_comida_japonesa_1796686877205_default as U, selectBestPavedValhallaTrip as Ut, dish_coxinha_brasileira_1796949513791_default as V, decodePolyline6 as Vt, dish_acai_bowl_1796686875791_default as W, isAiStudioEditMode as Wt, compressSelfieDataUrl as X, shouldShowLinkStoreScreen as Xt, compareDriverSelfiesBrowser as Y, normalizeLojaId as Yt, preloadFaceModels as Z, compareByLastAccess as Zt, lookupCepAddress as _, OFFLINE_PACKAGE_UPDATED_EVENT as _t, unlockLojaBellAudio as a, DRIVER_HIDDEN_CUSTOMER_LABEL as an, createLojaColaborador as at, WeatherResponsibilityWarningBox as b, appendRegistro as bt, enableDriverPushNotifications as c, normalizeDeliveryPin4 as cn, getLojaColaboradoresPinMap as ct, syncDriverPushSubscriptionIfAllowed as d, isProtectedAdminEmailAccount as dn, subscribeLojaHistorico as dt, closeLojaNowFirestore as en, COLAB_USERNAME_TAKEN_MSG as et, AddressPinMap as f, isProtectedAdminEmailSync as fn, toggleLojaColaboradorAtivo as ft, geocodeBrazilianAddressClient as g, registerPlugin as gn, writePersistentBootstrapCache as gt, formatCepMask as h, WebPlugin as hn, verifyLojaColaboradorUserPin as ht, stopLojaOrderBellAlert as i, DELIVERY_PIN_ERROR_MSG as in, checkLojaColaboradorUsernameAvailable as it, ClientFoodCarousel as j, EMPTY_MAINTENANCE_CONFIG as jt, useMobileFullscreenOverlay as k, DEFAULT_GLOBAL_MAINTENANCE_MESSAGE as kt, getPushPermissionState as l, verifyDeliveryPinHash as ln, listLojaColaboradores as lt, composeAddressFromParts as m, CapacitorException as mn, validateLojaColaboradorUsername as mt, playLojaRestaurantBellTest as n, resolveLojaDocId as nn, appendLojaHistorico as nt, downloadTermsPdf as o, canDriverSeeCustomerName as on, deleteLojaColaborador as ot, CepAddressInput as p, Capacitor as pn, validateLojaColaboradorPassword as pt, dish_moqueca_capixaba_1796686872120_default as q, PASSWORD_RESET_LINK_SENT_MSG as qt, requestLojaNotificationPermission as r, syncLojaInactivityDeadlineKeepalive as rn, changeLojaColaboradorPassword as rt, readValidatedUploadFile as s, extractPedidoPinHash as sn, getLojaColaboradorUserPinStatus as st, getLojaNotificationPermission as t, isLojaOnlineAndOpen as tn, COLAB_USER_PIN_NOT_CONFIGURED_MSG as tt, pingDriverServiceWorkerKeepAlive as u, ADMIN_EMAIL_LOCKED_MSG as un, saveLojaColaboradorUserPin as ut, stripCepDigits as v, getOfflineDeliveryPackage as vt, SUPPORT_CATEGORY_LABELS as w, isPortalScopedAuthEmail as wt, BirthDateAgeFields as x, fetchFreshClienteSaldoFromFirestore as xt, OrderClimaProofCard as y, prefetchDeliveryOfflinePackage as yt, toFoodCarouselSlides as z, computePolylineLengthKm as zt };

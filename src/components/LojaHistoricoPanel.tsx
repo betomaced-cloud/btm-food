@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { History, Loader2, Search } from 'lucide-react';
 import {
-  listLojaHistorico,
+  subscribeLojaHistorico,
   type LojaHistoricoEntry,
 } from '../lib/loja-colaboradores.ts';
 
@@ -9,7 +9,20 @@ interface LojaHistoricoPanelProps {
   lojaId: number;
 }
 
+function isAutomaticEntry(entry: LojaHistoricoEntry): boolean {
+  const acao = String(entry.acao || '').toUpperCase();
+  if (
+    acao === 'LOJA_FECHADA_AUTO' ||
+    acao === 'LOJA_ABERTA_AUTO' ||
+    acao === 'LOJA_PAUSADA_AUTO'
+  ) {
+    return true;
+  }
+  return /automaticamente/i.test(String(entry.descricao || ''));
+}
+
 function formatHistoryActorBadge(entry: LojaHistoricoEntry): string {
+  if (isAutomaticEntry(entry)) return 'AUTO';
   if (entry.actorTipo === 'ADM') return 'ADM';
   if (entry.actorTipo === 'DONO' || entry.actorTipo === 'LOJA') return 'LOJA';
   const cleanedName = String(entry.actorNome || 'Colaborador')
@@ -24,7 +37,24 @@ function formatHistoryDescription(entry: LojaHistoricoEntry): string {
     return raw.replace(/^(\d{2}:\d{2}\s*-\s*)Dono\s+/, '$1Loja ');
   }
   if (entry.actorTipo === 'COLABORADOR') {
-    return raw.replace(/\s+\(colaborador\)(?=\s|$)/i, '');
+    const withoutSuffix = raw.replace(/\s+\(colaborador\)(?=\s|$)/i, '');
+    const username = String(entry.actorUsername || '').trim().toLowerCase();
+    if (
+      username &&
+      !withoutSuffix.toLowerCase().includes(`(${username})`)
+    ) {
+      const cleanedName = String(entry.actorNome || '')
+        .replace(/\s*\(colaborador\)\s*$/i, '')
+        .trim();
+      if (cleanedName) {
+        const escaped = cleanedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return withoutSuffix.replace(
+          new RegExp(`^(\\d{2}:\\d{2}\\s*-\\s*${escaped})\\b`),
+          `$1 (${username})`
+        );
+      }
+    }
+    return withoutSuffix;
   }
   return raw;
 }
@@ -37,26 +67,26 @@ export const LojaHistoricoPanel: React.FC<LojaHistoricoPanelProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
 
-  const loadEntries = useCallback(async () => {
+  useEffect(() => {
     setLoading(true);
     setError(null);
-    try {
-      const list = await listLojaHistorico(lojaId, 250);
-      setEntries(list);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível carregar o histórico.'
-      );
-    } finally {
-      setLoading(false);
-    }
+    const unsubscribe = subscribeLojaHistorico(
+      lojaId,
+      (list) => {
+        setEntries(list);
+        setLoading(false);
+        setError(null);
+      },
+      (err) => {
+        setError(err.message || 'Não foi possível carregar o histórico.');
+        setLoading(false);
+      },
+      250
+    );
+    return () => {
+      unsubscribe();
+    };
   }, [lojaId]);
-
-  useEffect(() => {
-    void loadEntries();
-  }, [loadEntries]);
 
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -85,7 +115,7 @@ export const LojaHistoricoPanel: React.FC<LojaHistoricoPanelProps> = ({
               Histórico da loja
             </h3>
             <p className="text-xs text-neutral-500">
-              Somente leitura. Mostra do mais recente para o mais antigo — ninguém apaga pelo painel.
+              Atualiza em tempo real direto do servidor. Mostra do mais recente para o mais antigo — ninguém apaga pelo painel.
             </p>
           </div>
         </div>
@@ -120,14 +150,16 @@ export const LojaHistoricoPanel: React.FC<LojaHistoricoPanelProps> = ({
       ) : (
         <div className="divide-y divide-[#FFF0E6] border border-[#FFD6BA] rounded-2xl overflow-hidden">
           {filtered.map((entry) => {
+            const auto = isAutomaticEntry(entry);
             const badgeLabel = formatHistoryActorBadge(entry);
             const displayDesc = formatHistoryDescription(entry);
-            const badgeClass =
-              entry.actorTipo === 'ADM'
-                ? 'bg-violet-50 text-violet-700 border border-violet-200'
-                : entry.actorTipo === 'DONO' || entry.actorTipo === 'LOJA'
-                ? 'bg-[#FFF0E6] text-[#FF6A00]'
-                : 'bg-sky-50 text-sky-700 border border-sky-200';
+            const badgeClass = auto
+              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+              : entry.actorTipo === 'ADM'
+              ? 'bg-violet-50 text-violet-700 border border-violet-200'
+              : entry.actorTipo === 'DONO' || entry.actorTipo === 'LOJA'
+              ? 'bg-[#FFF0E6] text-[#FF6A00]'
+              : 'bg-sky-50 text-sky-700 border border-sky-200';
             return (
               <div
                 key={entry.id}

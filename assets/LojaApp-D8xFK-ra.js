@@ -1,13 +1,13 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { An as Calendar, Bn as Banknote, C as Trash2, Cn as ChevronRight, Ct as LoaderCircle, D as Tag, Dn as Check, Dt as KeyRound, E as Thermometer, En as ChefHat, H as RefreshCw, J as Plus, Kn as ArrowLeft, Kt as Eye, Ln as Bike, Mn as Building2, Mt as House, N as ShoppingBag, Nt as History, O as Sun, P as ShieldCheck, Qt as Download, R as Search, Tn as ChevronDown, V as RotateCcw, X as Phone, Xn as require_react, Yt as EllipsisVertical, Z as Pencil, Zt as Droplets, _ as UserPlus, _n as CirclePlus, _t as LogOut, a as Wind, bn as CircleCheck, cn as Cloud, dn as CloudLightning, en as Delete, et as PackageCheck, fn as CloudFog, g as UserX, i as Wrench, it as Minus, k as Store, kn as Camera, kt as Image$1, l as Wallet, ln as CloudSun, lt as MessageCircle, m as Users, mn as Clock, mt as MapPin, n as ZoomIn, nn as Crop, ot as MessageSquare, p as UtensilsCrossed, pn as CloudDrizzle, q as Printer, qn as ArrowLeftRight, qt as EyeOff, r as X, s as WifiOff, t as ZoomOut, un as CloudRain, v as UserCheck, vn as CirclePlay, vt as LogIn, wn as ChevronLeft, wt as Link2, x as TriangleAlert, yn as CirclePause, yt as Lock, zn as BellRing } from "./vendor-icons-CWGYxHAT.js";
 import { d as require_react_dom } from "./vendor-maps-Dpyz2Inr.js";
-import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-Rhrg-_AM.js";
-import { C as PasswordInput, Ft as resolveMaintenanceForLocation, Nt as isOrderInProgressStatus, S as GfoodBellAndMenu, Xt as shouldShowLinkStoreScreen, Yt as normalizeLojaId, a as unlockLojaBellAudio, at as createLojaColaborador, b as WeatherResponsibilityWarningBox, ct as getLojaColaboradoresPinMap, dn as isProtectedAdminEmailAccount, dt as saveLojaColaboradorUserPin, en as closeLojaNowFirestore, f as AddressPinMap, fn as isProtectedAdminEmailSync, ft as toggleLojaColaboradorAtivo, g as geocodeBrazilianAddressClient, ht as verifyLojaColaboradorUserPin, i as stopLojaOrderBellAlert, it as checkLojaColaboradorUsernameAvailable, jt as EMPTY_MAINTENANCE_CONFIG, k as useMobileFullscreenOverlay, lt as listLojaColaboradores, mt as validateLojaColaboradorUsername, nn as resolveLojaDocId, nt as appendLojaHistorico, ot as deleteLojaColaborador, p as CepAddressInput, pt as validateLojaColaboradorPassword, r as requestLojaNotificationPermission, rn as syncLojaInactivityDeadlineKeepalive, rt as changeLojaColaboradorPassword, st as getLojaColaboradorUserPinStatus, t as getLojaNotificationPermission, tt as COLAB_USER_PIN_NOT_CONFIGURED_MSG, ut as listLojaHistorico, y as OrderClimaProofCard } from "./vite-entry-rywwA3-E.js";
+import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-C-JU5rZL.js";
+import { C as PasswordInput, Ft as resolveMaintenanceForLocation, Nt as isOrderInProgressStatus, S as GfoodBellAndMenu, Xt as shouldShowLinkStoreScreen, Yt as normalizeLojaId, a as unlockLojaBellAudio, at as createLojaColaborador, b as WeatherResponsibilityWarningBox, ct as getLojaColaboradoresPinMap, dn as isProtectedAdminEmailAccount, dt as subscribeLojaHistorico, en as closeLojaNowFirestore, f as AddressPinMap, fn as isProtectedAdminEmailSync, ft as toggleLojaColaboradorAtivo, g as geocodeBrazilianAddressClient, ht as verifyLojaColaboradorUserPin, i as stopLojaOrderBellAlert, it as checkLojaColaboradorUsernameAvailable, jt as EMPTY_MAINTENANCE_CONFIG, k as useMobileFullscreenOverlay, lt as listLojaColaboradores, mt as validateLojaColaboradorUsername, nn as resolveLojaDocId, nt as appendLojaHistorico, ot as deleteLojaColaborador, p as CepAddressInput, pt as validateLojaColaboradorPassword, r as requestLojaNotificationPermission, rn as syncLojaInactivityDeadlineKeepalive, rt as changeLojaColaboradorPassword, st as getLojaColaboradorUserPinStatus, t as getLojaNotificationPermission, tt as COLAB_USER_PIN_NOT_CONFIGURED_MSG, ut as saveLojaColaboradorUserPin, y as OrderClimaProofCard } from "./vite-entry-CboZhLOp.js";
 import { t as require_jsx_runtime } from "./vendor-react-D2INy1bo.js";
 import { $t as isDeliveryCategory, At as getAvailableDriversForStore, B as LOJA_PAUSA_MOTIVO_NAO_ATENDEU, Bt as getPedidoAdmFinalizacaoInfo, C as DEFAULT_TAXA_LOJA_APP_PCT, Ct as formatLojaCountdownMMSS, Dt as formatWeightKg, Fn as sanitizeLojaHorariosSemana, G as STORE_CATEGORY_PRESETS, I as LOJA_INACTIVITY_TIMEOUT_MS, Jt as getTodayLojaScheduleLabel, L as LOJA_LOCKED_BY_DRIVER_ERROR, Mn as parseGfoodPlatformRules, Ot as fromCents, P as LOJA_DIAS_SEMANA_LIST, R as LOJA_ORDER_RING_TIMEOUT_MS, Rn as toCents, S as DEFAULT_LOJA_HORARIOS_SEMANA, St as formatDateTime, T as DRIVER_CALL_TIMEOUT_MS, Xt as hasConfiguredLojaSchedule, Yn as isValidNonZeroCoords, _t as formatBRL, bt as formatCentsBRL, et as buildLojaInactivityPauseReason, hn as isWithinLojaSchedule, in as isPedidoConfirmedPaid, on as isPedidoLockedByAppDriver, pt as computePedidoStorePaymentSummary, r as ALEGRE_ES_CENTER, st as calculateStoreWaitFee, tn as isFarmaciaCategory, u as BTMFOOD_ICON_LOJA_URL, ut as clampLojaInactivityMinutes, wt as formatOrderStatusLabel, xn as normalizeStoreSignupCategory, xt as formatClimaDeclaracaoLabel, z as LOJA_PAUSA_MOTIVO_FORA_HORARIO } from "./btm-BUD3lQvv.js";
-import { C as getTodayIsoDateLocal, D as printLojaFinanceiroClosing, S as getFinanceiroOrderDate, T as normalizeFinanceiroTaxaPct, a as fetchStoreRepasses, b as formatIsoDateBR, c as subscribeStoreRepasses, d as buildLojaFinanceiroMensalHistory, h as computeStoreUnifiedRepasseSummary, i as fetchStoreFinanceiroPedidos, m as computeFinanceiroOrderSplit, v as exportLojaFinanceiroPdf, w as isFinanceiroPaidOrder, y as formatFinanceiroTaxaPct } from "./financeiro-repasses-db-DSzlQU4N.js";
+import { C as getTodayIsoDateLocal, D as printLojaFinanceiroClosing, S as getFinanceiroOrderDate, T as normalizeFinanceiroTaxaPct, a as fetchStoreRepasses, b as formatIsoDateBR, c as subscribeStoreRepasses, d as buildLojaFinanceiroMensalHistory, h as computeStoreUnifiedRepasseSummary, i as fetchStoreFinanceiroPedidos, m as computeFinanceiroOrderSplit, v as exportLojaFinanceiroPdf, w as isFinanceiroPaidOrder, y as formatFinanceiroTaxaPct } from "./financeiro-repasses-db-vPruk1mh.js";
 import { o as auth } from "./firebase-nxQG3j79.js";
-import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-CrPNtryZ.js";
+import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-Dd0_8wZS.js";
 // src/assets/images/loja_delivery_backdrop_1797469935563.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var import_react_dom = require_react_dom();
@@ -2029,6 +2029,7 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 	const [nome, setNome] = (0, import_react.useState)("");
 	const [username, setUsername] = (0, import_react.useState)("");
 	const [password, setPassword] = (0, import_react.useState)("");
+	const [showNewPassword, setShowNewPassword] = (0, import_react.useState)(false);
 	const [usernameStatus, setUsernameStatus] = (0, import_react.useState)("idle");
 	const [usernameError, setUsernameError] = (0, import_react.useState)(null);
 	const [savingNew, setSavingNew] = (0, import_react.useState)(false);
@@ -2041,6 +2042,7 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 	const [pinError, setPinError] = (0, import_react.useState)(null);
 	const [pwdModalColab, setPwdModalColab] = (0, import_react.useState)(null);
 	const [newColabPassword, setNewColabPassword] = (0, import_react.useState)("");
+	const [showModalPassword, setShowModalPassword] = (0, import_react.useState)(false);
 	const [pwdSaving, setPwdSaving] = (0, import_react.useState)(false);
 	const [pwdError, setPwdError] = (0, import_react.useState)(null);
 	const [busyColabId, setBusyColabId] = (0, import_react.useState)(null);
@@ -2113,8 +2115,16 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 			window.clearTimeout(timer);
 		};
 	}, [username]);
-	const passwordCheck = validateLojaColaboradorPassword(password);
-	const newModalPasswordCheck = validateLojaColaboradorPassword(newColabPassword);
+	const passwordCheck = validateLojaColaboradorPassword(password, {
+		nome,
+		username,
+		lojaNome
+	});
+	const newModalPasswordCheck = validateLojaColaboradorPassword(newColabPassword, {
+		nome: pwdModalColab?.nome,
+		username: pwdModalColab?.username,
+		lojaNome
+	});
 	const handleOpenPinModal = (colab) => {
 		setOpenMenuColabId(null);
 		setPinModalColab(colab);
@@ -2200,6 +2210,7 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 		try {
 			const created = await createLojaColaborador({
 				lojaId,
+				lojaNome,
 				nome: cleanNome,
 				username: check.username,
 				password
@@ -2212,6 +2223,7 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 			setNome("");
 			setUsername("");
 			setPassword("");
+			setShowNewPassword(false);
 			setUsernameStatus("idle");
 			setUsernameError(null);
 			setFormFeedback({
@@ -2258,12 +2270,14 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 		try {
 			const updated = await changeLojaColaboradorPassword({
 				lojaId,
+				lojaNome,
 				colab: pwdModalColab,
 				newPassword: newColabPassword
 			});
 			setColaboradores((prev) => prev.map((c) => c.id === updated.id ? updated : c));
 			setPwdModalColab(null);
 			setNewColabPassword("");
+			setShowModalPassword(false);
 			onNotify?.("ok", `Senha de ${updated.nome} alterada com sucesso!`);
 		} catch (err) {
 			setPwdError(err instanceof Error ? err.message : "Erro ao trocar a senha.");
@@ -2299,123 +2313,158 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 	};
 	const canSubmitNew = nome.trim().length >= 2 && usernameStatus === "ok" && passwordCheck.valid && !savingNew;
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "space-y-4",
+		className: "space-y-3",
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm",
+				className: "bg-white border-2 border-[#FFD6BA] rounded-2xl sm:rounded-3xl p-4 sm:px-5 sm:py-3.5 space-y-2.5 shadow-sm",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-center gap-2.5 border-b border-[#FFF0E6] pb-3",
+					className: "flex items-center gap-2 border-b border-[#FFF0E6] pb-2",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0",
-						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(UserPlus, { className: "w-5 h-5" })
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-						className: "text-base font-extrabold text-neutral-900",
-						children: "Cadastrar colaborador"
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-						className: "text-xs text-neutral-500",
-						children: [
-							"Ele entra pelo mesmo campo de login usando nome de usuário e senha, direto na loja ",
-							lojaNome,
-							"."
-						]
-					})] })]
+						className: "w-8 h-8 rounded-lg bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(UserPlus, { className: "w-4 h-4" })
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+							className: "text-sm sm:text-[15px] font-extrabold text-neutral-900 whitespace-nowrap",
+							children: "Cadastrar colaborador"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+							className: "text-[11px] text-neutral-500 truncate",
+							children: [
+								"Acesso pelo mesmo login na loja ",
+								lojaNome,
+								"."
+							]
+						})]
+					})]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
 					onSubmit: handleCreateSubmit,
-					className: "space-y-3.5",
+					className: "space-y-2",
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "grid grid-cols-1 md:grid-cols-3 gap-3 items-start",
+							className: "grid grid-cols-1 md:grid-cols-3 gap-2.5 items-start",
 							children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-									className: "block text-xs font-bold text-neutral-700 mb-1",
-									children: "Nome da pessoa *"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-									type: "text",
-									required: true,
-									value: nome,
-									onChange: (e) => {
-										setNome(e.target.value);
-										setFormFeedback(null);
-									},
-									placeholder: "Ex: Maria Silva",
-									className: "w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm focus:outline-none focus:border-[#FF6A00]"
-								})] }),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-										className: "block text-xs font-bold text-neutral-700 mb-1",
-										children: "Nome de usuário *"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+										className: "block text-[11px] font-bold text-neutral-700 mb-0.5",
+										children: "Nome da pessoa *"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 										type: "text",
 										required: true,
-										autoCapitalize: "none",
-										autoCorrect: "off",
-										spellCheck: false,
-										value: username,
+										value: nome,
 										onChange: (e) => {
-											setUsername(e.target.value);
+											setNome(e.target.value);
 											setFormFeedback(null);
 										},
-										placeholder: "Ex: maria.burguer",
-										className: `w-full h-11 px-3 rounded-xl border text-sm focus:outline-none ${usernameStatus === "err" ? "border-red-400 bg-red-50/60 focus:border-red-500" : usernameStatus === "ok" ? "border-emerald-400 bg-emerald-50/40 focus:border-emerald-500" : "border-[#FFD6BA] bg-[#FFF8F3] focus:border-[#FF6A00]"}`
-									}),
-									usernameStatus === "checking" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-										className: "text-[11px] font-bold text-neutral-500 mt-1 flex items-center gap-1",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-3 h-3 animate-spin" }), "Verificando usuário..."]
-									}),
-									usernameStatus === "err" && usernameError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-										className: "text-[11px] font-bold text-red-600 mt-1",
-										children: usernameError
-									}),
-									usernameStatus === "ok" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-										className: "text-[11px] font-bold text-emerald-700 mt-1 flex items-center gap-1",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3 h-3" }), "Usuário disponível"]
-									}),
-									usernameStatus === "idle" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-										className: "text-[10px] text-neutral-500 mt-1",
-										children: "Mínimo 8 caracteres. Só letras minúsculas, números, ponto e underline (sem espaço e sem @)."
-									})
-								] }),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-										className: "block text-xs font-bold text-neutral-700 mb-1",
-										children: "Senha inicial *"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-										type: "password",
-										required: true,
-										value: password,
-										onChange: (e) => {
-											setPassword(e.target.value);
-											setFormFeedback(null);
-										},
-										placeholder: "Mín. 8 chars, letra e número",
-										className: `w-full h-11 px-3 rounded-xl border text-sm focus:outline-none ${password && !passwordCheck.valid ? "border-red-400 bg-red-50/60 focus:border-red-500" : password && passwordCheck.valid ? "border-emerald-400 bg-emerald-50/40 focus:border-emerald-500" : "border-[#FFD6BA] bg-[#FFF8F3] focus:border-[#FF6A00]"}`
-									}),
-									!password ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-										className: "text-[10px] text-neutral-500 mt-1",
-										children: "Mínimo 8 caracteres, com pelo menos 1 letra e 1 número."
-									}) : passwordCheck.valid ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-										className: "text-[11px] font-bold text-emerald-700 mt-1 flex items-center gap-1",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3 h-3" }), "Senha forte válida"]
-									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-										className: "text-[11px] font-bold text-red-600 mt-1",
-										children: passwordCheck.error
-									})
-								] })
+										placeholder: "Ex: Maria Silva",
+										className: "w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm focus:outline-none focus:border-[#FF6A00]"
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+											className: "block text-[11px] font-bold text-neutral-700 mb-0.5",
+											children: "Nome de usuário *"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+											type: "text",
+											required: true,
+											autoCapitalize: "none",
+											autoCorrect: "off",
+											spellCheck: false,
+											value: username,
+											onChange: (e) => {
+												setUsername(e.target.value);
+												setFormFeedback(null);
+											},
+											placeholder: "Ex: maria.burguer",
+											className: `w-full h-10 px-3 rounded-xl border text-sm focus:outline-none ${usernameStatus === "err" ? "border-red-400 bg-red-50/60 focus:border-red-500" : usernameStatus === "ok" ? "border-emerald-400 bg-emerald-50/40 focus:border-emerald-500" : "border-[#FFD6BA] bg-[#FFF8F3] focus:border-[#FF6A00]"}`
+										}),
+										usernameStatus === "checking" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+											className: "text-[10px] font-bold text-neutral-500 mt-0.5 flex items-center gap-1 whitespace-nowrap truncate",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-3 h-3 animate-spin shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "truncate",
+												children: "Verificando usuário..."
+											})]
+										}),
+										usernameStatus === "err" && usernameError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											title: usernameError,
+											className: "text-[10px] font-bold text-red-600 mt-0.5 whitespace-nowrap truncate",
+											children: usernameError
+										}),
+										usernameStatus === "ok" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+											className: "text-[10px] font-bold text-emerald-700 mt-0.5 flex items-center gap-1 whitespace-nowrap truncate",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "truncate",
+												children: "Usuário disponível"
+											})]
+										}),
+										usernameStatus === "idle" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											title: "Mínimo 8 caracteres. Só letras minúsculas, números, ponto e underline (sem espaço e sem @).",
+											className: "text-[10px] text-neutral-500 mt-0.5 whitespace-nowrap truncate",
+											children: "Mín. 8 chars: minúsc., números, . e _"
+										})
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+											className: "block text-[11px] font-bold text-neutral-700 mb-0.5",
+											children: "Senha inicial *"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "relative",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+												type: showNewPassword ? "text" : "password",
+												required: true,
+												value: password,
+												onChange: (e) => {
+													setPassword(e.target.value);
+													setFormFeedback(null);
+												},
+												placeholder: "Mín. 8 chars, letra e número",
+												className: `w-full h-10 pl-3 pr-10 rounded-xl border text-sm focus:outline-none ${password && !passwordCheck.valid ? "border-red-400 bg-red-50/60 focus:border-red-500" : password && passwordCheck.valid ? "border-emerald-400 bg-emerald-50/40 focus:border-emerald-500" : "border-[#FFD6BA] bg-[#FFF8F3] focus:border-[#FF6A00]"}`
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => setShowNewPassword((prev) => !prev),
+												"aria-label": showNewPassword ? "Esconder senha" : "Mostrar senha",
+												title: showNewPassword ? "Esconder senha" : "Mostrar senha",
+												className: "absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-neutral-500 hover:text-[#FF6A00] hover:bg-[#FFF0E6] inline-flex items-center justify-center transition-colors cursor-pointer",
+												children: showNewPassword ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EyeOff, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-4 h-4" })
+											})]
+										}),
+										!password ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											title: "Mínimo 8 caracteres, com pelo menos 1 letra e 1 número.",
+											className: "text-[10px] text-neutral-500 mt-0.5 whitespace-nowrap truncate",
+											children: "Mín. 8 chars, letra e número"
+										}) : passwordCheck.valid ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+											className: "text-[10px] font-bold text-emerald-700 mt-0.5 flex items-center gap-1 whitespace-nowrap truncate",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "truncate",
+												children: "Senha forte válida"
+											})]
+										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											title: passwordCheck.error || void 0,
+											className: "text-[10px] font-bold text-red-600 mt-0.5 md:whitespace-nowrap md:truncate",
+											children: passwordCheck.error
+										})
+									]
+								})
 							]
 						}),
 						formFeedback && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: `rounded-xl px-3.5 py-2.5 text-xs font-bold border ${formFeedback.type === "ok" ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-700"}`,
+							className: `rounded-xl px-3 py-2 text-xs font-bold border ${formFeedback.type === "ok" ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-700"}`,
 							children: formFeedback.text
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "flex justify-end",
+							className: "flex justify-end pt-0.5",
 							children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "submit",
 								disabled: !canSubmitNew,
-								className: "h-11 px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed",
-								children: [savingNew ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-4 h-4 animate-spin" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: savingNew ? "Cadastrando..." : "Salvar colaborador" })]
+								className: "h-9 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed",
+								children: [savingNew ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LoaderCircle, { className: "w-3.5 h-3.5 animate-spin" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: savingNew ? "Cadastrando..." : "Salvar colaborador" })]
 							})
 						})
 					]
@@ -2525,6 +2574,7 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 											setOpenMenuColabId(null);
 											setPwdModalColab(colab);
 											setNewColabPassword("");
+											setShowModalPassword(false);
 											setPwdError(null);
 										},
 										className: "w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center gap-2.5 cursor-pointer",
@@ -2682,16 +2732,26 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 									className: "block text-xs font-bold text-neutral-700 mb-1",
 									children: ["Nova senha para ", pwdModalColab.username]
 								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-									type: "password",
-									required: true,
-									value: newColabPassword,
-									onChange: (e) => {
-										setNewColabPassword(e.target.value);
-										setPwdError(null);
-									},
-									placeholder: "Mín. 8 chars, letra e número",
-									className: `w-full h-11 px-3 rounded-xl border text-sm focus:outline-none ${newColabPassword && !newModalPasswordCheck.valid ? "border-red-400 bg-red-50/60 focus:border-red-500" : newColabPassword && newModalPasswordCheck.valid ? "border-emerald-400 bg-emerald-50/40 focus:border-emerald-500" : "border-[#FFD6BA] bg-[#FFF8F3] focus:border-[#FF6A00]"}`
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "relative",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: showModalPassword ? "text" : "password",
+										required: true,
+										value: newColabPassword,
+										onChange: (e) => {
+											setNewColabPassword(e.target.value);
+											setPwdError(null);
+										},
+										placeholder: "Mín. 8 chars, letra e número",
+										className: `w-full h-11 pl-3 pr-11 rounded-xl border text-sm focus:outline-none ${newColabPassword && !newModalPasswordCheck.valid ? "border-red-400 bg-red-50/60 focus:border-red-500" : newColabPassword && newModalPasswordCheck.valid ? "border-emerald-400 bg-emerald-50/40 focus:border-emerald-500" : "border-[#FFD6BA] bg-[#FFF8F3] focus:border-[#FF6A00]"}`
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => setShowModalPassword((prev) => !prev),
+										"aria-label": showModalPassword ? "Esconder senha" : "Mostrar senha",
+										title: showModalPassword ? "Esconder senha" : "Mostrar senha",
+										className: "absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg text-neutral-500 hover:text-[#FF6A00] hover:bg-[#FFF0E6] inline-flex items-center justify-center transition-colors cursor-pointer",
+										children: showModalPassword ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EyeOff, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eye, { className: "w-4 h-4" })
+									})]
 								}),
 								!newColabPassword ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 									className: "text-[10px] text-neutral-500 mt-1",
@@ -2789,7 +2849,13 @@ var LojaColaboradoresPanel = ({ lojaId, lojaNome, onNotify, onRequestOwnerPin })
 	});
 };
 // src/components/LojaHistoricoPanel.tsx
+function isAutomaticEntry(entry) {
+	const acao = String(entry.acao || "").toUpperCase();
+	if (acao === "LOJA_FECHADA_AUTO" || acao === "LOJA_ABERTA_AUTO" || acao === "LOJA_PAUSADA_AUTO") return true;
+	return /automaticamente/i.test(String(entry.descricao || ""));
+}
 function formatHistoryActorBadge(entry) {
+	if (isAutomaticEntry(entry)) return "AUTO";
 	if (entry.actorTipo === "ADM") return "ADM";
 	if (entry.actorTipo === "DONO" || entry.actorTipo === "LOJA") return "LOJA";
 	return String(entry.actorNome || "Colaborador").replace(/\s*\(colaborador\)\s*$/i, "").trim() || "Colaborador";
@@ -2797,7 +2863,18 @@ function formatHistoryActorBadge(entry) {
 function formatHistoryDescription(entry) {
 	const raw = String(entry.descricao || "");
 	if (entry.actorTipo === "DONO" || entry.actorTipo === "LOJA") return raw.replace(/^(\d{2}:\d{2}\s*-\s*)Dono\s+/, "$1Loja ");
-	if (entry.actorTipo === "COLABORADOR") return raw.replace(/\s+\(colaborador\)(?=\s|$)/i, "");
+	if (entry.actorTipo === "COLABORADOR") {
+		const withoutSuffix = raw.replace(/\s+\(colaborador\)(?=\s|$)/i, "");
+		const username = String(entry.actorUsername || "").trim().toLowerCase();
+		if (username && !withoutSuffix.toLowerCase().includes(`(${username})`)) {
+			const cleanedName = String(entry.actorNome || "").replace(/\s*\(colaborador\)\s*$/i, "").trim();
+			if (cleanedName) {
+				const escaped = cleanedName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+				return withoutSuffix.replace(new RegExp(`^(\\d{2}:\\d{2}\\s*-\\s*${escaped})\\b`), `$1 (${username})`);
+			}
+		}
+		return withoutSuffix;
+	}
 	return raw;
 }
 var LojaHistoricoPanel = ({ lojaId }) => {
@@ -2805,21 +2882,21 @@ var LojaHistoricoPanel = ({ lojaId }) => {
 	const [loading, setLoading] = (0, import_react.useState)(true);
 	const [error, setError] = (0, import_react.useState)(null);
 	const [searchTerm, setSearchTerm] = (0, import_react.useState)("");
-	const loadEntries = (0, import_react.useCallback)(async () => {
+	(0, import_react.useEffect)(() => {
 		setLoading(true);
 		setError(null);
-		try {
-			const list = await listLojaHistorico(lojaId, 250);
+		const unsubscribe = subscribeLojaHistorico(lojaId, (list) => {
 			setEntries(list);
-		} catch (err) {
-			setError(err instanceof Error ? err.message : "Não foi possível carregar o histórico.");
-		} finally {
 			setLoading(false);
-		}
+			setError(null);
+		}, (err) => {
+			setError(err.message || "Não foi possível carregar o histórico.");
+			setLoading(false);
+		}, 250);
+		return () => {
+			unsubscribe();
+		};
 	}, [lojaId]);
-	(0, import_react.useEffect)(() => {
-		loadEntries();
-	}, [loadEntries]);
 	const filtered = (0, import_react.useMemo)(() => {
 		const q = searchTerm.trim().toLowerCase();
 		if (!q) return entries;
@@ -2843,7 +2920,7 @@ var LojaHistoricoPanel = ({ lojaId }) => {
 					children: "Histórico da loja"
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 					className: "text-xs text-neutral-500",
-					children: "Somente leitura. Mostra do mais recente para o mais antigo — ninguém apaga pelo painel."
+					children: "Atualiza em tempo real direto do servidor. Mostra do mais recente para o mais antigo — ninguém apaga pelo painel."
 				})] })]
 			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "relative w-full sm:w-64",
@@ -2867,9 +2944,10 @@ var LojaHistoricoPanel = ({ lojaId }) => {
 		}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 			className: "divide-y divide-[#FFF0E6] border border-[#FFD6BA] rounded-2xl overflow-hidden",
 			children: filtered.map((entry) => {
+				const auto = isAutomaticEntry(entry);
 				const badgeLabel = formatHistoryActorBadge(entry);
 				const displayDesc = formatHistoryDescription(entry);
-				const badgeClass = entry.actorTipo === "ADM" ? "bg-violet-50 text-violet-700 border border-violet-200" : entry.actorTipo === "DONO" || entry.actorTipo === "LOJA" ? "bg-[#FFF0E6] text-[#FF6A00]" : "bg-sky-50 text-sky-700 border border-sky-200";
+				const badgeClass = auto ? "bg-amber-50 text-amber-800 border border-amber-200" : entry.actorTipo === "ADM" ? "bg-violet-50 text-violet-700 border border-violet-200" : entry.actorTipo === "DONO" || entry.actorTipo === "LOJA" ? "bg-[#FFF0E6] text-[#FF6A00]" : "bg-sky-50 text-sky-700 border border-sky-200";
 				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 bg-white hover:bg-[#FFFDFB]",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
@@ -4315,6 +4393,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 	}, [postLojaInactivityToSw]);
 	const handlePauseLoja = (0, import_react.useCallback)(async (pausaMotivo) => {
 		if (!loja) return;
+		const wasOpen = Boolean(loja.ativa);
 		stopLojaOrderBellAlert();
 		const motivoFinal = pausaMotivo || "Loja pausada manualmente";
 		setLocalPauseReason(motivoFinal);
@@ -4332,7 +4411,48 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		} catch {
 			await closeLojaNowFirestore(loja.id, motivoFinal);
 		}
-		appendLojaHistorico({
+		if (!wasOpen) return;
+		const now = /* @__PURE__ */ new Date();
+		const dateKey = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+		if (pausaMotivo === "Loja fechada automaticamente fora do horário cadastrado") {
+			const normalizedSchedule = sanitizeLojaHorariosSemana(loja.horariosSemana);
+			const dayKey = String(now.getDay());
+			const prevKey = String((now.getDay() + 6) % 7);
+			const todayCfg = normalizedSchedule?.[dayKey];
+			const prevCfg = normalizedSchedule?.[prevKey];
+			const fechaLabel = todayCfg?.ativo && todayCfg.fecha || prevCfg?.ativo && prevCfg.fecha || `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+			appendLojaHistorico({
+				lojaId: loja.id,
+				actor: {
+					tipo: "LOJA",
+					nome: "Loja"
+				},
+				acao: "LOJA_FECHADA_AUTO",
+				descricao: `Loja fechada automaticamente (horário de fechamento: ${fechaLabel})`,
+				isAutomatic: true,
+				dedupKey: `auto_close_${dateKey}_${fechaLabel.replace(":", "")}`
+			});
+		} else if (pausaMotivo === "Loja fechada automaticamente após 5 minutos sem confirmar o pedido recebido") appendLojaHistorico({
+			lojaId: loja.id,
+			actor: {
+				tipo: "LOJA",
+				nome: "Loja"
+			},
+			acao: "LOJA_PAUSADA_AUTO",
+			descricao: "Loja pausada automaticamente (pedido não atendido no tempo limite)",
+			isAutomatic: true
+		});
+		else if (pausaMotivo && /inatividade/i.test(pausaMotivo)) appendLojaHistorico({
+			lojaId: loja.id,
+			actor: {
+				tipo: "LOJA",
+				nome: "Loja"
+			},
+			acao: "LOJA_PAUSADA_AUTO",
+			descricao: "Loja pausada automaticamente (inatividade)",
+			isAutomatic: true
+		});
+		else appendLojaHistorico({
 			lojaId: loja.id,
 			actor: actorIdentity,
 			acao: "LOJA_FECHADA",
@@ -4420,12 +4540,13 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		setInactivityTimerPaused(false);
 		setInactivityRemainingMs(durationMs);
 		setLocalPauseReason(null);
+		const wasOpen = Boolean(loja.ativa);
 		await onToggleLoja(loja.id, true, loja.climaDeclarado || "TEMPO_BOM", {
 			abertaForaDoHorario: true,
 			inatividadeMinutos: durationMin,
 			inatividadeAteMs: nextDeadline
 		});
-		appendLojaHistorico({
+		if (!wasOpen) appendLojaHistorico({
 			lojaId: loja.id,
 			actor: actorIdentity,
 			acao: "LOJA_ABERTA",
@@ -4491,12 +4612,13 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 			ringWatchStartByOrderRef.current.clear();
 			setInactivityRemainingMs(durationMs);
 			setLocalPauseReason(null);
+			const wasOpen = Boolean(loja.ativa);
 			await onToggleLoja(loja.id, true, chosen, {
 				abertaForaDoHorario: false,
 				inatividadeMinutos: durationMin,
 				inatividadeAteMs: nextDeadline
 			});
-			appendLojaHistorico({
+			if (!wasOpen) appendLojaHistorico({
 				lojaId: loja.id,
 				actor: actorIdentity,
 				acao: "LOJA_ABERTA",

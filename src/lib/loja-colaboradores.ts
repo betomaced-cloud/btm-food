@@ -11,6 +11,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   setDoc,
   updateDoc,
@@ -368,7 +369,8 @@ function getNowFormatted(): {
 }
 
 /**
- * Registra uma ação importante no histórico imutável da loja.
+ * Registra uma ação importante no histórico imutável da loja (salvo no Firestore).
+ * Resolve automaticamente a identidade real do colaborador a partir da sessão autenticada.
  * Falhas de rede não bloqueiam operações principais da loja.
  */
 export async function appendLojaHistorico(params: {
@@ -376,30 +378,70 @@ export async function appendLojaHistorico(params: {
   actor: LojaActorIdentity;
   acao: string;
   descricao: string;
+  isAutomatic?: boolean;
+  dedupKey?: string;
 }): Promise<void> {
   const cleanLojaId = Number(params.lojaId);
   if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) return;
-  const isColab = params.actor.tipo === 'COLABORADOR';
-  const isAdm = params.actor.tipo === 'ADM';
-  const normalizedTipo: LojaHistoricoEntry['actorTipo'] = isColab
-    ? 'COLABORADOR'
-    : isAdm
-    ? 'ADM'
-    : 'LOJA';
-  const actorLabel = isColab
-    ? params.actor.nome.trim() || 'Colaborador'
-    : isAdm
-    ? 'ADM'
-    : 'Loja';
+
+  const isAutomatic = Boolean(params.isAutomatic);
+  let normalizedTipo: LojaHistoricoEntry['actorTipo'] =
+    params.actor.tipo === 'COLABORADOR'
+      ? 'COLABORADOR'
+      : params.actor.tipo === 'ADM'
+      ? 'ADM'
+      : 'LOJA';
+  let resolvedNome =
+    normalizedTipo === 'COLABORADOR'
+      ? params.actor.nome.trim() || 'Colaborador'
+      : normalizedTipo === 'ADM'
+      ? 'ADM'
+      : 'Loja';
+  let resolvedUsername =
+    normalizedTipo === 'COLABORADOR'
+      ? (params.actor.username || '').trim().toLowerCase()
+      : '';
+
+  // Garante que quem fez é sempre quem está autenticado no servidor/Firebase Auth
+  const currentUser = auth.currentUser;
+  if (currentUser && isLojaColaboradorAuthEmail(currentUser.email)) {
+    const authColab = await resolveActiveLojaColaboradorByAuthUid(
+      currentUser.uid
+    );
+    if (authColab && authColab.lojaId === cleanLojaId) {
+      normalizedTipo = 'COLABORADOR';
+      resolvedNome = authColab.nome.trim() || authColab.username;
+      resolvedUsername = authColab.username.trim().toLowerCase();
+    }
+  }
+
   const { iso, ms, horaLabel, dataLabel } = getNowFormatted();
-  const entryId = `h_${cleanLojaId}_${ms}_${generateRandomHex(4)}`;
-  const fullDesc = `${horaLabel} - ${actorLabel} ${params.descricao.trim()}`;
+  const safeDedup = String(params.dedupKey || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .slice(0, 64);
+  const entryId = safeDedup
+    ? `h_${cleanLojaId}_${safeDedup}`
+    : `h_${cleanLojaId}_${ms}_${generateRandomHex(4)}`;
+
+  const cleanDesc = params.descricao.trim();
+  const usernamePart =
+    normalizedTipo === 'COLABORADOR' && resolvedUsername
+      ? ` (${resolvedUsername})`
+      : '';
+  const fullDesc = isAutomatic
+    ? `${horaLabel} - ${cleanDesc}`
+    : `${horaLabel} - ${resolvedNome}${usernamePart} ${cleanDesc}`;
+
   const payload: LojaHistoricoEntry = {
     id: entryId,
     lojaId: cleanLojaId,
     actorTipo: normalizedTipo,
-    actorNome: actorLabel,
-    ...(params.actor.username ? { actorUsername: params.actor.username } : {}),
+    actorNome: resolvedNome,
+    ...(normalizedTipo === 'COLABORADOR' && resolvedUsername
+      ? { actorUsername: resolvedUsername }
+      : {}),
     acao: params.acao.trim().slice(0, 60),
     descricao: fullDesc.slice(0, 400),
     horaLabel,
@@ -410,6 +452,17 @@ export async function appendLojaHistorico(params: {
   try {
     await setDoc(doc(db, 'loja_historico', entryId), payload);
   } catch (err) {
+    // Se já existe um registro automático com o mesmo dedupKey (criado por outro aparelho/aba), ignora silenciosamente
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (
+      safeDedup &&
+      (code.includes('already-exists') || code.includes('permission-denied'))
+    ) {
+      return;
+    }
     console.warn('Não foi possível registrar no histórico da loja:', err);
   }
 }
@@ -430,6 +483,40 @@ export async function listLojaHistorico(
   return snap.docs
     .map((d) => d.data() as LojaHistoricoEntry)
     .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+}
+
+export function subscribeLojaHistorico(
+  lojaId: number,
+  onEntries: (entries: LojaHistoricoEntry[]) => void,
+  onError?: (err: Error) => void,
+  maxItems = 250
+): () => void {
+  const cleanLojaId = Number(lojaId);
+  if (!Number.isFinite(cleanLojaId) || cleanLojaId <= 0) {
+    onEntries([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'loja_historico'),
+    where('lojaId', '==', cleanLojaId),
+    limit(Math.max(1, Math.min(500, maxItems)))
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const sorted = snap.docs
+        .map((d) => d.data() as LojaHistoricoEntry)
+        .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+      onEntries(sorted);
+    },
+    (err) => {
+      onError?.(
+        err instanceof Error
+          ? err
+          : new Error('Não foi possível carregar o histórico.')
+      );
+    }
+  );
 }
 
 export async function checkLojaColaboradorUsernameAvailable(

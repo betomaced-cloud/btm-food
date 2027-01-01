@@ -6012,10 +6012,6 @@
     stroke-width: 2.5px;
   }
 
-  .stroke-\[2\.25\] {
-    stroke-width: 2.25px;
-  }
-
   .stroke-\[2\.75\] {
     stroke-width: 2.75px;
   }
@@ -7315,16 +7311,6 @@
     }
   }
 
-  .text-white\/55 {
-    color: #ffffff8c;
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .text-white\/55 {
-      color: color-mix(in oklab, var(--color-white) 55%, transparent);
-    }
-  }
-
   .text-white\/60 {
     color: #fff9;
   }
@@ -8121,12 +8107,6 @@
 
   .drop-shadow-\[0_1px_1px_rgba\(0\,0\,0\,0\.2\)\] {
     --tw-drop-shadow-size: drop-shadow(0 1px 1px var(--tw-drop-shadow-color, #0003));
-    --tw-drop-shadow: var(--tw-drop-shadow-size);
-    filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, );
-  }
-
-  .drop-shadow-\[0_1px_3px_rgba\(0\,0\,0\,0\.7\)\] {
-    --tw-drop-shadow-size: drop-shadow(0 1px 3px var(--tw-drop-shadow-color, #000000b3));
     --tw-drop-shadow: var(--tw-drop-shadow-size);
     filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, );
   }
@@ -9162,16 +9142,6 @@
       color: var(--color-white);
     }
 
-    .hover\:text-white\/90:hover {
-      color: #ffffffe6;
-    }
-
-    @supports (color: color-mix(in lab, red, red)) {
-      .hover\:text-white\/90:hover {
-        color: color-mix(in oklab, var(--color-white) 90%, transparent);
-      }
-    }
-
     .hover\:text-white\/95:hover {
       color: #fffffff2;
     }
@@ -10200,6 +10170,10 @@
       padding-block: calc(var(--spacing) * 2.5);
     }
 
+    .sm\:py-3\.5 {
+      padding-block: calc(var(--spacing) * 3.5);
+    }
+
     .sm\:py-4 {
       padding-block: calc(var(--spacing) * 4);
     }
@@ -10427,6 +10401,12 @@
       gap: calc(var(--spacing) * 3);
     }
 
+    .md\:truncate {
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
     .md\:overflow-visible {
       overflow: visible;
     }
@@ -10438,6 +10418,10 @@
     .md\:text-lg {
       font-size: var(--text-lg);
       line-height: var(--tw-leading, var(--text-lg--line-height));
+    }
+
+    .md\:whitespace-nowrap {
+      white-space: nowrap;
     }
   }
 
