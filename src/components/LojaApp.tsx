@@ -644,6 +644,31 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     targetLabel?: string;
     afterUnlock?: () => void;
   } | null>(null);
+  const [openProductMenuId, setOpenProductMenuId] = useState<string | null>(null);
+  const [deleteConfirmProduto, setDeleteConfirmProduto] = useState<{
+    id: string;
+    nome: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!openProductMenuId) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.('[data-product-menu="true"]')) return;
+      setOpenProductMenuId(null);
+    };
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenProductMenuId(null);
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [openProductMenuId]);
+  useEffect(() => {
+    setOpenProductMenuId(null);
+  }, [activeSection, selectedCardapioCategoryKey, loja?.id]);
   const [ajustesPasswordGate, setAjustesPasswordGate] = useState<{
     afterUnlock?: () => void;
     defaultTab?: 'perfil' | 'endereco' | 'senha';
@@ -719,8 +744,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   }, [ganhosDoDiaVisible, loadStorePanelPinStatus, loja?.id]);
 
   const SECTION_PIN_LABELS: Partial<Record<LojaSectionKey, string>> = {
-    cardapio: 'Cardápio',
-    horario: 'Horário da Loja',
     perfil: 'Perfil da Loja',
     minhas_lojas: 'Minhas Lojas',
     taxas: 'Financeiro',
@@ -876,11 +899,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const requestProtectedSection = useCallback(
     async (next: LojaSectionKey, afterUnlock?: () => void) => {
-      // Pedidos, Clima Sincronizado e Home nunca pedem PIN
+      // Pedidos, Cardápio, Horário, Clima Sincronizado e Home entram sem PIN
       if (
         next === 'home' ||
         next === 'pedidos' ||
         next === 'clima' ||
+        next === 'cardapio' ||
+        next === 'horario' ||
         !loja?.id
       ) {
         navigateToSection(next);
@@ -2303,8 +2328,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     }
   };
 
-  const handleSaveHorariosSemana = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const performSaveHorariosSemana = async () => {
     if (!loja || !onUpdateLojaConfig || horariosSaving) return;
     setHorariosSaving(true);
     try {
@@ -2320,6 +2344,19 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     } finally {
       setHorariosSaving(false);
     }
+  };
+
+  const handleSaveHorariosSemana = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loja || !onUpdateLojaConfig || horariosSaving) return;
+    const status = await loadStorePanelPinStatus(loja.id);
+    setPinGateModal({
+      mode: status.hasPin ? 'verify' : 'create',
+      targetLabel: 'Salvar Horário da Loja',
+      afterUnlock: () => {
+        void performSaveHorariosSemana();
+      },
+    });
   };
 
   const handleUnlockClientEstradaChao = async () => {
@@ -3812,6 +3849,29 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     await persistCardapioList(nextList, `"${itemNome}" removido do cardápio.`);
   };
 
+  const requestEditCardapioItemWithPin = async (item: MenuItem) => {
+    setOpenProductMenuId(null);
+    if (!loja?.id) return;
+    const status = await loadStorePanelPinStatus(loja.id);
+    setPinGateModal({
+      mode: status.hasPin ? 'verify' : 'create',
+      targetLabel: 'Editar produto',
+      afterUnlock: () => handleStartEditCardapioItem(item),
+    });
+  };
+
+  const requestDeleteCardapioItemWithPin = async (item: MenuItem) => {
+    setOpenProductMenuId(null);
+    if (!loja?.id) return;
+    const status = await loadStorePanelPinStatus(loja.id);
+    setPinGateModal({
+      mode: status.hasPin ? 'verify' : 'create',
+      targetLabel: 'Excluir produto',
+      afterUnlock: () =>
+        setDeleteConfirmProduto({ id: item.id, nome: item.nome }),
+    });
+  };
+
   const handleGenerateReturnCode = async (pedidoId: number) => {
     setReturnCodeBusyId(pedidoId);
     try {
@@ -4307,17 +4367,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         <div className="absolute inset-0 bg-gradient-to-br from-black/74 via-black/66 to-[#1A0C04]/78" />
       </div>
 
-      {/* Área invisível de hover no canto esquerdo com apenas os 3 pontinhos laranja visíveis (PC) */}
+      {/* Quadradinho discreto e semi-transparente no canto esquerdo para abrir o menu lateral (PC) */}
       {pcSidebarCollapsed && (
         <div
           onMouseEnter={openPcSidebar}
           onMouseLeave={scheduleClosePcSidebar}
-          className="hidden lg:block fixed top-0 left-0 bottom-0 w-10 z-40 pointer-events-none"
+          className="hidden lg:block fixed top-0 left-0 w-7 h-14 z-40 pointer-events-none"
         >
-          <div
-            aria-hidden="true"
-            className="pointer-events-auto absolute top-0 left-0 bottom-0 w-3"
-          />
           <button
             ref={pcReopenBtnRef}
             type="button"
@@ -4325,15 +4381,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             onFocus={openPcSidebar}
             onClick={openPcSidebar}
             aria-label="Abrir menu lateral"
-            title="Passe o mouse para abrir o menu"
-            className="pointer-events-auto absolute top-7 left-2 w-8 h-8 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white shadow-md shadow-[#FF6A00]/35 border border-white/80 inline-flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer"
-          >
-            <MoreVertical className="w-4 h-4 stroke-[2.5]" />
-          </button>
+            title="Abrir menu"
+            className="pointer-events-auto absolute top-5 left-2.5 w-4 h-4 rounded-[4px] bg-white/25 hover:bg-white/50 border border-white/40 backdrop-blur-xs shadow-xs transition-all cursor-pointer"
+          />
         </div>
       )}
 
-      {/* Menu lateral flutuante de abas no PC (abre ao passar o mouse nos 3 pontinhos laranja e fecha ao tirar o mouse da lateral) */}
+      {/* Menu lateral flutuante de abas no PC (abre ao passar o mouse ou clicar no quadradinho do canto e fecha ao tirar o mouse da lateral) */}
       <aside
         ref={pcSidebarRef}
         aria-label="Menu da Loja"
@@ -4461,9 +4515,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 key: 'cardapio',
                 label: 'Cardápio',
                 icon: <UtensilsCrossed className="w-4 h-4 shrink-0" />,
-                locked: true,
+                locked: false,
                 active: activeSection === 'cardapio',
-                onClick: () => void requestProtectedSection('cardapio'),
+                onClick: () => navigateToSection('cardapio'),
               },
               {
                 key: 'taxas',
@@ -4487,9 +4541,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 key: 'horario',
                 label: 'Horário',
                 icon: <Clock className="w-4 h-4 shrink-0" />,
-                locked: true,
+                locked: false,
                 active: activeSection === 'horario',
-                onClick: () => void requestProtectedSection('horario'),
+                onClick: () => navigateToSection('horario'),
               },
               {
                 key: 'feedback',
@@ -4891,7 +4945,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     >
                       <Clock className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{lojaTodayScheduleLabel}</span>
-                      <Lock className="w-3 h-3 text-white/80 shrink-0" />
                     </button>
 
                     <span aria-hidden="true" className="text-white/50">
@@ -4936,7 +4989,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         >
                           <Clock className="w-3.5 h-3.5 shrink-0" />
                           <span className="truncate">{lojaTodayScheduleLabel}</span>
-                          <Lock className="w-3 h-3 opacity-70 shrink-0" />
                         </button>
                       </div>
                       <p className="text-sm text-neutral-700 leading-snug truncate">
@@ -5034,7 +5086,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     >
                       <Clock className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{lojaTodayScheduleLabel}</span>
-                      <Lock className="w-3 h-3 text-[#FF6A00]/75 shrink-0" />
                     </button>
                   </div>
 
@@ -5358,10 +5409,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </button>
 
-              {/* 2. Cardápio (COM PIN) */}
+              {/* 2. Cardápio (ENTRADA SEM PIN; PIN só ao editar/excluir produto) */}
               <button
                 type="button"
-                onClick={() => void requestProtectedSection('cardapio')}
+                onClick={() => navigateToSection('cardapio')}
                 className="group relative overflow-hidden bg-white/95 hover:bg-white border-2 border-[#FF6A00]/25 hover:border-[#FF6A00] rounded-3xl p-4 sm:p-5 text-left shadow-lg shadow-black/10 hover:shadow-xl hover:shadow-[#FF6A00]/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[148px] sm:min-h-[156px] cursor-pointer"
               >
                 <div
@@ -5372,11 +5423,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#F25C00] to-[#CC4100] text-white flex items-center justify-center shadow-md shadow-[#FF6A00]/35 ring-1 ring-black/5 group-hover:scale-105 transition-transform shrink-0">
                     <UtensilsCrossed className="w-7 h-7" />
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-neutral-900/65" />
-                    <div className="w-8 h-8 rounded-full bg-[#FFF3EA] group-hover:bg-[#FF6A00] text-[#FF6A00] group-hover:text-white flex items-center justify-center transition-colors">
-                      <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
-                    </div>
+                  <div className="w-8 h-8 rounded-full bg-[#FFF3EA] group-hover:bg-[#FF6A00] text-[#FF6A00] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
+                    <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
                   </div>
                 </div>
                 <div className="relative z-10 min-w-0">
@@ -5438,10 +5486,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </button>
 
-              {/* 5. Horário da Loja (TRAVADO COM PIN) */}
+              {/* 5. Horário da Loja (ENTRADA SEM PIN; PIN só ao salvar) */}
               <button
                 type="button"
-                onClick={() => void requestProtectedSection('horario')}
+                onClick={() => navigateToSection('horario')}
                 className="group relative overflow-hidden bg-white/95 hover:bg-white border-2 border-[#FF6A00]/25 hover:border-[#FF6A00] rounded-3xl p-4 sm:p-5 text-left shadow-lg shadow-black/10 hover:shadow-xl hover:shadow-[#FF6A00]/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[148px] sm:min-h-[156px] cursor-pointer"
               >
                 <div
@@ -5452,11 +5500,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#F25C00] to-[#CC4100] text-white flex items-center justify-center shadow-md shadow-[#FF6A00]/35 ring-1 ring-black/5 group-hover:scale-105 transition-transform shrink-0">
                     <Clock className="w-7 h-7" />
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-neutral-900/65" />
-                    <div className="w-8 h-8 rounded-full bg-[#FFF3EA] group-hover:bg-[#FF6A00] text-[#FF6A00] group-hover:text-white flex items-center justify-center transition-colors">
-                      <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
-                    </div>
+                  <div className="w-8 h-8 rounded-full bg-[#FFF3EA] group-hover:bg-[#FF6A00] text-[#FF6A00] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
+                    <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
                   </div>
                 </div>
                 <div className="relative z-10 min-w-0">
@@ -5796,60 +5841,60 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </div>
                   ) : (
                     <>
-                      {/* Temperatura atual + condição + indicadores reais (laranja vivo igual aos botões e abas) */}
-                      <div className="rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white p-5 shadow-md shadow-[#FF6A00]/25">
-                        <div className="flex items-center justify-between gap-4">
-                          <div>
-                            <p className="text-xs font-bold text-white/85">
+                      {/* Temperatura atual + condição + indicadores reais (compacto e em laranja translúcido suave igual ao Financeiro/Sincronização) */}
+                      <div className="rounded-2xl lg:max-w-[460px] bg-gradient-to-br from-[#FF6A00]/80 to-[#F25C00]/80 lg:bg-none lg:bg-[rgba(255,122,0,0.18)] lg:border lg:border-[#FF7A00]/35 lg:backdrop-blur-xs text-white p-3.5 sm:p-4 lg:p-3.5 shadow-sm lg:shadow-none">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-bold text-white/85 truncate">
                               Agora em {realWeather.cityLabel}
                             </p>
-                            <div className="flex items-baseline gap-2 mt-1">
-                              <span className="text-4xl sm:text-5xl font-black font-mono-num tabular-nums leading-none">
+                            <div className="flex items-baseline gap-2 mt-0.5">
+                              <span className="text-3xl sm:text-4xl lg:text-3xl font-black font-mono-num tabular-nums leading-none">
                                 {realWeather.current.tempC}°C
                               </span>
-                              <span className="text-xs sm:text-sm font-bold text-white/90">
+                              <span className="text-[11px] sm:text-xs font-bold text-white/90 whitespace-nowrap">
                                 Sensação {realWeather.current.feelsLikeC}°C
                               </span>
                             </div>
-                            <p className="text-sm font-extrabold text-white mt-1.5">
+                            <p className="text-xs font-extrabold text-white/95 mt-1 truncate">
                               {realWeather.current.conditionLabel}
                             </p>
                           </div>
-                          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                          <div className="w-12 h-12 sm:w-14 sm:h-14 lg:w-11 lg:h-11 rounded-xl bg-white/15 border border-white/25 lg:bg-[rgba(255,122,0,0.22)] lg:border-[#FF7A00]/35 flex items-center justify-center shrink-0">
                             {renderRealWeatherIcon(
                               realWeather.current.icon,
-                              'w-9 h-9 sm:w-11 sm:h-11 text-white'
+                              'w-7 h-7 sm:w-8 sm:h-8 lg:w-6 lg:h-6 text-white lg:text-[#FF9E57]'
                             )}
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2 sm:gap-3 mt-4 pt-4 border-t border-white/20">
-                          <div className="bg-white/15 rounded-xl px-3 py-2.5">
-                            <div className="flex items-center gap-1 text-[11px] font-semibold text-white/85">
-                              <Droplets className="w-3.5 h-3.5 shrink-0" />
+                        <div className="grid grid-cols-3 gap-2 mt-2.5 pt-2.5 border-t border-white/20 lg:border-[#FF7A00]/25">
+                          <div className="bg-white/15 lg:bg-[rgba(255,122,0,0.12)] lg:border lg:border-[#FF7A00]/20 rounded-lg px-2.5 py-1.5">
+                            <div className="flex items-center gap-1 text-[10px] font-semibold text-white/85">
+                              <Droplets className="w-3 h-3 shrink-0 lg:text-[#FF9E57]" />
                               <span>Umidade</span>
                             </div>
-                            <p className="text-base sm:text-lg font-extrabold font-mono-num tabular-nums mt-0.5">
+                            <p className="text-sm sm:text-base lg:text-sm font-extrabold font-mono-num tabular-nums mt-0.5">
                               {realWeather.current.humidityPct}%
                             </p>
                           </div>
 
-                          <div className="bg-white/15 rounded-xl px-3 py-2.5">
-                            <div className="flex items-center gap-1 text-[11px] font-semibold text-white/85">
-                              <Wind className="w-3.5 h-3.5 shrink-0" />
+                          <div className="bg-white/15 lg:bg-[rgba(255,122,0,0.12)] lg:border lg:border-[#FF7A00]/20 rounded-lg px-2.5 py-1.5">
+                            <div className="flex items-center gap-1 text-[10px] font-semibold text-white/85">
+                              <Wind className="w-3 h-3 shrink-0 lg:text-[#FF9E57]" />
                               <span>Vento</span>
                             </div>
-                            <p className="text-base sm:text-lg font-extrabold font-mono-num tabular-nums mt-0.5">
+                            <p className="text-sm sm:text-base lg:text-sm font-extrabold font-mono-num tabular-nums mt-0.5">
                               {realWeather.current.windKmh} km/h
                             </p>
                           </div>
 
-                          <div className="bg-white/15 rounded-xl px-3 py-2.5">
-                            <div className="flex items-center gap-1 text-[11px] font-semibold text-white/85">
-                              <CloudRain className="w-3.5 h-3.5 shrink-0" />
+                          <div className="bg-white/15 lg:bg-[rgba(255,122,0,0.12)] lg:border lg:border-[#FF7A00]/20 rounded-lg px-2.5 py-1.5">
+                            <div className="flex items-center gap-1 text-[10px] font-semibold text-white/85">
+                              <CloudRain className="w-3 h-3 shrink-0 lg:text-[#FF9E57]" />
                               <span>Chuva hoje</span>
                             </div>
-                            <p className="text-base sm:text-lg font-extrabold font-mono-num tabular-nums mt-0.5">
+                            <p className="text-sm sm:text-base lg:text-sm font-extrabold font-mono-num tabular-nums mt-0.5">
                               {realWeather.rainOutlook.maxProbNext12hPct}%
                             </p>
                           </div>
@@ -7491,7 +7536,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </span>
                 </h2>
                 <p className="text-xs text-neutral-500 lg:text-white/70 mt-0.5">
-                  Gerencie os itens publicados para os clientes. Use Pausar, Editar ou excluir em cada card.
+                  Gerencie os itens publicados para os clientes. Use Pausar no card ou os três pontinhos para editar e excluir.
                 </p>
               </div>
               <div className="flex lg:justify-end shrink-0">
@@ -7603,10 +7648,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                         {activeGroup.items.map((item) => {
                           const isItemPaused = Boolean(item.pausado);
+                          const isMenuOpen = openProductMenuId === item.id;
                           return (
                             <div
                               key={item.id}
-                              className={`rounded-xl p-3 flex flex-col justify-between gap-2.5 border transition-all shadow-md shadow-black/15 ${
+                              className={`relative rounded-xl p-3 flex flex-col justify-between gap-2.5 border transition-all shadow-md shadow-black/15 ${
+                                isMenuOpen ? 'z-30' : 'z-0'
+                              } ${
                                 isItemPaused
                                   ? 'bg-white/90 border-neutral-300 opacity-85'
                                   : 'bg-white border-white/80 hover:shadow-lg hover:-translate-y-0.5'
@@ -7632,7 +7680,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                   )}
                                 </div>
                                 <div className="min-w-0 flex-1 space-y-0.5">
-                                  <div className="flex items-start justify-between gap-1.5">
+                                  <div className="flex items-start justify-between gap-1">
                                     <p
                                       className={`text-[13px] font-extrabold leading-snug line-clamp-2 ${
                                         isItemPaused
@@ -7642,11 +7690,70 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                     >
                                       {item.nome}
                                     </p>
-                                    {isItemPaused && (
-                                      <span className="px-1.5 py-0.5 rounded-full bg-neutral-200 text-neutral-700 text-[9px] font-black uppercase tracking-wide shrink-0">
-                                        Pausado
-                                      </span>
-                                    )}
+                                    <div
+                                      className="flex items-center gap-1 shrink-0"
+                                      data-product-menu="true"
+                                    >
+                                      {isItemPaused && (
+                                        <span className="px-1.5 py-0.5 rounded-full bg-neutral-200 text-neutral-700 text-[9px] font-black uppercase tracking-wide shrink-0">
+                                          Pausado
+                                        </span>
+                                      )}
+                                      <div className="relative">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setOpenProductMenuId((prev) =>
+                                              prev === item.id ? null : item.id
+                                            );
+                                          }}
+                                          aria-label={`Mais opções para ${item.nome}`}
+                                          aria-haspopup="menu"
+                                          aria-expanded={isMenuOpen}
+                                          title="Editar ou excluir"
+                                          className="w-7 h-7 rounded-lg text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 inline-flex items-center justify-center transition-colors cursor-pointer"
+                                        >
+                                          <MoreVertical className="w-4 h-4" />
+                                        </button>
+                                        {isMenuOpen && (
+                                          <div
+                                            role="menu"
+                                            className="absolute right-0 top-8 z-30 min-w-[148px] bg-white border border-[#FFD6BA] rounded-xl shadow-xl py-1 overflow-hidden"
+                                          >
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              onClick={() =>
+                                                void requestEditCardapioItemWithPin(item)
+                                              }
+                                              className="w-full px-3 py-2 text-left text-xs font-bold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                                            >
+                                              <span className="inline-flex items-center gap-2">
+                                                <Pencil className="w-3.5 h-3.5 shrink-0" />
+                                                Editar
+                                              </span>
+                                              <Lock className="w-3 h-3 opacity-45 shrink-0" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              disabled={busy || cardapioSaving}
+                                              onClick={() =>
+                                                void requestDeleteCardapioItemWithPin(item)
+                                              }
+                                              className="w-full px-3 py-2 text-left text-xs font-bold text-red-600 hover:bg-red-50 flex items-center justify-between gap-2 cursor-pointer transition-colors disabled:opacity-50"
+                                            >
+                                              <span className="inline-flex items-center gap-2">
+                                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                                Excluir
+                                              </span>
+                                              <Lock className="w-3 h-3 opacity-45 shrink-0" />
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
                                   </div>
                                   <p
                                     className={`text-sm font-black font-mono-num ${
@@ -7678,12 +7785,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-1.5 pt-2 border-t border-neutral-100">
+                              <div className="flex items-center pt-2 border-t border-neutral-100">
                                 <button
                                   type="button"
                                   disabled={busy || cardapioSaving}
                                   onClick={() => void handleTogglePauseCardapioItem(item)}
-                                  className={`flex-1 min-h-[32px] px-2.5 rounded-lg border text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors disabled:opacity-50 ${
+                                  className={`w-full min-h-[32px] px-2.5 rounded-lg border text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
                                     isItemPaused
                                       ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white'
                                       : 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-800'
@@ -7691,35 +7798,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 >
                                   {isItemPaused ? (
                                     <>
-                                      <PlayCircle className="w-3 h-3 shrink-0" />
+                                      <PlayCircle className="w-3.5 h-3.5 shrink-0" />
                                       Despausar
                                     </>
                                   ) : (
                                     <>
-                                      <PauseCircle className="w-3 h-3 shrink-0" />
+                                      <PauseCircle className="w-3.5 h-3.5 shrink-0" />
                                       Pausar
                                     </>
                                   )}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleStartEditCardapioItem(item)}
-                                  className="flex-1 min-h-[32px] px-2.5 rounded-lg bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                                >
-                                  <Pencil className="w-3 h-3 shrink-0" />
-                                  Editar
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy || cardapioSaving}
-                                  onClick={() =>
-                                    void handleDeleteCardapioItem(item.id, item.nome)
-                                  }
-                                  aria-label={`Remover ${item.nome}`}
-                                  title={`Excluir ${item.nome}`}
-                                  className="min-h-[32px] w-8 rounded-lg bg-red-50 border border-red-200 text-red-600 hover:bg-red-100 text-xs font-bold inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               </div>
                             </div>
@@ -10193,6 +10280,78 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       className="h-12 px-4 rounded-2xl bg-red-600 hover:bg-red-700 text-white text-sm font-extrabold disabled:opacity-50 cursor-pointer"
                     >
                       {deletingPedidoId !== null ? 'Excluindo...' : 'Sim, excluir'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )}
+
+        {deleteConfirmProduto &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Excluir ${deleteConfirmProduto.nome}`}
+              onClick={() => {
+                if (!cardapioSaving) setDeleteConfirmProduto(null);
+              }}
+              className="fixed inset-0 z-[1350] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white border-2 border-red-600 rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden"
+              >
+                <div className="bg-red-600 text-white px-5 py-4 flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    <h3 className="text-sm font-extrabold truncate">
+                      Excluir produto
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={cardapioSaving}
+                    onClick={() => setDeleteConfirmProduto(null)}
+                    aria-label="Fechar confirmação"
+                    className="w-9 h-9 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-5 space-y-4">
+                  <div className="space-y-1.5">
+                    <p className="text-base font-extrabold text-neutral-900">
+                      Tem certeza que quer excluir?
+                    </p>
+                    <p className="text-xs text-neutral-600">
+                      O produto <strong>{deleteConfirmProduto.nome}</strong> será removido do cardápio da sua loja.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      disabled={cardapioSaving}
+                      onClick={() => setDeleteConfirmProduto(null)}
+                      className="h-12 px-4 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-sm font-extrabold cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cardapioSaving}
+                      onClick={() => {
+                        const target = deleteConfirmProduto;
+                        setDeleteConfirmProduto(null);
+                        void handleDeleteCardapioItem(target.id, target.nome);
+                      }}
+                      className="h-12 px-4 rounded-2xl bg-red-600 hover:bg-red-700 text-white text-sm font-extrabold disabled:opacity-50 cursor-pointer"
+                    >
+                      {cardapioSaving ? 'Excluindo...' : 'Sim, excluir'}
                     </button>
                   </div>
                 </div>
