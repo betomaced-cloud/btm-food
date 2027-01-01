@@ -36,6 +36,10 @@ export interface LojaPinModalProps {
   onClose: () => void;
   onSuccess: (result: { mode: LojaPinModalMode }) => void;
   onForgotPin?: () => void;
+  customVerify?: (pin: string) => Promise<LojaPinVerifyResponse>;
+  customTitle?: string;
+  hideForgotPin?: boolean;
+  lockoutLabelMinutes?: number;
 }
 
 type PinSlots = [string, string, string, string];
@@ -59,6 +63,10 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
   onClose,
   onSuccess,
   onForgotPin,
+  customVerify,
+  customTitle,
+  hideForgotPin,
+  lockoutLabelMinutes = 5,
 }) => {
   // Steps:
   // create: 'new' -> 'confirm'
@@ -207,18 +215,20 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
         if (effectiveMode === 'verify') {
           setBusy(true);
           try {
-            const res = await apiFetch<LojaPinVerifyResponse>(
-              `/api/lojas/${lojaId}/pin/verify`,
-              {
-                method: 'POST',
-                body: JSON.stringify({ pin: pinValue }),
-              }
-            );
+            const res = customVerify
+              ? await customVerify(pinValue)
+              : await apiFetch<LojaPinVerifyResponse>(
+                  `/api/lojas/${lojaId}/pin/verify`,
+                  {
+                    method: 'POST',
+                    body: JSON.stringify({ pin: pinValue }),
+                  }
+                );
             if (res.ok && res.verified) {
               onSuccess({ mode: 'verify' });
               return;
             }
-            if (res.needsSetup) {
+            if (!customVerify && res.needsSetup) {
               setEffectiveMode('create');
               setStep('new');
               updateSlots([...EMPTY_SLOTS] as PinSlots);
@@ -356,6 +366,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
       apiFetch,
       busy,
       currentPinSaved,
+      customVerify,
       effectiveMode,
       firstNewPin,
       focusSlot,
@@ -627,7 +638,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
       ? 'Criar PIN da loja'
       : effectiveMode === 'change'
       ? 'Trocar PIN da loja'
-      : 'PIN da loja';
+      : customTitle || 'PIN da loja';
 
   const promptSubtitle =
     effectiveMode === 'verify'
@@ -752,14 +763,14 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
             <p className="text-xs font-extrabold text-red-100">{errorMsg}</p>
             {isLocked ? (
               <p className="text-[11px] font-bold text-red-200 font-mono-num">
-                Bloqueado por 5 minutos · Tente novamente em{' '}
+                Bloqueado por {lockoutLabelMinutes} minutos · Tente novamente em{' '}
                 {formatCountdown(remainingLockMs)}
               </p>
             ) : attemptsLeft !== null && attemptsLeft > 0 ? (
               <p className="text-[11px] font-semibold text-red-200">
                 {attemptsLeft === 1
-                  ? 'Resta 1 tentativa antes do bloqueio de 5 minutos.'
-                  : `Restam ${attemptsLeft} tentativas antes do bloqueio de 5 minutos.`}
+                  ? `Resta 1 tentativa antes do bloqueio de ${lockoutLabelMinutes} minutos.`
+                  : `Restam ${attemptsLeft} tentativas antes do bloqueio de ${lockoutLabelMinutes} minutos.`}
               </p>
             ) : null}
           </div>
@@ -814,7 +825,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
               Verificando PIN...
             </p>
           )}
-          {onForgotPin && (step === 'verify' || step === 'current') && (
+          {!hideForgotPin && onForgotPin && (step === 'verify' || step === 'current') && (
             <button
               type="button"
               disabled={busy}

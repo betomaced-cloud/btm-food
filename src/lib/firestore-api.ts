@@ -2192,6 +2192,7 @@ interface CallerAuthContext {
   isMainAdmin: boolean;
   isAdm: boolean;
   ownedLojaIds: Set<number>;
+  colaboradorLojaId: number | null;
   ownedEntregadorIds: Set<number>;
   ownedClienteIds: Set<number>;
 }
@@ -2242,6 +2243,7 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
       isMainAdmin: false,
       isAdm: false,
       ownedLojaIds: new Set<number>(),
+      colaboradorLojaId: null,
       ownedEntregadorIds: new Set<number>(),
       ownedClienteIds: new Set<number>(),
     };
@@ -2358,6 +2360,24 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
   for (const l of lojas) {
     if (matchesCallerIdentity(l, uid, email)) ownedLojaIds.add(Number(l.id));
   }
+  let colaboradorLojaId: number | null = null;
+  if (uid && email.endsWith('.loja-colab@portal.btmfood.app')) {
+    try {
+      const colabAuthSnap = await getDoc(doc(db, 'loja_colaborador_auth', uid));
+      if (colabAuthSnap.exists()) {
+        const colabAuthData = colabAuthSnap.data() as {
+          lojaId?: number;
+          ativo?: boolean;
+        };
+        const cid = Number(colabAuthData.lojaId);
+        if (colabAuthData.ativo === true && Number.isFinite(cid) && cid > 0) {
+          colaboradorLojaId = cid;
+        }
+      }
+    } catch {
+      colaboradorLojaId = null;
+    }
+  }
   const ownedEntregadorIds = new Set<number>();
   for (const e of entregadores) {
     if (matchesCallerIdentity(e, uid, email)) ownedEntregadorIds.add(Number(e.id));
@@ -2374,6 +2394,7 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
     isMainAdmin,
     isAdm: isMainAdmin || isSocio || isColaborador,
     ownedLojaIds,
+    colaboradorLojaId,
     ownedEntregadorIds,
     ownedClienteIds,
   };
@@ -7142,12 +7163,36 @@ export async function executeFirestoreApi<T = unknown>(
   if (lojaMatch && method === 'PATCH') {
     const id = Number(lojaMatch[1]);
     const caller = await resolveCallerAuthContext();
-    if (!caller.authenticated || (!caller.isAdm && !caller.ownedLojaIds.has(id))) {
+    const isOwnerOrAdm = caller.isAdm || caller.ownedLojaIds.has(id);
+    const isActiveColabForLoja = caller.colaboradorLojaId === id;
+    if (!caller.authenticated || (!isOwnerOrAdm && !isActiveColabForLoja)) {
       throw new Error('Acesso negado: você só pode editar a sua própria loja.');
     }
     const found = await findDocById<Loja>('lojas', id);
     if (!found) throw new Error('Loja não encontrada.');
     const patch: Record<string, unknown> = stripUndefined({ ...body });
+    if (!isOwnerOrAdm && isActiveColabForLoja) {
+      const allowedColabKeys = new Set([
+        'ativa',
+        'abertaForaDoHorario',
+        'online',
+        'onlineHeartbeatMs',
+        'inatividadeMinutos',
+        'inatividadeAteMs',
+        'pausadaEm',
+        'pausaMotivo',
+        'cardapio',
+        'produtos',
+        'horariosSemana',
+        'categoriasCardapio',
+        'updatedAt',
+      ]);
+      for (const k of Object.keys(patch)) {
+        if (!allowedColabKeys.has(k)) {
+          delete patch[k];
+        }
+      }
+    }
     delete patch.senha;
     delete patch.pin;
     delete patch.id;
@@ -10930,6 +10975,7 @@ export async function executeFirestoreApi<T = unknown>(
       const canViewPayment =
         callerPayStatus.isAdm ||
         callerPayStatus.ownedLojaIds.has(Number(pedido.lojaId)) ||
+        callerPayStatus.colaboradorLojaId === Number(pedido.lojaId) ||
         (pedido.clienteId !== null &&
           pedido.clienteId !== undefined &&
           callerPayStatus.ownedClienteIds.has(Number(pedido.clienteId)));
@@ -11200,7 +11246,9 @@ export async function executeFirestoreApi<T = unknown>(
         throw new Error('Sessão expirada. Faça login novamente.');
       }
 
-      const isOwningStore = callerStatus.ownedLojaIds.has(Number(pedido.lojaId));
+      const isOwningStore =
+        callerStatus.ownedLojaIds.has(Number(pedido.lojaId)) ||
+        callerStatus.colaboradorLojaId === Number(pedido.lojaId);
       const isOwningClient =
         pedido.clienteId !== null &&
         pedido.clienteId !== undefined &&
@@ -12215,7 +12263,9 @@ export async function executeFirestoreApi<T = unknown>(
 
     if (action === 'chamar-entregador' && method === 'POST') {
       const callerCall = await resolveCallerAuthContext();
-      const ownsStoreForCall = callerCall.ownedLojaIds.has(Number(pedido.lojaId));
+      const ownsStoreForCall =
+        callerCall.ownedLojaIds.has(Number(pedido.lojaId)) ||
+        callerCall.colaboradorLojaId === Number(pedido.lojaId);
       if (!callerCall.authenticated || (!callerCall.isAdm && !ownsStoreForCall)) {
         throw new Error('Acesso negado: apenas a loja titular ou o ADM pode chamar entregador.');
       }
@@ -12266,7 +12316,9 @@ export async function executeFirestoreApi<T = unknown>(
     ) {
       const callerDisp = await resolveCallerAuthContext();
       const driverId = Number(body.entregadorId ?? pedido.chamadaEntregadorId ?? 0);
-      const ownsLojaDisp = callerDisp.ownedLojaIds.has(Number(pedido.lojaId));
+      const ownsLojaDisp =
+        callerDisp.ownedLojaIds.has(Number(pedido.lojaId)) ||
+        callerDisp.colaboradorLojaId === Number(pedido.lojaId);
       const ownsDriverDisp =
         (driverId > 0 && callerDisp.ownedEntregadorIds.has(driverId)) ||
         (pedido.chamadaEntregadorId != null &&
@@ -12598,7 +12650,9 @@ export async function executeFirestoreApi<T = unknown>(
 
     if (action === 'gerar-codigo-devolucao' && method === 'POST') {
       const callerGenDev = await resolveCallerAuthContext();
-      const ownsStoreGenDev = callerGenDev.ownedLojaIds.has(Number(pedido.lojaId));
+      const ownsStoreGenDev =
+        callerGenDev.ownedLojaIds.has(Number(pedido.lojaId)) ||
+        callerGenDev.colaboradorLojaId === Number(pedido.lojaId);
       if (!callerGenDev.authenticated || (!callerGenDev.isAdm && !ownsStoreGenDev)) {
         throw new Error('Acesso negado: apenas a loja titular ou o ADM pode gerar o código de devolução.');
       }
@@ -12615,7 +12669,9 @@ export async function executeFirestoreApi<T = unknown>(
       method === 'POST'
     ) {
       const callerDevRes = await resolveCallerAuthContext();
-      const ownsStoreDev = callerDevRes.ownedLojaIds.has(Number(pedido.lojaId));
+      const ownsStoreDev =
+        callerDevRes.ownedLojaIds.has(Number(pedido.lojaId)) ||
+        callerDevRes.colaboradorLojaId === Number(pedido.lojaId);
       const ownsDriverDev =
         pedido.entregadorId !== null &&
         pedido.entregadorId !== undefined &&
@@ -13321,6 +13377,7 @@ export async function executeFirestoreApi<T = unknown>(
       const isParticipant =
         callerMsg.isAdm ||
         callerMsg.ownedLojaIds.has(Number(pedido.lojaId)) ||
+        callerMsg.colaboradorLojaId === Number(pedido.lojaId) ||
         (pedido.clienteId !== null &&
           pedido.clienteId !== undefined &&
           callerMsg.ownedClienteIds.has(Number(pedido.clienteId))) ||
@@ -13334,7 +13391,9 @@ export async function executeFirestoreApi<T = unknown>(
       if (!cleanMsg) {
         throw new Error('Digite uma mensagem antes de enviar.');
       }
-      const ownsLojaMsg = callerMsg.ownedLojaIds.has(Number(pedido.lojaId));
+      const ownsLojaMsg =
+        callerMsg.ownedLojaIds.has(Number(pedido.lojaId)) ||
+        callerMsg.colaboradorLojaId === Number(pedido.lojaId);
       const ownsClienteMsg =
         pedido.clienteId !== null &&
         pedido.clienteId !== undefined &&

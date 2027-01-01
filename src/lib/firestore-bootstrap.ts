@@ -763,11 +763,29 @@ export async function loadBootstrapFromFirestore(
     const directLojaList: BootstrapData['lojas'] = [];
     let directFetchSucceeded = false;
 
+    const isColabSession =
+      Boolean(curEmail) && curEmail.endsWith('.loja-colab@portal.btmfood.app');
     const candidateDirectIds = new Set<number>();
     const passedId = normalizeLojaId(targetId);
-    if (passedId) candidateDirectIds.add(passedId);
+    if (passedId && !isColabSession) candidateDirectIds.add(passedId);
 
-    if (curUid) {
+    if (curUid && isColabSession) {
+      try {
+        const cAuthSnap = await getDoc(doc(db, 'loja_colaborador_auth', curUid));
+        if (cAuthSnap.exists()) {
+          const cAuthData = cAuthSnap.data() as {
+            lojaId?: number;
+            ativo?: boolean;
+          };
+          const colabLojaId = normalizeLojaId(cAuthData.lojaId);
+          if (cAuthData.ativo === true && colabLojaId) {
+            candidateDirectIds.add(colabLojaId);
+          }
+        }
+      } catch {
+        // segue sem acesso se não conseguir validar vínculo
+      }
+    } else if (curUid) {
       try {
         const uSnap = await getDoc(doc(db, 'users', curUid));
         if (uSnap.exists()) {
@@ -808,7 +826,7 @@ export async function loadBootstrapFromFirestore(
     }
 
     const ownerQueries: Query<DocumentData>[] = [];
-    if (curUid) {
+    if (curUid && !isColabSession) {
       ownerQueries.push(
         query(collection(db, 'lojas'), where('uid', '==', curUid), limit(50)),
         query(collection(db, 'lojas'), where('authUid', '==', curUid), limit(50)),
@@ -903,7 +921,30 @@ export async function loadBootstrapFromFirestore(
         }
       }
 
+      const isColabPedidoSession =
+        effectivePortal === 'LOJA' &&
+        Boolean(curEmail) &&
+        curEmail.endsWith('.loja-colab@portal.btmfood.app');
+      if (isColabPedidoSession && curUid) {
+        try {
+          const cAuthSnap = await getDoc(doc(db, 'loja_colaborador_auth', curUid));
+          if (cAuthSnap.exists()) {
+            const cAuthData = cAuthSnap.data() as {
+              lojaId?: number;
+              ativo?: boolean;
+            };
+            const cid = normalizeLojaId(cAuthData.lojaId);
+            if (cAuthData.ativo === true && cid) {
+              resolvedTargetId = cid;
+            }
+          }
+        } catch {
+          resolvedTargetId = null;
+        }
+      }
+
       if (
+        !isColabPedidoSession &&
         (effectivePortal === 'LOJA' ||
           effectivePortal === 'ENTREGADOR' ||
           effectivePortal === 'CLIENTE') &&
@@ -923,7 +964,7 @@ export async function loadBootstrapFromFirestore(
             )
           );
         }
-        if (curUid) {
+        if (curUid && !isColabPedidoSession) {
           pedidoQueries.push(
             query(
               collection(db, 'pedidos'),

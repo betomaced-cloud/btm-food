@@ -90,6 +90,11 @@ import {
   saveLastLojaHint,
   shouldRestoreLojaSessionOnAuthChange,
 } from '../lib/loja-link-guard.ts';
+import {
+  isLojaColaboradorAuthEmail,
+  loginLojaColaborador,
+  resolveActiveLojaColaboradorByAuthUid,
+} from '../lib/loja-colaboradores.ts';
 
 async function authenticateWithGoogleInApp(
   portal: string = 'CLIENTE'
@@ -117,6 +122,10 @@ export interface CustomPortalSessionInfo {
   isSocio?: boolean;
   cidadeTravada?: string;
   username?: string;
+  isLojaColaborador?: boolean;
+  colaboradorId?: string;
+  colaboradorNome?: string;
+  colaboradorUsername?: string;
   permissoes?: string[];
   emailVerificado: boolean;
   canManageMaintenance?: boolean;
@@ -775,7 +784,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       if (session.portal === 'CLIENTE' || session.portal === 'LOJA') {
         writePersistedPortalSession(session.portal, fbUser.uid, session);
       }
-      if (session.portal === 'LOJA' && session.targetId) {
+      if (session.portal === 'LOJA' && session.targetId && !session.isLojaColaborador) {
         saveLastLojaHint({
           targetId: session.targetId,
           uid: fbUser.uid,
@@ -783,6 +792,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         });
       }
       if (
+        !session.isLojaColaborador &&
         (session.portal === 'CLIENTE' ||
           session.portal === 'LOJA' ||
           session.portal === 'ENTREGADOR') &&
@@ -790,10 +800,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       ) {
         void ensureUserPortalLink(session.portal, session.targetId);
       }
-      void syncAuthEmailToUserDocuments(fbUser, {
-        portal: session.portal,
-        targetId: session.targetId,
-      });
+      if (!session.isLojaColaborador) {
+        void syncAuthEmailToUserDocuments(fbUser, {
+          portal: session.portal,
+          targetId: session.targetId,
+        });
+      }
       if (
         session.portal === 'CLIENTE' ||
         session.portal === 'LOJA' ||
@@ -1033,6 +1045,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               targetPortal === 'LOJA'
                 ? persistedSnapshot?.targetId ?? lastLojaHint?.targetId ?? null
                 : null;
+
+            if (targetPortal === 'LOJA' && isLojaColaboradorAuthEmail(emailNorm)) {
+              const colab = await resolveActiveLojaColaboradorByAuthUid(
+                freshUser.uid
+              );
+              if (!active) return;
+              if (!colab) {
+                await firebaseSignOut(auth).catch(() => {});
+                writeLocalSingleSessionToken('LOJA', null);
+                activePortalRef.current = null;
+                setUser(null);
+                setCustomSession(null);
+                setVerificationStatus(null);
+                setLoading(false);
+                return;
+              }
+              const colabSession = buildFirebasePortalSession(
+                freshUser,
+                'LOJA',
+                {
+                  targetId: colab.lojaId,
+                  email: colab.username,
+                  username: colab.username,
+                  nome: colab.nome,
+                  isAdmin: false,
+                  isLojaColaborador: true,
+                  colaboradorId: colab.colabId,
+                  colaboradorNome: colab.nome,
+                  colaboradorUsername: colab.username,
+                  emailVerificado: true,
+                }
+              );
+              writeLocalSingleSessionToken('LOJA', null);
+              setActiveSingleSessionToken(null);
+              applyFirebaseSession(freshUser, colabSession, false, null);
+              setLoading(false);
+              return;
+            }
 
             const isScopedOtherPortalAlias =
               isPortalScopedAuthEmail(emailNorm) &&
@@ -1393,6 +1443,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }): Promise<CustomPortalSessionInfo | null> => {
       setAuthError(null);
       const cleanEmail = String(payload.identifier ?? '').trim().toLowerCase();
+      if (payload.portal === 'LOJA' && cleanEmail && !cleanEmail.includes('@')) {
+        setSuppressAutoSessionRestore(true);
+        try {
+          const colab = await loginLojaColaborador(cleanEmail, payload.password);
+          const fbUser = auth.currentUser;
+          if (!fbUser) {
+            setAuthError('Não foi possível iniciar a sessão do colaborador.');
+            return null;
+          }
+          pendingUnverifiedCredsRef.current = null;
+          setUnverifiedEmailBlock(null);
+          wrongPasswordCountRef.current = 0;
+          const colabSession = buildFirebasePortalSession(fbUser, 'LOJA', {
+            targetId: colab.lojaId,
+            email: colab.username,
+            username: colab.username,
+            nome: colab.nome,
+            isAdmin: false,
+            isLojaColaborador: true,
+            colaboradorId: colab.colabId,
+            colaboradorNome: colab.nome,
+            colaboradorUsername: colab.username,
+            emailVerificado: true,
+          });
+          writeLocalSingleSessionToken('LOJA', null);
+          setActiveSingleSessionToken(null);
+          applyFirebaseSession(fbUser, colabSession, false, null);
+          return colabSession;
+        } catch (err: unknown) {
+          setAuthError(
+            err instanceof Error
+              ? err.message
+              : 'Usuário ou senha incorretos.'
+          );
+          return null;
+        } finally {
+          setSuppressAutoSessionRestore(false);
+        }
+      }
       if (!cleanEmail || !cleanEmail.includes('@')) {
         setAuthError('Informe um endereço de e-mail válido.');
         return null;

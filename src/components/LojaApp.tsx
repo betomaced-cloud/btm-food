@@ -25,6 +25,7 @@ import {
   Droplets,
   Eye,
   EyeOff,
+  History,
   Home,
   Image as ImageIcon,
   KeyRound,
@@ -57,6 +58,7 @@ import {
   Sun,
   Thermometer,
   Trash2,
+  Users,
   UtensilsCrossed,
   Wallet,
   WifiOff,
@@ -202,6 +204,15 @@ import {
   LojaPinModalMode,
   LojaPinStatusResponse,
 } from './LojaPinModal.tsx';
+import { LojaColaboradoresPanel } from './LojaColaboradoresPanel.tsx';
+import { LojaHistoricoPanel } from './LojaHistoricoPanel.tsx';
+import {
+  appendLojaHistorico,
+  COLAB_PIN_NOT_CONFIGURED_MSG,
+  getLojaColaboradorPinStatus,
+  verifyLojaColaboradorPin,
+  type LojaActorIdentity,
+} from '../lib/loja-colaboradores.ts';
 
 export interface LojaMenuSignal {
   type: 'LOJA_HOME' | 'PERFIL' | 'PEDIDOS' | 'ENDERECO';
@@ -313,6 +324,10 @@ interface LojaAppProps {
   onMarkNotificationsRead?: () => Promise<void>;
   onDeleteNotification?: (id: number) => Promise<void>;
   onDeleteAllNotifications?: () => Promise<void>;
+  isLojaColaborador?: boolean;
+  colaboradorId?: string;
+  colaboradorNome?: string;
+  colaboradorUsername?: string;
 }
 
 const DriverAvatarCard: React.FC<{ entregador: Entregador }> = ({
@@ -420,6 +435,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   onMarkNotificationsRead,
   onDeleteNotification,
   onDeleteAllNotifications,
+  isLojaColaborador = false,
+  colaboradorId: _colaboradorId,
+  colaboradorNome,
+  colaboradorUsername,
 }) => {
   const emailMatchedLoja = useMemo(() => {
     const norm = String(userEmail ?? '').trim().toLowerCase();
@@ -557,7 +576,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [selectedCardapioCategoryKey, setSelectedCardapioCategoryKey] =
     useState<string>('');
   const [perfilTab, setPerfilTab] = useState<
-    'perfil' | 'endereco' | 'senha' | 'categoria'
+    'perfil' | 'endereco' | 'senha' | 'categoria' | 'colaboradores' | 'historico'
   >('perfil');
   const [showLogoEditorModal, setShowLogoEditorModal] = useState(false);
   const [pcSidebarCollapsed, setPcSidebarCollapsed] = useState(true);
@@ -624,12 +643,51 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     };
   }, [pcSidebarCollapsed, clearPcSidebarCloseTimer]);
 
-  const navigateToSection = useCallback((next: LojaSectionKey) => {
-    setActiveSection(next);
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+  const actorIdentity = useMemo<LojaActorIdentity>(
+    () =>
+      isLojaColaborador
+        ? {
+            tipo: 'COLABORADOR',
+            nome: colaboradorNome?.trim() || colaboradorUsername?.trim() || 'Colaborador',
+            username: colaboradorUsername?.trim() || undefined,
+          }
+        : {
+            tipo: 'DONO',
+            nome: 'Dono',
+          },
+    [isLojaColaborador, colaboradorNome, colaboradorUsername]
+  );
+
+  const navigateToSection = useCallback(
+    (next: LojaSectionKey) => {
+      if (
+        isLojaColaborador &&
+        (next === 'perfil' || next === 'taxas' || next === 'minhas_lojas')
+      ) {
+        setActiveSection('pedidos');
+        if (typeof window !== 'undefined') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
+      }
+      setActiveSection(next);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [isLojaColaborador]
+  );
+
+  useEffect(() => {
+    if (
+      isLojaColaborador &&
+      (activeSection === 'perfil' ||
+        activeSection === 'taxas' ||
+        activeSection === 'minhas_lojas')
+    ) {
+      setActiveSection('pedidos');
     }
-  }, []);
+  }, [isLojaColaborador, activeSection]);
 
   // PIN de 4 dígitos por loja para proteger funções (exceto Pedidos)
   const [hasStorePanelPin, setHasStorePanelPin] = useState<boolean>(
@@ -640,6 +698,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   >(null);
   const [pinGateModal, setPinGateModal] = useState<{
     mode: LojaPinModalMode;
+    pinScope?: 'owner' | 'colab';
     targetSection?: LojaSectionKey;
     targetLabel?: string;
     afterUnlock?: () => void;
@@ -724,10 +783,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   useEffect(() => {
     if (!loja?.id) return;
+    if (isLojaColaborador) {
+      setStorePanelPinLockedUntil(null);
+      return;
+    }
     setHasStorePanelPin(Boolean(loja.hasLojaPin));
     setStorePanelPinLockedUntil(null);
     void loadStorePanelPinStatus(loja.id);
-  }, [loja?.id, loja?.hasLojaPin, loadStorePanelPinStatus]);
+  }, [loja?.id, loja?.hasLojaPin, isLojaColaborador, loadStorePanelPinStatus]);
 
   const handleToggleGanhosDoDiaVisibility = useCallback(async () => {
     if (ganhosDoDiaVisible) {
@@ -897,8 +960,48 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     ]
   );
 
+  const openActionPinGate = useCallback(
+    async (targetLabel: string, afterUnlock: () => void) => {
+      if (!loja?.id) return;
+      if (isLojaColaborador) {
+        try {
+          const status = await getLojaColaboradorPinStatus(loja.id);
+          if (!status.hasPin) {
+            onNotify?.('err', COLAB_PIN_NOT_CONFIGURED_MSG);
+            return;
+          }
+          setStorePanelPinLockedUntil(status.locked ? status.lockedUntil : null);
+          setPinGateModal({
+            mode: 'verify',
+            pinScope: 'colab',
+            targetLabel,
+            afterUnlock,
+          });
+        } catch {
+          onNotify?.('err', COLAB_PIN_NOT_CONFIGURED_MSG);
+        }
+        return;
+      }
+      const status = await loadStorePanelPinStatus(loja.id);
+      setPinGateModal({
+        mode: status.hasPin ? 'verify' : 'create',
+        pinScope: 'owner',
+        targetLabel,
+        afterUnlock,
+      });
+    },
+    [isLojaColaborador, loadStorePanelPinStatus, loja?.id, onNotify]
+  );
+
   const requestProtectedSection = useCallback(
     async (next: LojaSectionKey, afterUnlock?: () => void) => {
+      if (
+        isLojaColaborador &&
+        (next === 'perfil' || next === 'taxas' || next === 'minhas_lojas')
+      ) {
+        navigateToSection('pedidos');
+        return;
+      }
       // Pedidos, Cardápio, Horário, Clima Sincronizado e Home entram sem PIN
       if (
         next === 'home' ||
@@ -920,12 +1023,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       const status = await loadStorePanelPinStatus(loja.id);
       setPinGateModal({
         mode: status.hasPin ? 'verify' : 'create',
+        pinScope: 'owner',
         targetSection: next,
         targetLabel: SECTION_PIN_LABELS[next] || 'Função protegida',
         afterUnlock,
       });
     },
-    [loadStorePanelPinStatus, loja?.id, navigateToSection, openAjustesPasswordGate]
+    [isLojaColaborador, loadStorePanelPinStatus, loja?.id, navigateToSection, openAjustesPasswordGate]
   );
 
   const handleOpenChangeStorePinModal = useCallback(async () => {
@@ -949,6 +1053,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     } else if (menuSignal.type === 'PEDIDOS') {
       navigateToSection('pedidos');
     } else if (menuSignal.type === 'PERFIL' || menuSignal.type === 'ENDERECO') {
+      if (isLojaColaborador) {
+        navigateToSection('pedidos');
+        return;
+      }
       void requestProtectedSection('perfil', () => {
         if (menuSignal.type === 'ENDERECO') {
           setPerfilTab('endereco');
@@ -963,7 +1071,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         }
       });
     }
-  }, [menuSignal?.type, menuSignal?.tick, navigateToSection, requestProtectedSection]);
+  }, [isLojaColaborador, menuSignal?.type, menuSignal?.tick, navigateToSection, requestProtectedSection]);
 
   const platformRules = useMemo(
     () => parseGfoodPlatformRules(data.configuracoes),
@@ -2121,8 +2229,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       } catch {
         await closeLojaNowFirestore(loja.id, motivoFinal);
       }
+      void appendLojaHistorico({
+        lojaId: loja.id,
+        actor: actorIdentity,
+        acao: 'LOJA_FECHADA',
+        descricao: 'fechou a loja',
+      });
     },
-    [loja, onToggleLoja, clearStoredInactivityDeadline, postLojaInactivityToSw]
+    [loja, onToggleLoja, clearStoredInactivityDeadline, postLojaInactivityToSw, actorIdentity]
   );
 
   const handlePauseLojaRef = useRef(handlePauseLoja);
@@ -2248,7 +2362,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         inatividadeAteMs: nextDeadline,
       }
     );
-  }, [loja, onToggleLoja, writeStoredInactivityDeadline]);
+    void appendLojaHistorico({
+      lojaId: loja.id,
+      actor: actorIdentity,
+      acao: 'LOJA_ABERTA',
+      descricao: 'abriu a loja',
+    });
+  }, [loja, onToggleLoja, writeStoredInactivityDeadline, actorIdentity]);
 
   const handleTogglePauseInactivityTimer = useCallback(() => {
     if (!loja?.id || !loja.ativa) return;
@@ -2321,6 +2441,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         inatividadeMinutos: durationMin,
         inatividadeAteMs: nextDeadline,
       });
+      void appendLojaHistorico({
+        lojaId: loja.id,
+        actor: actorIdentity,
+        acao: 'LOJA_ABERTA',
+        descricao: 'abriu a loja',
+      });
     } else {
       await onToggleLoja(loja.id, true, chosen, {
         abertaForaDoHorario: Boolean(loja.abertaForaDoHorario),
@@ -2332,8 +2458,33 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     if (!loja || !onUpdateLojaConfig || horariosSaving) return;
     setHorariosSaving(true);
     try {
+      const prevHorarios = loja.horariosSemana || {};
+      const dayLabels: Record<string, string> = {
+        seg: 'segunda',
+        ter: 'terça',
+        qua: 'quarta',
+        qui: 'quinta',
+        sex: 'sexta',
+        sab: 'sábado',
+        dom: 'domingo',
+      };
+      const changedDays: string[] = [];
+      for (const k of Object.keys(dayLabels)) {
+        const before = JSON.stringify((prevHorarios as Record<string, unknown>)[k] ?? null);
+        const after = JSON.stringify((horariosDraft as Record<string, unknown>)[k] ?? null);
+        if (before !== after) changedDays.push(dayLabels[k]);
+      }
       await onUpdateLojaConfig(loja.id, {
         horariosSemana: horariosDraft,
+      });
+      void appendLojaHistorico({
+        lojaId: loja.id,
+        actor: actorIdentity,
+        acao: 'HORARIO_SALVO',
+        descricao:
+          changedDays.length > 0
+            ? `alterou o horário de ${changedDays.join(', ')}`
+            : 'salvou o horário da loja',
       });
       onNotify?.('ok', 'Horário da loja salvo com sucesso!');
     } catch (err: unknown) {
@@ -2349,13 +2500,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const handleSaveHorariosSemana = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!loja || !onUpdateLojaConfig || horariosSaving) return;
-    const status = await loadStorePanelPinStatus(loja.id);
-    setPinGateModal({
-      mode: status.hasPin ? 'verify' : 'create',
-      targetLabel: 'Salvar Horário da Loja',
-      afterUnlock: () => {
-        void performSaveHorariosSemana();
-      },
+    await openActionPinGate('Salvar Horário da Loja', () => {
+      void performSaveHorariosSemana();
     });
   };
 
@@ -3411,7 +3557,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const activeLojaNumericId = loja ? Number(loja.id) : 0;
 
   useEffect(() => {
-    if (!Number.isInteger(activeLojaNumericId) || activeLojaNumericId <= 0) {
+    if (
+      isLojaColaborador ||
+      !Number.isInteger(activeLojaNumericId) ||
+      activeLojaNumericId <= 0
+    ) {
       setStoreRepassesMap({});
       setDirectStoreFinanceiroPedidos([]);
       return;
@@ -3437,7 +3587,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       cancelled = true;
       unsubscribe();
     };
-  }, [activeLojaNumericId, lojaPedidos.length]);
+  }, [activeLojaNumericId, isLojaColaborador, lojaPedidos.length]);
 
   const lojaRepasseSummary = useMemo(() => {
     if (!Number.isInteger(activeLojaNumericId) || activeLojaNumericId <= 0) {
@@ -3706,6 +3856,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         : `"${nome}" adicionado e publicado no cardápio!`
     );
     if (saved) {
+      if (loja?.id) {
+        void appendLojaHistorico({
+          lojaId: loja.id,
+          actor: actorIdentity,
+          acao: 'PRODUTO_CRIADO',
+          descricao: `adicionou o produto ${nome}`,
+        });
+      }
       if (resolvedMenuCat) registerMenuCategory(resolvedMenuCat);
       setNewItemForm((prev) => ({
         nome: '',
@@ -3814,6 +3972,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           }
         : it
     );
+    const previousItem = cardapioDraft.find((it) => it.id === editingItemId);
+    const nextPreco = Math.round(preco * 100) / 100;
     const saved = await persistCardapioList(
       nextList,
       resolvedMenuCat
@@ -3821,6 +3981,21 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         : `"${nome}" atualizado no cardápio!`
     );
     if (saved) {
+      if (loja?.id) {
+        const priceChanged =
+          previousItem &&
+          Math.abs(Number(previousItem.preco || 0) - nextPreco) > 0.001;
+        void appendLojaHistorico({
+          lojaId: loja.id,
+          actor: actorIdentity,
+          acao: 'PRODUTO_EDITADO',
+          descricao: priceChanged
+            ? `editou o produto ${nome} (preço de ${formatBRL(
+                Number(previousItem.preco || 0)
+              )} para ${formatBRL(nextPreco)})`
+            : `editou o produto ${nome}`,
+        });
+      }
       if (resolvedMenuCat) registerMenuCategory(resolvedMenuCat);
       setEditingItemId(null);
       setEditItemForm(null);
@@ -3832,12 +4007,22 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     const nextList = cardapioDraft.map((it) =>
       it.id === item.id ? { ...it, pausado: nextPaused ? true : false } : it
     );
-    await persistCardapioList(
+    const saved = await persistCardapioList(
       nextList,
       nextPaused
         ? `"${item.nome}" pausado e ocultado do cardápio dos clientes.`
         : `"${item.nome}" despausado e já voltou ao cardápio dos clientes!`
     );
+    if (saved && loja?.id) {
+      void appendLojaHistorico({
+        lojaId: loja.id,
+        actor: actorIdentity,
+        acao: nextPaused ? 'PRODUTO_PAUSADO' : 'PRODUTO_DESPAUSADO',
+        descricao: nextPaused
+          ? `pausou ${item.nome}`
+          : `despausou ${item.nome}`,
+      });
+    }
   };
 
   const handleDeleteCardapioItem = async (itemId: string, itemNome: string) => {
@@ -3846,30 +4031,32 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       setEditItemForm(null);
     }
     const nextList = cardapioDraft.filter((it) => it.id !== itemId);
-    await persistCardapioList(nextList, `"${itemNome}" removido do cardápio.`);
+    const saved = await persistCardapioList(
+      nextList,
+      `"${itemNome}" removido do cardápio.`
+    );
+    if (saved && loja?.id) {
+      void appendLojaHistorico({
+        lojaId: loja.id,
+        actor: actorIdentity,
+        acao: 'PRODUTO_EXCLUIDO',
+        descricao: `excluiu o produto ${itemNome}`,
+      });
+    }
   };
 
   const requestEditCardapioItemWithPin = async (item: MenuItem) => {
     setOpenProductMenuId(null);
-    if (!loja?.id) return;
-    const status = await loadStorePanelPinStatus(loja.id);
-    setPinGateModal({
-      mode: status.hasPin ? 'verify' : 'create',
-      targetLabel: 'Editar produto',
-      afterUnlock: () => handleStartEditCardapioItem(item),
-    });
+    await openActionPinGate('Editar produto', () =>
+      handleStartEditCardapioItem(item)
+    );
   };
 
   const requestDeleteCardapioItemWithPin = async (item: MenuItem) => {
     setOpenProductMenuId(null);
-    if (!loja?.id) return;
-    const status = await loadStorePanelPinStatus(loja.id);
-    setPinGateModal({
-      mode: status.hasPin ? 'verify' : 'create',
-      targetLabel: 'Excluir produto',
-      afterUnlock: () =>
-        setDeleteConfirmProduto({ id: item.id, nome: item.nome }),
-    });
+    await openActionPinGate('Excluir produto', () =>
+      setDeleteConfirmProduto({ id: item.id, nome: item.nome })
+    );
   };
 
   const handleGenerateReturnCode = async (pedidoId: number) => {
@@ -4400,91 +4587,122 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         } lg:flex-col lg:w-64 xl:w-[272px] lg:fixed lg:top-0 lg:left-0 lg:bottom-0 lg:h-screen bg-[rgba(120,45,0,0.55)] backdrop-blur-[16px] border-r border-[rgba(255,255,255,0.15)] text-white shadow-2xl shadow-black/35 z-40`}
       >
         <div className="px-3 py-3.5 border-b border-[rgba(255,255,255,0.15)] flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => void requestProtectedSection('perfil')}
-            title="Abrir Perfil da Loja"
-            aria-label={`Abrir Perfil da Loja ${loja.nome}`}
-            className="flex-1 min-w-0 flex items-center gap-2.5 p-1.5 -m-0.5 rounded-xl hover:bg-white/10 active:bg-white/15 transition-colors text-left cursor-pointer"
-          >
-            <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/30 p-0.5 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
-              {isSafeImageSrc(loja.imagemUrl) ? (
-                <img
-                  src={loja.imagemUrl}
-                  alt={loja.nome}
-                  className="w-full h-full object-cover rounded-lg"
-                />
-              ) : (
-                <img
-                  src={BTMFOOD_ICON_LOJA_URL}
-                  alt="BTM Para seus Negócios"
-                  className="w-full h-full object-contain drop-shadow-sm"
-                />
-              )}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-extrabold text-white truncate leading-tight">
-                {loja.nome}
-              </p>
-              <p className="text-[11px] font-medium text-white/70 truncate mt-0.5">
-                {loja.cidade?.trim() || 'Menu da Loja'} ·{' '}
-                {loja.ativa ? 'Online' : 'Pausada'}
-              </p>
-            </div>
-          </button>
-
-          {(() => {
-            const hasMultipleStores = myOwnerLojas.length > 1;
-            const currentIdx = myOwnerLojas.findIndex((l) => l.id === loja.id);
-            const switchByOffset = (offset: number) => {
-              if (!hasMultipleStores) return;
-              const safeIdx = currentIdx >= 0 ? currentIdx : 0;
-              const nextIdx =
-                (safeIdx + offset + myOwnerLojas.length) % myOwnerLojas.length;
-              const target = myOwnerLojas[nextIdx];
-              if (target && target.id !== loja.id) {
-                void requestSwitchLojaWithPin(target);
-              }
-            };
-            return (
-              <div className="flex items-center gap-0.5 shrink-0">
-                <button
-                  type="button"
-                  disabled={!hasMultipleStores}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    switchByOffset(-1);
-                  }}
-                  aria-label="Loja anterior"
-                  title={
-                    hasMultipleStores
-                      ? 'Trocar para loja anterior'
-                      : 'Você só tem 1 loja cadastrada'
-                  }
-                  className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!hasMultipleStores}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    switchByOffset(1);
-                  }}
-                  aria-label="Próxima loja"
-                  title={
-                    hasMultipleStores
-                      ? 'Trocar para próxima loja'
-                      : 'Você só tem 1 loja cadastrada'
-                  }
-                  className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+          {isLojaColaborador ? (
+            <div className="flex-1 min-w-0 flex items-center gap-2.5 p-1.5 -m-0.5 rounded-xl text-left">
+              <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/30 p-0.5 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+                {isSafeImageSrc(loja.imagemUrl) ? (
+                  <img
+                    src={loja.imagemUrl}
+                    alt={loja.nome}
+                    className="w-full h-full object-cover rounded-lg"
+                  />
+                ) : (
+                  <img
+                    src={BTMFOOD_ICON_LOJA_URL}
+                    alt="BTM Para seus Negócios"
+                    className="w-full h-full object-contain drop-shadow-sm"
+                  />
+                )}
               </div>
-            );
-          })()}
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-extrabold text-white truncate leading-tight">
+                  {loja.nome}
+                </p>
+                <p className="text-[11px] font-medium text-white/75 truncate mt-0.5">
+                  {colaboradorNome || colaboradorUsername || 'Colaborador'} ·{' '}
+                  {loja.ativa ? 'Online' : 'Pausada'}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => void requestProtectedSection('perfil')}
+                title="Abrir Perfil da Loja"
+                aria-label={`Abrir Perfil da Loja ${loja.nome}`}
+                className="flex-1 min-w-0 flex items-center gap-2.5 p-1.5 -m-0.5 rounded-xl hover:bg-white/10 active:bg-white/15 transition-colors text-left cursor-pointer"
+              >
+                <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/30 p-0.5 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+                  {isSafeImageSrc(loja.imagemUrl) ? (
+                    <img
+                      src={loja.imagemUrl}
+                      alt={loja.nome}
+                      className="w-full h-full object-cover rounded-lg"
+                    />
+                  ) : (
+                    <img
+                      src={BTMFOOD_ICON_LOJA_URL}
+                      alt="BTM Para seus Negócios"
+                      className="w-full h-full object-contain drop-shadow-sm"
+                    />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-extrabold text-white truncate leading-tight">
+                    {loja.nome}
+                  </p>
+                  <p className="text-[11px] font-medium text-white/70 truncate mt-0.5">
+                    {loja.cidade?.trim() || 'Menu da Loja'} ·{' '}
+                    {loja.ativa ? 'Online' : 'Pausada'}
+                  </p>
+                </div>
+              </button>
+
+              {(() => {
+                const hasMultipleStores = myOwnerLojas.length > 1;
+                const currentIdx = myOwnerLojas.findIndex((l) => l.id === loja.id);
+                const switchByOffset = (offset: number) => {
+                  if (!hasMultipleStores) return;
+                  const safeIdx = currentIdx >= 0 ? currentIdx : 0;
+                  const nextIdx =
+                    (safeIdx + offset + myOwnerLojas.length) % myOwnerLojas.length;
+                  const target = myOwnerLojas[nextIdx];
+                  if (target && target.id !== loja.id) {
+                    void requestSwitchLojaWithPin(target);
+                  }
+                };
+                return (
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={!hasMultipleStores}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        switchByOffset(-1);
+                      }}
+                      aria-label="Loja anterior"
+                      title={
+                        hasMultipleStores
+                          ? 'Trocar para loja anterior'
+                          : 'Você só tem 1 loja cadastrada'
+                      }
+                      className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!hasMultipleStores}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        switchByOffset(1);
+                      }}
+                      aria-label="Próxima loja"
+                      title={
+                        hasMultipleStores
+                          ? 'Trocar para próxima loja'
+                          : 'Você só tem 1 loja cadastrada'
+                      }
+                      className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })()}
+            </>
+          )}
         </div>
 
         <nav
@@ -4563,7 +4781,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 active: false,
                 onClick: () => onOpenSupport(loja.nome),
               },
-            ]
+            ].filter((item) => !isLojaColaborador || item.key !== 'taxas')
           ).map((item) => (
             <button
               key={item.key}
@@ -4705,7 +4923,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                 {/* Resumo Rápido de Saldos e Fila (Cartão Premium A receber + Ativos agora) */}
                 <div className="grid grid-cols-12 gap-2.5 sm:gap-3 pt-3 border-t border-white/20 lg:pt-0 lg:border-t-0 lg:shrink-0 lg:w-[295px] xl:w-[315px]">
-                  {/* Card "A receber" em visual de cartão premium laranja (abre Financeiro da loja) */}
+                  {/* Card "A receber" em visual de cartão premium laranja (abre Financeiro da loja — oculto para colaboradores) */}
+                  {!isLojaColaborador && (
                   <button
                     type="button"
                     onClick={() => void requestProtectedSection('taxas')}
@@ -4754,6 +4973,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       </div>
                     </div>
                   </button>
+                  )}
 
                   <button
                     type="button"
@@ -5520,7 +5740,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </button>
 
-              {/* 6. Minhas Lojas (MESMO TAMANHO/FORMATO/BORDA/SOMBRA, NO GRID 2 COLUNAS, COM PIN) */}
+              {/* 6. Minhas Lojas (MESMO TAMANHO/FORMATO/BORDA/SOMBRA, NO GRID 2 COLUNAS, COM PIN — oculto para colaboradores) */}
+              {!isLojaColaborador && (
               <button
                 type="button"
                 onClick={() => void requestProtectedSection('minhas_lojas')}
@@ -5556,6 +5777,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </p>
                 </div>
               </button>
+              )}
             </div>
             </div>
 
@@ -6269,7 +6491,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </div>
                 </div>
               </form>
-            ) : activeSection === 'minhas_lojas' ? (
+            ) : activeSection === 'minhas_lojas' && !isLojaColaborador ? (
               <div className="space-y-4">
                 <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xs">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -6826,7 +7048,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </div>
                 </div>
               </div>
-            ) : activeSection === 'perfil' ? (
+            ) : activeSection === 'perfil' && !isLojaColaborador ? (
           <div className="space-y-4">
             {/* Abas clicáveis no topo do Perfil da Loja: exibe apenas uma seção por vez */}
             <div className="overflow-x-auto pb-0.5">
@@ -6841,6 +7063,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     { key: 'endereco' as const, label: 'Endereço e Mapa', icon: <MapPin className="w-3.5 h-3.5 shrink-0" /> },
                     { key: 'senha' as const, label: 'Trocar Senha', icon: <KeyRound className="w-3.5 h-3.5 shrink-0" /> },
                     { key: 'categoria' as const, label: 'Categoria e Limite de Peso', icon: <Scale className="w-3.5 h-3.5 shrink-0" /> },
+                    { key: 'colaboradores' as const, label: 'Colaboradores', icon: <Users className="w-3.5 h-3.5 shrink-0" /> },
+                    { key: 'historico' as const, label: 'Histórico', icon: <History className="w-3.5 h-3.5 shrink-0" /> },
                   ]
                 ).map((tab) => {
                   const selected = perfilTab === tab.key;
@@ -7523,6 +7747,29 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               )}
             </form>
+            )}
+
+            {perfilTab === 'colaboradores' && loja && (
+              <LojaColaboradoresPanel
+                lojaId={loja.id}
+                lojaNome={loja.nome}
+                onNotify={onNotify}
+                onRequestOwnerPin={async ({ targetLabel, afterUnlock }) => {
+                  const status = await loadStorePanelPinStatus(loja.id);
+                  setPinGateModal({
+                    mode: status.hasPin ? 'verify' : 'create',
+                    pinScope: 'owner',
+                    targetLabel,
+                    afterUnlock: () => {
+                      void afterUnlock();
+                    },
+                  });
+                }}
+              />
+            )}
+
+            {perfilTab === 'historico' && loja && (
+              <LojaHistoricoPanel lojaId={loja.id} />
             )}
           </div>
         ) : activeSection === 'cardapio' ? (
@@ -8560,7 +8807,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 document.body
               )}
           </div>
-        ) : activeSection === 'taxas' ? (
+        ) : activeSection === 'taxas' && !isLojaColaborador ? (
           <div className="space-y-6">
             {loja && (
               <LojaFinanceiroMensalCard
@@ -10371,6 +10618,18 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             targetLabel={pinGateModal.targetLabel}
             initialLockedUntil={storePanelPinLockedUntil}
             apiFetch={apiFetch}
+            customVerify={
+              pinGateModal.pinScope === 'colab'
+                ? (pin) => verifyLojaColaboradorPin(loja.id, pin)
+                : undefined
+            }
+            customTitle={
+              pinGateModal.pinScope === 'colab'
+                ? 'PIN de colaborador'
+                : undefined
+            }
+            hideForgotPin={pinGateModal.pinScope === 'colab'}
+            lockoutLabelMinutes={pinGateModal.pinScope === 'colab' ? 10 : 5}
             onClose={() => setPinGateModal(null)}
             onForgotPin={() => {
               setPinGateModal(null);
@@ -10382,18 +10641,22 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             onSuccess={({ mode }) => {
               const modalData = pinGateModal;
               setPinGateModal(null);
-              setHasStorePanelPin(true);
+              if (modalData.pinScope !== 'colab') {
+                setHasStorePanelPin(true);
+              }
               setStorePanelPinLockedUntil(null);
-              if (mode === 'create') {
-                onNotify?.(
-                  'ok',
-                  `PIN de 4 dígitos da loja ${loja.nome} criado com sucesso!`
-                );
-              } else if (mode === 'change') {
-                onNotify?.(
-                  'ok',
-                  `PIN da loja ${loja.nome} alterado com sucesso!`
-                );
+              if (modalData.pinScope !== 'colab') {
+                if (mode === 'create') {
+                  onNotify?.(
+                    'ok',
+                    `PIN de 4 dígitos da loja ${loja.nome} criado com sucesso!`
+                  );
+                } else if (mode === 'change') {
+                  onNotify?.(
+                    'ok',
+                    `PIN da loja ${loja.nome} alterado com sucesso!`
+                  );
+                }
               }
               if (modalData.targetSection) {
                 navigateToSection(modalData.targetSection);

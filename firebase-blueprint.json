@@ -451,6 +451,89 @@
         "formaPagamento": { "type": "string", "maxLength": 40 }
       },
       "required": ["lojaId", "year", "month", "periodKey", "status", "updatedAt"]
+    },
+    "LojaColaborador": {
+      "title": "LojaColaborador",
+      "description": "Colaborador vinculado à loja do dono, com senha embaralhada (PBKDF2-SHA256) e status ativo/inativo.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "lojaId": { "type": "integer" },
+        "nome": { "type": "string", "maxLength": 120 },
+        "username": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "authUid": { "type": "string", "maxLength": 128 },
+        "authEmail": { "type": "string", "maxLength": 180 },
+        "credVersion": { "type": "integer" },
+        "passwordHash": { "type": "string", "maxLength": 256 },
+        "passwordSalt": { "type": "string", "maxLength": 128 },
+        "ativo": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "lojaId", "nome", "username", "authUid", "authEmail", "credVersion", "passwordHash", "passwordSalt", "ativo", "createdAt", "updatedAt"]
+    },
+    "LojaColaboradorUsername": {
+      "title": "LojaColaboradorUsername",
+      "description": "Índice global de unicidade de nomes de usuário de colaboradores de loja.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "lojaId": { "type": "integer" },
+        "colabId": { "type": "string", "maxLength": 128 },
+        "authEmail": { "type": "string", "maxLength": 180 },
+        "ativo": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["username", "lojaId", "colabId", "authEmail", "ativo", "updatedAt"]
+    },
+    "LojaColaboradorAuth": {
+      "title": "LojaColaboradorAuth",
+      "description": "Vínculo O(1) entre authUid do colaborador e sua loja para autorização em regras de segurança.",
+      "type": "object",
+      "properties": {
+        "authUid": { "type": "string", "maxLength": 128 },
+        "lojaId": { "type": "integer" },
+        "colabId": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "ativo": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["authUid", "lojaId", "colabId", "username", "ativo", "updatedAt"]
+    },
+    "LojaColaboradorPin": {
+      "title": "LojaColaboradorPin",
+      "description": "PIN de 4 dígitos exclusivo para colaboradores da loja (salvo com hash PBKDF2-SHA256 e salt).",
+      "type": "object",
+      "properties": {
+        "lojaId": { "type": "integer" },
+        "pinHash": { "type": "string", "maxLength": 256 },
+        "pinSalt": { "type": "string", "maxLength": 128 },
+        "failedAttempts": { "type": "integer" },
+        "lockedUntil": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "lastVerifiedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["lojaId", "pinHash", "pinSalt"]
+    },
+    "LojaHistorico": {
+      "title": "LojaHistorico",
+      "description": "Registro imutável de auditoria de ações da loja (somente leitura pelo dono).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "lojaId": { "type": "integer" },
+        "actorTipo": { "type": "string", "enum": ["DONO", "COLABORADOR"] },
+        "actorNome": { "type": "string", "maxLength": 160 },
+        "actorUsername": { "type": "string", "maxLength": 60 },
+        "acao": { "type": "string", "maxLength": 60 },
+        "descricao": { "type": "string", "maxLength": 400 },
+        "horaLabel": { "type": "string", "maxLength": 16 },
+        "dataLabel": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["id", "lojaId", "actorTipo", "actorNome", "acao", "descricao", "horaLabel", "dataLabel", "createdAt", "createdAtMs"]
     }
   },
   "firestore": {
@@ -557,6 +640,26 @@
     "/test/{docId}": {
       "schema": { "$ref": "#/entities/HealthTestDoc" },
       "description": "Teste de conectividade inicial do Firestore."
+    },
+    "/loja_colaboradores/{colabId}": {
+      "schema": { "$ref": "#/entities/LojaColaborador" },
+      "description": "Colaboradores vinculados à loja do dono."
+    },
+    "/loja_colaborador_usernames/{username}": {
+      "schema": { "$ref": "#/entities/LojaColaboradorUsername" },
+      "description": "Índice global de unicidade de nomes de usuário de colaboradores."
+    },
+    "/loja_colaborador_auth/{authUid}": {
+      "schema": { "$ref": "#/entities/LojaColaboradorAuth" },
+      "description": "Mapeamento O(1) de authUid do colaborador para sua loja."
+    },
+    "/loja_colaborador_pins/{lojaId}": {
+      "schema": { "$ref": "#/entities/LojaColaboradorPin" },
+      "description": "PIN de colaborador com hash e salt por loja."
+    },
+    "/loja_historico/{entryId}": {
+      "schema": { "$ref": "#/entities/LojaHistorico" },
+      "description": "Histórico imutável de ações da loja (somente leitura pelo dono)."
     }
   }
 }

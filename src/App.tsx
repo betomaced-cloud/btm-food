@@ -37,6 +37,7 @@ import {
   compressSelfieDataUrl,
   validateDriverSelfieBrowser,
 } from './lib/browser-face-match.ts';
+import { validateLojaColaboradorUsername } from './lib/loja-colaboradores.ts';
 
 const DRIVER_PHONE_EMAIL_MAP_KEY = 'btm_driver_phone_email_map_v1';
 
@@ -1431,6 +1432,7 @@ const BtmfoodWorkspace: React.FC = () => {
   const refreshSignatureReview = useCallback(async () => {
     if (
       !customSession ||
+      customSession.isLojaColaborador ||
       (customSession.portal !== 'LOJA' &&
         customSession.portal !== 'ENTREGADOR') ||
       !customSession.targetId
@@ -1459,10 +1461,11 @@ const BtmfoodWorkspace: React.FC = () => {
     if (
       (enteredPortal === 'LOJA' || enteredPortal === 'ENTREGADOR') &&
       customSession?.portal === enteredPortal &&
+      !customSession?.isLojaColaborador &&
       isEmailConfirmed
     ) {
       void refreshSignatureReview();
-    } else if (!customSession) {
+    } else if (!customSession || customSession.isLojaColaborador) {
       setSignatureReview(null);
     }
   }, [enteredPortal, customSession, isEmailConfirmed, refreshSignatureReview]);
@@ -3521,6 +3524,13 @@ const BtmfoodWorkspace: React.FC = () => {
     }
     const lojasList = data?.lojas ?? [];
     const sessionTargetId = normalizeLojaId(customSession.targetId);
+    if (customSession.isLojaColaborador) {
+      if (!sessionTargetId) return [] as Loja[];
+      const linked = lojasList.find(
+        (l) => normalizeLojaId(l.id) === sessionTargetId
+      );
+      return linked ? [linked] : ([] as Loja[]);
+    }
     const emailNorm = String(
       activeUserEmail || customSession.email || ''
     )
@@ -3786,6 +3796,8 @@ const BtmfoodWorkspace: React.FC = () => {
     setGateError(null);
     setGateInfo(null);
     let normalizedIdentifier = loginIdentifier.trim().toLowerCase();
+    const isLojaColaboradorAttempt =
+      portal === 'LOJA' && !normalizedIdentifier.includes('@');
     if (portal === 'ENTREGADOR' && !normalizedIdentifier.includes('@')) {
       const resolvedPhoneEmail = resolveDriverEmailByPhone(loginIdentifier);
       if (!resolvedPhoneEmail) {
@@ -3796,7 +3808,16 @@ const BtmfoodWorkspace: React.FC = () => {
       }
       normalizedIdentifier = resolvedPhoneEmail;
     }
-    if (!isValidEmail(normalizedIdentifier)) {
+    if (isLojaColaboradorAttempt) {
+      const colabUserCheck = validateLojaColaboradorUsername(loginIdentifier);
+      if (!colabUserCheck.valid) {
+        setPortalFormError(
+          colabUserCheck.error || 'Nome de usuário inválido.'
+        );
+        return;
+      }
+      normalizedIdentifier = colabUserCheck.username;
+    } else if (!isValidEmail(normalizedIdentifier)) {
       setPortalFormError(
         portal === 'ENTREGADOR'
           ? 'Informe seu telefone cadastrado ou um endereço de e-mail válido.'
@@ -3814,8 +3835,10 @@ const BtmfoodWorkspace: React.FC = () => {
     }
 
     const lockoutMinutes = getAccountLockoutMinutes(portal);
-    const currentLockout = getAccountLockoutStatus(portal, normalizedIdentifier);
-    if (currentLockout.locked && currentLockout.remainingMs > 0) {
+    const currentLockout = !isLojaColaboradorAttempt
+      ? getAccountLockoutStatus(portal, normalizedIdentifier)
+      : null;
+    if (currentLockout && currentLockout.locked && currentLockout.remainingMs > 0) {
       setPortalFormError(
         portal === 'ADM'
           ? `Acesso bloqueado por ${lockoutMinutes} minutos devido a 3 tentativas de senha incorreta. Tente novamente em ${formatLockoutCountdown(currentLockout.remainingMs)}.`
@@ -6576,17 +6599,29 @@ const BtmfoodWorkspace: React.FC = () => {
                       <label className="block text-xs font-bold text-neutral-700 mb-1">
                         {activePortalMeta.id === 'ENTREGADOR'
                           ? 'Telefone ou E-mail *'
+                          : activePortalMeta.id === 'LOJA'
+                          ? 'E-mail ou usuário *'
                           : 'E-mail *'}
                       </label>
                       <input
-                        type={activePortalMeta.id === 'ENTREGADOR' ? 'text' : 'email'}
+                        type={
+                          activePortalMeta.id === 'ENTREGADOR' ||
+                          activePortalMeta.id === 'LOJA'
+                            ? 'text'
+                            : 'email'
+                        }
                         required
                         autoComplete={
-                          activePortalMeta.id === 'ENTREGADOR' ? 'username' : 'email'
+                          activePortalMeta.id === 'ENTREGADOR' ||
+                          activePortalMeta.id === 'LOJA'
+                            ? 'username'
+                            : 'email'
                         }
                         placeholder={
                           activePortalMeta.id === 'ENTREGADOR'
                             ? '(00) 00000-0000 ou seu@email.com'
+                            : activePortalMeta.id === 'LOJA'
+                            ? 'seu@email.com ou nome.usuario'
                             : 'seu@email.com'
                         }
                         value={loginIdentifier}
@@ -9054,14 +9089,18 @@ const BtmfoodWorkspace: React.FC = () => {
 
             {enteredPortal === 'LOJA' &&
               customSession?.portal === 'LOJA' &&
-              (signatureReviewLoading && !signatureReview ? (
+              (!customSession.isLojaColaborador &&
+              signatureReviewLoading &&
+              !signatureReview ? (
                 <div className="max-w-md mx-auto px-4 py-16 text-center space-y-3">
                   <RefreshCw className="w-8 h-8 text-[#FF6A00] animate-spin mx-auto" />
                   <p className="text-sm font-extrabold text-neutral-800">
                     Verificando análise de assinatura da sua loja...
                   </p>
                 </div>
-              ) : signatureReview && signatureReview.status !== 'APROVADO' ? (
+              ) : !customSession.isLojaColaborador &&
+                signatureReview &&
+                signatureReview.status !== 'APROVADO' ? (
                 <SignatureReviewGate
                   review={signatureReview}
                   busy={signatureReviewLoading}
@@ -9139,6 +9178,10 @@ const BtmfoodWorkspace: React.FC = () => {
                   }
                   ownerLojas={ownerLojas}
                   onSelectLoja={handleSelectOwnerLoja}
+                  isLojaColaborador={Boolean(customSession?.isLojaColaborador)}
+                  colaboradorId={customSession?.colaboradorId}
+                  colaboradorNome={customSession?.colaboradorNome}
+                  colaboradorUsername={customSession?.colaboradorUsername}
                   onCreateBranchLoja={async (payload) => {
                     const ownerUid = String(auth.currentUser?.uid || '').trim();
                     const ownerEmail = String(
