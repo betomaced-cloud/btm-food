@@ -4367,12 +4367,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         <div className="absolute inset-0 bg-gradient-to-br from-black/74 via-black/66 to-[#1A0C04]/78" />
       </div>
 
-      {/* Quadradinho discreto e semi-transparente no canto esquerdo para abrir o menu lateral (PC) */}
+      {/* Alcinha discreta de três pontinhos verticais colada na borda esquerda no meio da altura da tela + área de hover em toda a beiradinha esquerda (PC) */}
       {pcSidebarCollapsed && (
         <div
           onMouseEnter={openPcSidebar}
           onMouseLeave={scheduleClosePcSidebar}
-          className="hidden lg:block fixed top-0 left-0 w-7 h-14 z-40 pointer-events-none"
+          className="hidden lg:block fixed top-0 left-0 bottom-0 w-3.5 z-40"
         >
           <button
             ref={pcReopenBtnRef}
@@ -4381,13 +4381,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             onFocus={openPcSidebar}
             onClick={openPcSidebar}
             aria-label="Abrir menu lateral"
-            title="Abrir menu"
-            className="pointer-events-auto absolute top-5 left-2.5 w-4 h-4 rounded-[4px] bg-white/25 hover:bg-white/50 border border-white/40 backdrop-blur-xs shadow-xs transition-all cursor-pointer"
-          />
+            title="Passe o mouse na borda esquerda para abrir o menu"
+            className="absolute top-1/2 -translate-y-1/2 left-0 w-4 h-12 bg-transparent border-0 p-0 inline-flex items-center justify-center text-white/55 hover:text-white/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)] transition-colors cursor-pointer"
+          >
+            <MoreVertical className="w-4 h-4 stroke-[2.25]" />
+          </button>
         </div>
       )}
 
-      {/* Menu lateral flutuante de abas no PC (abre ao passar o mouse ou clicar no quadradinho do canto e fecha ao tirar o mouse da lateral) */}
+      {/* Menu lateral flutuante de abas no PC (abre ao passar o mouse na borda esquerda e fecha ao tirar o mouse da lateral) */}
       <aside
         ref={pcSidebarRef}
         aria-label="Menu da Loja"
