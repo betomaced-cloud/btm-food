@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   ChefHat,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Cloud,
@@ -50,7 +51,6 @@ import {
   RotateCcw,
   Scale,
   Search,
-  Settings,
   ShieldCheck,
   ShoppingBag,
   Store,
@@ -79,7 +79,6 @@ import {
   unlockLojaBellAudio,
 } from '../lib/lojaOrderBellAudio.ts';
 import lojaDeliveryBackdrop from '../assets/images/loja_delivery_backdrop_1797469935563.jpg';
-import lojaDesktopBackdrop from '../assets/images/loja_desktop_backdrop_1798670722447.jpg';
 import lojaWelcomeHero from '../assets/images/loja_welcome_hero_1798671330126.jpg';
 import {
   REAL_WEATHER_REFRESH_MS,
@@ -555,9 +554,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [pedidosViewTab, setPedidosViewTab] = useState<'ativos' | 'historico'>(
     'ativos'
   );
-  const [pcAjustesTab, setPcAjustesTab] = useState<
-    'perfil' | 'endereco' | 'senha'
-  >('perfil');
   const [pcSidebarCollapsed, setPcSidebarCollapsed] = useState(true);
   const [confirmSignOutOpen, setConfirmSignOutOpen] = useState(false);
   const pcSidebarRef = useRef<HTMLElement | null>(null);
@@ -767,9 +763,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         setAjustesPasswordGate(null);
         setAjustesGatePassword('');
         setAjustesGateError(null);
-        if (gateData.defaultTab) {
-          setPcAjustesTab(gateData.defaultTab);
-        }
         navigateToSection('perfil');
         gateData.afterUnlock?.();
         if (gateData.openForgotPin) {
@@ -926,15 +919,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     } else if (menuSignal.type === 'PERFIL' || menuSignal.type === 'ENDERECO') {
       void requestProtectedSection('perfil', () => {
         if (menuSignal.type === 'ENDERECO') {
-          setPcAjustesTab('endereco');
           window.setTimeout(() => {
             storeAddressSectionRef.current?.scrollIntoView({
               behavior: 'smooth',
               block: 'start',
             });
           }, 120);
-        } else {
-          setPcAjustesTab('perfil');
         }
       });
     }
@@ -1040,6 +1030,29 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     chavePix: '',
     imagemUrl: '',
   });
+
+  const handleOpenAddBranchFromProfile = () => {
+    setBranchError(null);
+    setBranchGeoHint(null);
+    const baseLat =
+      loja && isValidNonZeroCoords(loja.lat, loja.lng)
+        ? loja.lat
+        : ALEGRE_ES_CENTER.lat;
+    const baseLng =
+      loja && isValidNonZeroCoords(loja.lat, loja.lng)
+        ? loja.lng
+        : ALEGRE_ES_CENTER.lng;
+    setBranchPinCoords({ lat: baseLat, lng: baseLng });
+    setBranchPinConfirmed(false);
+    setBranchPinSource(null);
+    setBranchForm((f) => ({
+      ...f,
+      chavePix: f.chavePix || loja?.chavePix || '',
+      telefone: f.telefone || loja?.telefone || '',
+    }));
+    setAddBranchOpen(true);
+    navigateToSection('minhas_lojas');
+  };
 
   const handleOpenAddBranchForm = () => {
     setBranchError(null);
@@ -1414,6 +1427,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     pesoKg: '0.1',
   });
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [showAddProductModal, setShowAddProductModal] = useState(false);
   const [editItemForm, setEditItemForm] = useState<{
     nome: string;
     descricao: string;
@@ -3644,10 +3658,27 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         modoMontagem: 'MONTADO',
         opcoesMontagem: [],
       }));
+      setShowAddProductModal(false);
     }
   };
 
+  const handleOpenAddCardapioModal = () => {
+    setEditingItemId(null);
+    setEditItemForm(null);
+    setCardapioFeedback(null);
+    setShowAddProductModal(true);
+  };
+
+  const handleCloseCardapioModal = () => {
+    if (cardapioSaving) return;
+    setShowAddProductModal(false);
+    setEditingItemId(null);
+    setEditItemForm(null);
+    setCardapioFeedback(null);
+  };
+
   const handleStartEditCardapioItem = (item: MenuItem) => {
+    setShowAddProductModal(false);
     setCardapioFeedback(null);
     setEditingItemId(item.id);
     setEditItemForm({
@@ -3757,13 +3788,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     }
     const nextList = cardapioDraft.filter((it) => it.id !== itemId);
     await persistCardapioList(nextList, `"${itemNome}" removido do cardápio.`);
-  };
-
-  const handleSaveCardapio = async () => {
-    await persistCardapioList(
-      cardapioDraft,
-      'Cardápio atualizado e publicado com sucesso!'
-    );
   };
 
   const handleGenerateReturnCode = async (pedidoId: number) => {
@@ -4164,8 +4188,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       subtitle: 'Condição climática sincronizada na região da loja',
     },
     perfil: {
-      title: 'Ajustes',
-      subtitle: `${loja.nome} · Meu perfil, meu endereço e trocar senha`,
+      title: 'Perfil da Loja',
+      subtitle: `${loja.nome} · Dados, logo, endereço, senha, PIN e novas lojas`,
     },
     minhas_lojas: {
       title: 'Minhas Lojas',
@@ -4245,36 +4269,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         />
       )}
 
-      {/* Fundo no PC: escuro desfocado na tela de Pedidos (combinando com Início); claro nas demais abas internas */}
+      {/* Fundo escuro desfocado com a imagem da tela Início em todas as telas internas no PC */}
       <div
         aria-hidden="true"
         className="hidden lg:block fixed inset-0 z-0 pointer-events-none select-none overflow-hidden"
       >
-        {activeSection === 'pedidos' ? (
-          <>
-            <img
-              src={lojaWelcomeHero}
-              alt=""
-              loading="eager"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-center scale-105 blur-[7px] saturate-[1.08] brightness-[0.82]"
-            />
-            <div className="absolute inset-0 bg-gradient-to-br from-black/74 via-black/66 to-[#1A0C04]/78" />
-          </>
-        ) : (
-          <>
-            <img
-              src={lojaDesktopBackdrop}
-              alt=""
-              loading="eager"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-center scale-105 blur-[3px]"
-            />
-            <div className="absolute inset-0 bg-gradient-to-br from-white/76 via-[#FFF7F0]/78 to-[#FFEBD9]/82" />
-          </>
-        )}
+        <img
+          src={lojaWelcomeHero}
+          alt=""
+          loading="eager"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover object-center scale-105 blur-[7px] saturate-[1.08] brightness-[0.82]"
+        />
+        <div className="absolute inset-0 bg-gradient-to-br from-black/74 via-black/66 to-[#1A0C04]/78" />
       </div>
 
       {/* Área invisível de hover no canto esquerdo com apenas os 3 pontinhos laranja visíveis (PC) */}
@@ -4313,31 +4321,92 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           pcSidebarCollapsed ? 'lg:hidden' : 'lg:flex'
         } lg:flex-col lg:w-64 xl:w-[272px] lg:fixed lg:top-0 lg:left-0 lg:bottom-0 lg:h-screen bg-[rgba(120,45,0,0.55)] backdrop-blur-[16px] border-r border-[rgba(255,255,255,0.15)] text-white shadow-2xl shadow-black/35 z-40`}
       >
-        <div className="px-4 py-4 border-b border-[rgba(255,255,255,0.15)] flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/30 p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
-            {isSafeImageSrc(loja.imagemUrl) ? (
-              <img
-                src={loja.imagemUrl}
-                alt={loja.nome}
-                className="w-full h-full object-cover rounded-lg"
-              />
-            ) : (
-              <img
-                src={BTMFOOD_ICON_LOJA_URL}
-                alt="BTM Para seus Negócios"
-                className="w-full h-full object-contain drop-shadow-sm"
-              />
-            )}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-extrabold text-white truncate leading-tight">
-              {loja.nome}
-            </p>
-            <p className="text-[11px] font-medium text-white/70 truncate mt-0.5">
-              {loja.cidade?.trim() || 'Menu da Loja'} ·{' '}
-              {loja.ativa ? 'Online' : 'Pausada'}
-            </p>
-          </div>
+        <div className="px-3 py-3.5 border-b border-[rgba(255,255,255,0.15)] flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void requestProtectedSection('perfil')}
+            title="Abrir Perfil da Loja"
+            aria-label={`Abrir Perfil da Loja ${loja.nome}`}
+            className="flex-1 min-w-0 flex items-center gap-2.5 p-1.5 -m-0.5 rounded-xl hover:bg-white/10 active:bg-white/15 transition-colors text-left cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/30 p-0.5 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+              {isSafeImageSrc(loja.imagemUrl) ? (
+                <img
+                  src={loja.imagemUrl}
+                  alt={loja.nome}
+                  className="w-full h-full object-cover rounded-lg"
+                />
+              ) : (
+                <img
+                  src={BTMFOOD_ICON_LOJA_URL}
+                  alt="BTM Para seus Negócios"
+                  className="w-full h-full object-contain drop-shadow-sm"
+                />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-extrabold text-white truncate leading-tight">
+                {loja.nome}
+              </p>
+              <p className="text-[11px] font-medium text-white/70 truncate mt-0.5">
+                {loja.cidade?.trim() || 'Menu da Loja'} ·{' '}
+                {loja.ativa ? 'Online' : 'Pausada'}
+              </p>
+            </div>
+          </button>
+
+          {(() => {
+            const hasMultipleStores = myOwnerLojas.length > 1;
+            const currentIdx = myOwnerLojas.findIndex((l) => l.id === loja.id);
+            const switchByOffset = (offset: number) => {
+              if (!hasMultipleStores) return;
+              const safeIdx = currentIdx >= 0 ? currentIdx : 0;
+              const nextIdx =
+                (safeIdx + offset + myOwnerLojas.length) % myOwnerLojas.length;
+              const target = myOwnerLojas[nextIdx];
+              if (target && target.id !== loja.id) {
+                handleRequestSwitchLoja(target);
+              }
+            };
+            return (
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={!hasMultipleStores}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    switchByOffset(-1);
+                  }}
+                  aria-label="Loja anterior"
+                  title={
+                    hasMultipleStores
+                      ? 'Trocar para loja anterior'
+                      : 'Você só tem 1 loja cadastrada'
+                  }
+                  className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasMultipleStores}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    switchByOffset(1);
+                  }}
+                  aria-label="Próxima loja"
+                  title={
+                    hasMultipleStores
+                      ? 'Trocar para próxima loja'
+                      : 'Você só tem 1 loja cadastrada'
+                  }
+                  className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            );
+          })()}
         </div>
 
         <nav
@@ -4399,22 +4468,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 locked: true,
                 active: activeSection === 'horario',
                 onClick: () => void requestProtectedSection('horario'),
-              },
-              {
-                key: 'minhas_lojas',
-                label: 'Minhas Lojas',
-                icon: <Building2 className="w-4 h-4 shrink-0" />,
-                locked: true,
-                active: activeSection === 'minhas_lojas',
-                onClick: () => void requestProtectedSection('minhas_lojas'),
-              },
-              {
-                key: 'perfil',
-                label: 'Ajustes',
-                icon: <Settings className="w-4 h-4 shrink-0" />,
-                locked: true,
-                active: activeSection === 'perfil',
-                onClick: () => void requestProtectedSection('perfil'),
               },
               {
                 key: 'feedback',
@@ -5460,31 +5513,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         <>
           {/* Barra Superior de Página Interna */}
           <div
-            className={`sticky top-0 lg:top-0 z-30 backdrop-blur-md border-b shadow-2xs shrink-0 ${
-              activeSection === 'pedidos'
-                ? 'bg-white/95 border-[#FFD6BA] lg:bg-[rgba(15,15,15,0.58)] lg:backdrop-blur-[14px] lg:border-[rgba(255,255,255,0.14)] lg:shadow-none'
-                : 'bg-white/95 lg:bg-white/88 border-[#FFD6BA]'
-            }`}
+            className="sticky top-0 lg:top-0 z-30 backdrop-blur-md border-b shadow-2xs shrink-0 bg-white/95 border-[#FFD6BA] lg:bg-[rgba(15,15,15,0.58)] lg:backdrop-blur-[14px] lg:border-[rgba(255,255,255,0.14)] lg:shadow-none"
           >
             <div className="max-w-5xl mx-auto px-3 sm:px-6 h-16 lg:h-14 flex items-center justify-between gap-3 lg:max-w-none lg:pl-14 lg:pr-6">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="min-w-0">
-                  <h1
-                    className={`text-sm sm:text-base font-extrabold truncate leading-tight ${
-                      activeSection === 'pedidos'
-                        ? 'text-neutral-900 lg:text-white'
-                        : 'text-neutral-900'
-                    }`}
-                  >
+                  <h1 className="text-sm sm:text-base font-extrabold truncate leading-tight text-neutral-900 lg:text-white">
                     {currentPageMeta[activeSection].title}
                   </h1>
-                  <p
-                    className={`text-[11px] sm:text-xs truncate leading-tight mt-0.5 ${
-                      activeSection === 'pedidos'
-                        ? 'text-neutral-500 lg:text-white/70'
-                        : 'text-neutral-500'
-                    }`}
-                  >
+                  <p className="text-[11px] sm:text-xs truncate leading-tight mt-0.5 text-neutral-500 lg:text-white/70">
                     {currentPageMeta[activeSection].subtitle}
                   </p>
                 </div>
@@ -5504,7 +5541,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     const compactAlert =
                       inactivityRemainingMs <=
                       Math.min(2 * 60 * 1000, Math.round(compactTotalMs * 0.2));
-                    const isPedidosTop = activeSection === 'pedidos';
+                    const isPedidosTop = true;
                     return (
                       <div
                         data-inactivity-control="true"
@@ -5515,16 +5552,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         }
                         className={`h-10 px-1.5 rounded-xl border inline-flex items-center gap-1.5 ${
                           inactivityTimerPaused
-                            ? isPedidosTop
-                              ? 'bg-amber-50 border-amber-400 text-amber-800 lg:bg-amber-500/20 lg:border-amber-400/50 lg:text-amber-200'
-                              : 'bg-amber-50 border-amber-400 text-amber-800'
+                            ? 'bg-amber-50 border-amber-400 text-amber-800 lg:bg-amber-500/20 lg:border-amber-400/50 lg:text-amber-200'
                             : compactAlert
-                            ? isPedidosTop
-                              ? 'bg-red-50 border-red-400 text-red-700 lg:bg-red-500/20 lg:border-red-400/50 lg:text-red-200'
-                              : 'bg-red-50 border-red-400 text-red-700'
-                            : isPedidosTop
-                            ? 'bg-[#FFF8F3] border-[#FFD6BA] text-[#FF6A00] lg:bg-[rgba(15,15,15,0.45)] lg:border-[rgba(255,255,255,0.18)] lg:text-white'
-                            : 'bg-[#FFF8F3] border-[#FFD6BA] text-[#FF6A00]'
+                            ? 'bg-red-50 border-red-400 text-red-700 lg:bg-red-500/20 lg:border-red-400/50 lg:text-red-200'
+                            : 'bg-[#FFF8F3] border-[#FFD6BA] text-[#FF6A00] lg:bg-[rgba(15,15,15,0.45)] lg:border-[rgba(255,255,255,0.18)] lg:text-white'
                         }`}
                       >
                         <button
@@ -6178,14 +6209,24 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         Cada loja funciona exclusivamente na sua cidade, com cardápio, pedidos, financeiro e status aberta/fechada totalmente separados.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleOpenAddBranchForm}
-                      className="min-h-[44px] px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm shadow-[#FF6A00]/20 cursor-pointer transition-colors"
-                    >
-                      <Plus className="w-4 h-4 shrink-0" />
-                      {addBranchOpen ? 'Fechar formulário' : 'Adicionar nova loja'}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigateToSection('perfil')}
+                        className="min-h-[44px] px-4 rounded-xl bg-[#FFF8F3] hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#CC4E00] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <ArrowLeft className="w-4 h-4 shrink-0" />
+                        Voltar ao Perfil
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleOpenAddBranchForm}
+                        className="min-h-[44px] px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm shadow-[#FF6A00]/20 cursor-pointer transition-colors"
+                      >
+                        <Plus className="w-4 h-4 shrink-0" />
+                        {addBranchOpen ? 'Fechar formulário' : 'Adicionar nova loja'}
+                      </button>
+                    </div>
                   </div>
 
                   {addBranchOpen && (
@@ -6711,56 +6752,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </div>
             ) : activeSection === 'perfil' ? (
-          <div className="space-y-6">
-            {/* Abinhas no topo de Ajustes (PC): mostra somente a opção selecionada abaixo */}
-            <div className="hidden lg:block">
-              <div
-                role="tablist"
-                aria-label="Opções de Ajustes"
-                className="inline-flex items-center gap-1.5 bg-white border border-[#FFD6BA] rounded-2xl p-1.5 shadow-xs"
-              >
-                {(
-                  [
-                    {
-                      key: 'perfil' as const,
-                      label: 'Meu perfil',
-                      icon: <Store className="w-4 h-4 shrink-0" />,
-                    },
-                    {
-                      key: 'endereco' as const,
-                      label: 'Meu endereço',
-                      icon: <MapPin className="w-4 h-4 shrink-0" />,
-                    },
-                    {
-                      key: 'senha' as const,
-                      label: 'Trocar senha',
-                      icon: <KeyRound className="w-4 h-4 shrink-0" />,
-                    },
-                  ]
-                ).map((tab) => {
-                  const selected = pcAjustesTab === tab.key;
-                  return (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      onClick={() => setPcAjustesTab(tab.key)}
-                      className={`h-10 px-5 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${
-                        selected
-                          ? 'bg-[#FF6A00] text-white shadow-sm shadow-[#FF6A00]/25'
-                          : 'text-neutral-700 hover:bg-[#FFF0E6] hover:text-[#FF6A00]'
-                      }`}
-                    >
-                      {tab.icon}
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Atalho rápido de Minhas Lojas / Adicionar outra loja dentro do Perfil (somente celular; no PC já tem aba própria na lateral) */}
+          <div className="space-y-5">
+            {/* Atalho rápido de Minhas Lojas / Adicionar outra loja dentro do Perfil (somente celular; no PC o botão + fica no card do Perfil) */}
             <div className="lg:hidden bg-gradient-to-r from-[#FFF5EE] to-white border-2 border-[#FFBE8F] rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-11 h-11 rounded-2xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
@@ -6777,10 +6770,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setAddBranchOpen(true);
-                  navigateToSection('minhas_lojas');
-                }}
+                onClick={handleOpenAddBranchFromProfile}
                 className="min-h-[42px] px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
               >
                 <Plus className="w-4 h-4 shrink-0" />
@@ -6788,13 +6778,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </button>
             </div>
 
-            <div
-              className={`${
-                pcAjustesTab === 'perfil' ? '' : 'lg:hidden '
-              }bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs`}
-            >
+            <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#FFF0E6] pb-4">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <div className="w-12 h-12 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0 overflow-hidden">
                     {isSafeImageSrc(loja.imagemUrl) ? (
                       <img
@@ -6806,11 +6792,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       <Store className="w-6 h-6" />
                     )}
                   </div>
-                  <div>
-                    <h2 className="text-lg font-extrabold text-neutral-900">
+                  <div className="min-w-0">
+                    <h2 className="text-lg font-extrabold text-neutral-900 truncate">
                       Perfil da Loja · {loja.nome}
                     </h2>
-                    <p className="text-xs text-neutral-500">
+                    <p className="text-xs text-neutral-500 truncate">
                       {loja.categoria}
                       {loja.categoria === 'Outro' && loja.categoriaOutro
                         ? ` (${loja.categoriaOutro})`
@@ -6819,15 +6805,27 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </p>
                   </div>
                 </div>
-                <span
-                  className={`px-3 py-1 rounded-xl text-xs font-extrabold ${
-                    loja.ativa
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-neutral-600 text-white'
-                  }`}
-                >
-                  {loja.ativa ? 'ABERTA' : 'PAUSADA'}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleOpenAddBranchFromProfile}
+                    title="Adicionar nova loja"
+                    aria-label="Adicionar nova loja"
+                    className="h-9 px-3.5 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm shadow-[#FF6A00]/25 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-4 h-4 shrink-0 stroke-[2.5]" />
+                    <span>Nova loja</span>
+                  </button>
+                  <span
+                    className={`px-3 py-1 rounded-xl text-xs font-extrabold ${
+                      loja.ativa
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-neutral-600 text-white'
+                    }`}
+                  >
+                    {loja.ativa ? 'ABERTA' : 'PAUSADA'}
+                  </span>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -6864,12 +6862,110 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             </div>
 
+            {/* Logo da Loja (compacta: quadradinho pequeno + 2 botões pequenos lado a lado) */}
+            <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-4 sm:p-5 space-y-3 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-14 h-14 rounded-xl border-2 border-[#FFD6BA] bg-[#FFF8F3] overflow-hidden flex items-center justify-center shrink-0 shadow-xs">
+                    {isSafeImageSrc(logoDraft) ? (
+                      <img
+                        src={logoDraft}
+                        alt={`Prévia logo ${loja.nome}`}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Store className="w-6 h-6 text-[#FF6A00]" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                      Logo da Loja
+                    </h3>
+                    <p className="text-xs text-neutral-500 mt-0.5">
+                      PNG, JPG ou WEBP com ajuste de corte.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {isNativeCameraAvailable() ? (
+                    <button
+                      type="button"
+                      disabled={logoValidating || logoSaving}
+                      onClick={async () => {
+                        try {
+                          const dataUrl = await captureNativePhoto({
+                            source: 'prompt',
+                            direction: 'rear',
+                            maxWidth: 720,
+                          });
+                          if (dataUrl) {
+                            await validateAndStageStoreLogo(dataUrl);
+                          }
+                        } catch (err) {
+                          setLogoFeedback({
+                            type: 'err',
+                            text:
+                              err instanceof Error
+                                ? err.message
+                                : 'Não foi possível abrir a câmera ou galeria.',
+                          });
+                        }
+                      }}
+                      className="h-9 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-60"
+                    >
+                      <Camera className="w-3.5 h-3.5 shrink-0" />
+                      <span>Escolher e cortar novo logo</span>
+                    </button>
+                  ) : (
+                    <label className="h-9 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors">
+                      <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>Escolher e cortar novo logo</span>
+                      <input
+                        type="file"
+                        disabled={logoValidating || logoSaving}
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => void handleSelectStoreLogoFile(e)}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    disabled={
+                      busy ||
+                      logoSaving ||
+                      logoValidating ||
+                      !onUpdateLojaConfig ||
+                      !logoDraft.trim() ||
+                      logoDraft.trim() === (loja.imagemUrl || '').trim()
+                    }
+                    onClick={() => void handleSaveStoreLogo()}
+                    className="h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs cursor-pointer transition-colors"
+                  >
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    {logoSaving ? 'Salvando...' : 'Salvar Novo Logo'}
+                  </button>
+                </div>
+              </div>
+
+              {logoFeedback && (
+                <p
+                  className={`text-xs font-bold px-3 py-2 rounded-xl border leading-relaxed ${
+                    logoFeedback.type === 'ok'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-red-50 border-red-300 text-red-700'
+                  }`}
+                >
+                  {logoFeedback.text}
+                </p>
+              )}
+            </div>
+
             {/* Endereço e Localização da Loja no Mapa */}
             <div
               ref={storeAddressSectionRef}
-              className={`${
-                pcAjustesTab === 'endereco' ? '' : 'lg:hidden '
-              }bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs`}
+              className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm"
             >
               <div className="flex items-center gap-2.5 border-b border-[#FFF0E6] pb-3">
                 <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
@@ -6982,126 +7078,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </button>
             </div>
 
-            {/* Trocar Logo da Loja & Trocar Senha de Acesso */}
-            <div
-              className={`${
-                pcAjustesTab === 'endereco' ? 'lg:hidden ' : ''
-              }grid grid-cols-1 gap-5`}
+            {/* Trocar Senha de Acesso */}
+            <form
+              onSubmit={(e) => void handleChangeStorePassword(e)}
+              className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-3.5 shadow-sm"
             >
-              {/* Trocar Logo */}
-              <div
-                className={`${
-                  pcAjustesTab === 'perfil' ? '' : 'lg:hidden '
-                }bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 space-y-4 shadow-xs`}
-              >
-                <div className="flex items-center gap-2.5 border-b border-[#FFF0E6] pb-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
-                    <Camera className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-extrabold text-neutral-900">
-                      Logo da Loja
-                    </h3>
-                    <p className="text-xs text-neutral-500">
-                      Envie ou atualize a imagem da sua loja. Você poderá cortar e ajustar antes de salvar.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-center gap-4">
-                  <div className="w-24 h-24 rounded-2xl border-2 border-[#FFD6BA] bg-[#FFF8F3] overflow-hidden flex items-center justify-center shrink-0 shadow-xs">
-                    {isSafeImageSrc(logoDraft) ? (
-                      <img
-                        src={logoDraft}
-                        alt={`Prévia logo ${loja.nome}`}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <Store className="w-9 h-9 text-[#FF6A00]" />
-                    )}
-                  </div>
-                  <div className="flex-1 w-full space-y-2.5">
-                    {isNativeCameraAvailable() ? (
-                      <button
-                        type="button"
-                        disabled={logoValidating || logoSaving}
-                        onClick={async () => {
-                          try {
-                            const dataUrl = await captureNativePhoto({
-                              source: 'prompt',
-                              direction: 'rear',
-                              maxWidth: 720,
-                            });
-                            if (dataUrl) {
-                              await validateAndStageStoreLogo(dataUrl);
-                            }
-                          } catch (err) {
-                            setLogoFeedback({
-                              type: 'err',
-                              text:
-                                err instanceof Error
-                                  ? err.message
-                                  : 'Não foi possível abrir a câmera ou galeria.',
-                            });
-                          }
-                        }}
-                        className="w-full h-10 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
-                      >
-                        <Camera className="w-4 h-4 shrink-0" />
-                        <span>Tirar foto ou escolher e cortar logo</span>
-                      </button>
-                    ) : (
-                      <label className="w-full h-10 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors">
-                        <ImageIcon className="w-4 h-4 shrink-0" />
-                        <span>Escolher e cortar nova logo (PNG, JPG ou WEBP)</span>
-                        <input
-                          type="file"
-                          disabled={logoValidating || logoSaving}
-                          accept="image/png,image/jpeg,image/webp"
-                          onChange={(e) => void handleSelectStoreLogoFile(e)}
-                          className="hidden"
-                        />
-                      </label>
-                    )}
-                    <button
-                      type="button"
-                      disabled={
-                        busy ||
-                        logoSaving ||
-                        logoValidating ||
-                        !onUpdateLojaConfig ||
-                        !logoDraft.trim() ||
-                        logoDraft.trim() === (loja.imagemUrl || '').trim()
-                      }
-                      onClick={() => void handleSaveStoreLogo()}
-                      className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
-                    >
-                      <Check className="w-4 h-4" />
-                      {logoSaving ? 'Salvando logo...' : 'Salvar Nova Logo'}
-                    </button>
-                  </div>
-                </div>
-
-                {logoFeedback && (
-                  <p
-                    className={`text-xs font-bold px-3 py-2.5 rounded-xl border leading-relaxed ${
-                      logoFeedback.type === 'ok'
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        : 'bg-red-50 border-red-300 text-red-700'
-                    }`}
-                  >
-                    {logoFeedback.text}
-                  </p>
-                )}
-              </div>
-
-              {/* Trocar Senha */}
-              <form
-                onSubmit={(e) => void handleChangeStorePassword(e)}
-                className={`${
-                  pcAjustesTab === 'senha' ? '' : 'lg:hidden '
-                }bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 space-y-3.5 shadow-xs`}
-              >
                 <div className="flex items-center gap-2.5 border-b border-[#FFF0E6] pb-3">
                   <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
                     <KeyRound className="w-5 h-5" />
@@ -7174,20 +7155,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 <button
                   type="submit"
                   disabled={pwdSaving || busy}
-                  className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                  className="w-full sm:w-auto h-10 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
                 >
                   <Lock className="w-4 h-4" />
                   {pwdSaving ? 'Atualizando senha...' : 'Atualizar Senha'}
                 </button>
-              </form>
-            </div>
+            </form>
 
             {/* PIN de 4 dígitos da Loja (proteção de Cardápio, Horário, Perfil, Minhas Lojas e Financeiro) */}
-            <div
-              className={`${
-                pcAjustesTab === 'senha' ? '' : 'lg:hidden '
-              }bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs`}
-            >
+            <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#FFF0E6] pb-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
@@ -7244,9 +7220,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             {/* Controle de Peso por Categoria & Tipo de Entregador */}
             <form
               onSubmit={handleSaveLojaPesoConfig}
-              className={`${
-                pcAjustesTab === 'perfil' ? '' : 'lg:hidden '
-              }bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs`}
+              className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#FFF0E6] pb-3">
                 <div className="flex items-center gap-2.5">
@@ -7370,8 +7344,31 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </form>
           </div>
         ) : activeSection === 'cardapio' ? (
-          <div className="space-y-6">
-            {cardapioFeedback && (
+          <div className="space-y-5">
+            {/* Topo do Cardápio: contador + botão redondo laranja "+ Novo produto" */}
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-[#FFD6BA] lg:bg-[rgba(15,15,15,0.55)] lg:backdrop-blur-[14px] lg:border-[rgba(255,255,255,0.18)] lg:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.4)] rounded-2xl px-4 sm:px-5 py-3.5">
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-extrabold text-neutral-900 lg:text-white leading-tight">
+                  Produtos do Cardápio{' '}
+                  <span className="inline-flex items-center justify-center min-w-[26px] h-6 px-2 ml-1.5 rounded-full bg-[#FF6A00]/15 text-[#FF6A00] lg:bg-[#FF7A00] lg:text-white text-xs font-black font-mono-num align-middle">
+                    {cardapioDraft.length}
+                  </span>
+                </h2>
+                <p className="text-xs text-neutral-500 lg:text-white/70 mt-0.5">
+                  Gerencie os itens publicados para os clientes. Use Pausar, Editar ou excluir em cada card.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleOpenAddCardapioModal}
+                className="h-11 px-5 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-lg shadow-[#FF6A00]/30 transition-all cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4 stroke-[2.75] shrink-0" />
+                Novo produto
+              </button>
+            </div>
+
+            {cardapioFeedback && !showAddProductModal && !editingItemId && (
               <div
                 className={`rounded-2xl px-4 py-3 text-xs font-bold border flex items-center justify-between gap-2 ${
                   cardapioFeedback.type === 'ok'
@@ -7390,887 +7387,915 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             )}
 
-            {/* 1. ADICIONAR NOVO PRODUTO AO CARDÁPIO */}
-            <form
-              noValidate
-              onSubmit={(e) => void handleAddCardapioItem(e)}
-              className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-4 sm:p-6 space-y-4 shadow-xs"
-            >
-              <div className="border-b border-[#FFF0E6] pb-3">
-                <h2 className="text-base sm:text-lg font-extrabold text-neutral-900">
-                  Adicionar Produto ao Cardápio
-                </h2>
-                <p className="text-xs text-neutral-500 mt-0.5">
-                  Preencha os campos abaixo e clique em Adicionar ao Cardápio para publicar direto para os clientes.
+            {/* Lista de produtos cadastrados em cards brancos */}
+            {cardapioDraft.length === 0 ? (
+              <div className="bg-white border border-[#FFD6BA] rounded-3xl p-10 text-center space-y-3 shadow-sm">
+                <div className="w-14 h-14 mx-auto rounded-full bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center">
+                  <UtensilsCrossed className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-extrabold text-neutral-900">
+                  Nenhum produto cadastrado ainda
                 </p>
-              </div>
-
-              {isDeliveryMenuEnabled && (
-                <div className="space-y-1">
-                  <label
-                    htmlFor="new-item-categoria-btn"
-                    className="block text-[11px] font-bold text-neutral-600"
-                  >
-                    Categoria do produto no cardápio *
-                  </label>
-                  <MenuCategoryPicker
-                    id="new-item-categoria-btn"
-                    value={newItemForm.categoriaCardapio}
-                    existingCategories={storeMenuCategories}
-                    disabled={busy || cardapioSaving}
-                    error={
-                      Boolean(
-                        cardapioFeedback?.type === 'err' &&
-                          !cleanMenuCategoryName(newItemForm.categoriaCardapio)
-                      )
-                    }
-                    placeholder="Toque para escolher ou criar (ex: Marmitas, Bebidas)"
-                    onChange={(nextCategory) => {
-                      const resolved = registerMenuCategory(nextCategory);
-                      setNewItemForm((f) => ({
-                        ...f,
-                        categoriaCardapio: resolved,
-                      }));
-                      if (cardapioFeedback?.type === 'err') {
-                        setCardapioFeedback(null);
-                      }
-                    }}
-                  />
-                  <p className="text-[11px] text-neutral-500">
-                    Escolha uma categoria do seu cardápio ou crie uma nova digitando o nome.
-                  </p>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                    Nome do produto *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ex: X-Bacon Artesanal, Açaí 500ml..."
-                    value={newItemForm.nome}
-                    onChange={(e) => {
-                      setNewItemForm((f) => ({ ...f, nome: e.target.value }));
-                      if (cardapioFeedback?.type === 'err') setCardapioFeedback(null);
-                    }}
-                    className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                    Descrição / ingredientes
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex: Pão brioche, carne 160g, queijo e bacon"
-                    value={newItemForm.descricao}
-                    onChange={(e) =>
-                      setNewItemForm((f) => ({
-                        ...f,
-                        descricao: e.target.value,
-                      }))
-                    }
-                    className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                    Preço de venda (R$) *
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    placeholder="Ex: 25,90"
-                    value={newItemForm.preco}
-                    onChange={(e) => {
-                      setNewItemForm((f) => ({ ...f, preco: e.target.value }));
-                      if (cardapioFeedback?.type === 'err') setCardapioFeedback(null);
-                    }}
-                    className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                    Peso aproximado (kg)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="Ex: 0,5"
-                    value={newItemForm.pesoKg}
-                    onChange={(e) =>
-                      setNewItemForm((f) => ({ ...f, pesoKg: e.target.value }))
-                    }
-                    className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                    Foto do produto (link ou galeria)
-                  </label>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      placeholder="Link da foto (opcional)"
-                      value={newItemForm.imagemUrl}
-                      onChange={(e) =>
-                        setNewItemForm((f) => ({
-                          ...f,
-                          imagemUrl: e.target.value,
-                        }))
-                      }
-                      className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-xs text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                    />
-                    {isNativeCameraAvailable() ? (
-                      <button
-                        type="button"
-                        title="Tirar foto com a câmera ou escolher da galeria"
-                        onClick={async () => {
-                          try {
-                            const dataUrl = await captureNativePhoto({
-                              source: 'prompt',
-                              direction: 'rear',
-                              maxWidth: 960,
-                            });
-                            if (dataUrl) {
-                              setNewItemForm((f) => ({
-                                ...f,
-                                imagemUrl: dataUrl,
-                              }));
-                            }
-                          } catch (err) {
-                            onNotify?.(
-                              'err',
-                              err instanceof Error
-                                ? err.message
-                                : 'Erro ao abrir câmera ou galeria.'
-                            );
-                          }
-                        }}
-                        className="h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
-                      >
-                        <Camera className="w-4 h-4" />
-                        Foto
-                      </button>
-                    ) : (
-                      <label
-                        title="Enviar foto do dispositivo"
-                        className="h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
-                      >
-                        <ImageIcon className="w-4 h-4" />
-                        Foto
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            e.target.value = '';
-                            if (!file) return;
-                            try {
-                              const dataUrl = await compressImageFileToDataUrl(file);
-                              setNewItemForm((f) => ({
-                                ...f,
-                                imagemUrl: dataUrl,
-                              }));
-                            } catch (err) {
-                              onNotify?.(
-                                'err',
-                                err instanceof Error
-                                  ? err.message
-                                  : 'Erro ao carregar foto.'
-                              );
-                            }
-                          }}
-                        />
-                      </label>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold text-neutral-600">
-                  Tipo de montagem do produto
-                </label>
-                <div className="grid grid-cols-2 sm:inline-flex gap-2">
+                <p className="text-xs text-neutral-500">
+                  Clique em <strong>Novo produto</strong> no topo para adicionar o primeiro item ao seu cardápio.
+                </p>
+                <div className="pt-1">
                   <button
                     type="button"
-                    onClick={() =>
-                      setNewItemForm((f) => ({
-                        ...f,
-                        modoMontagem: 'MONTADO',
-                      }))
-                    }
-                    className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
-                      newItemForm.modoMontagem === 'MONTADO'
-                        ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                        : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
-                    }`}
+                    onClick={handleOpenAddCardapioModal}
+                    className="h-11 px-5 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                   >
-                    Já vem montado
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setNewItemForm((f) => ({
-                        ...f,
-                        modoMontagem: 'CLIENTE_MONTA',
-                      }))
-                    }
-                    className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
-                      newItemForm.modoMontagem === 'CLIENTE_MONTA'
-                        ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                        : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
-                    }`}
-                  >
-                    Cliente monta
+                    <Plus className="w-4 h-4 stroke-[2.75]" />
+                    Novo produto
                   </button>
                 </div>
               </div>
-
-              {newItemForm.modoMontagem === 'CLIENTE_MONTA' && (
-                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-3">
-                  <p className="text-xs font-extrabold text-[#FF6A00]">
-                    Adicionais / ingredientes para o cliente escolher:
-                  </p>
-                  {newItemForm.opcoesMontagem.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {newItemForm.opcoesMontagem.map((op, i) => (
-                        <span
-                          key={op.id}
-                          className="inline-flex items-center gap-1.5 text-xs bg-white border border-[#FFD6BA] px-2.5 py-1 rounded-lg font-semibold text-neutral-800"
-                        >
-                          {op.nome}
-                          {op.precoAdicional > 0
-                            ? ` (+${formatBRL(op.precoAdicional)})`
-                            : ''}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setNewItemForm((f) => ({
-                                ...f,
-                                opcoesMontagem: f.opcoesMontagem.filter(
-                                  (_, idx) => idx !== i
-                                ),
-                              }))
-                            }
-                            className="text-red-600 font-bold ml-0.5 cursor-pointer"
-                          >
-                            ×
-                          </button>
+            ) : (
+              <div className="space-y-6">
+                {(isDeliveryMenuEnabled
+                  ? groupedCardapio
+                  : [{ category: '', key: '__all__', items: cardapioDraft }]
+                ).map((group) => (
+                  <div key={group.key} className="space-y-3">
+                    {isDeliveryMenuEnabled && (
+                      <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFF0E6] border border-[#FFD6BA] lg:bg-[rgba(15,15,15,0.55)] lg:backdrop-blur-[14px] lg:border-[rgba(255,255,255,0.18)]">
+                        <h3 className="text-xs sm:text-sm font-extrabold text-[#FF6A00] lg:text-white truncate">
+                          {group.category}
+                        </h3>
+                        <span className="text-[11px] font-black font-mono-num text-[#FF6A00] lg:text-white bg-white lg:bg-[#FF7A00] border border-[#FFD6BA] lg:border-0 px-2 py-0.5 rounded-full shrink-0">
+                          {group.items.length}
                         </span>
-                      ))}
-                    </div>
-                  )}
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
-                    <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                        Nome do adicional / opção
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ex: Morango, Leite condensado, Bacon"
-                        value={newOptDraft.nome}
-                        onChange={(e) =>
-                          setNewOptDraft((d) => ({
-                            ...d,
-                            nome: e.target.value,
-                          }))
-                        }
-                        className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                        Valor adicional (+ R$)
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="0,00"
-                        value={newOptDraft.precoAdicional}
-                        onChange={(e) =>
-                          setNewOptDraft((d) => ({
-                            ...d,
-                            precoAdicional: e.target.value,
-                          }))
-                        }
-                        className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleAddNewItemOpt}
-                      className="h-10 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold cursor-pointer transition-colors"
-                    >
-                      + Adicionar opção
-                    </button>
-                  </div>
-                </div>
-              )}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                      {group.items.map((item) => {
+                        const isItemPaused = Boolean(item.pausado);
+                        return (
+                          <div
+                            key={item.id}
+                            className={`rounded-2xl p-4 flex flex-col justify-between gap-4 border transition-all shadow-md shadow-black/15 ${
+                              isItemPaused
+                                ? 'bg-white/90 border-neutral-300 opacity-85'
+                                : 'bg-white border-white/80 hover:shadow-lg hover:-translate-y-0.5'
+                            }`}
+                          >
+                            <div className="flex items-start gap-3.5 min-w-0">
+                              <div
+                                className={`w-20 h-20 rounded-xl bg-[#FFF8F3] border overflow-hidden flex items-center justify-center shrink-0 ${
+                                  isItemPaused
+                                    ? 'border-neutral-300 grayscale'
+                                    : 'border-[#FFD6BA]'
+                                }`}
+                              >
+                                {isSafeImageSrc(item.imagemUrl) ? (
+                                  <img
+                                    src={item.imagemUrl}
+                                    alt={item.nome}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <ImageIcon className="w-6 h-6 text-[#FF6A00]/60" />
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-start justify-between gap-2">
+                                  <p
+                                    className={`text-sm font-extrabold leading-snug line-clamp-2 ${
+                                      isItemPaused
+                                        ? 'text-neutral-600'
+                                        : 'text-neutral-900'
+                                    }`}
+                                  >
+                                    {item.nome}
+                                  </p>
+                                  {isItemPaused && (
+                                    <span className="px-2 py-0.5 rounded-full bg-neutral-200 text-neutral-700 text-[10px] font-black uppercase tracking-wide shrink-0">
+                                      Pausado
+                                    </span>
+                                  )}
+                                </div>
+                                <p
+                                  className={`text-base font-black font-mono-num ${
+                                    isItemPaused
+                                      ? 'text-neutral-500'
+                                      : 'text-[#FF6A00]'
+                                  }`}
+                                >
+                                  {formatBRL(item.preco)}
+                                </p>
+                                {item.descricao && (
+                                  <p className="text-xs text-neutral-500 line-clamp-2 leading-relaxed">
+                                    {item.descricao}
+                                  </p>
+                                )}
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-neutral-500 pt-0.5">
+                                  {item.pesoKg ? (
+                                    <span className="font-mono-num">
+                                      {formatWeightKg(item.pesoKg)}
+                                    </span>
+                                  ) : null}
+                                  {item.pesoKg ? <span aria-hidden="true">·</span> : null}
+                                  <span>
+                                    {item.modoMontagem === 'CLIENTE_MONTA'
+                                      ? `Cliente monta (${(item.opcoesMontagem ?? []).length} opções)`
+                                      : 'Já vem montado'}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
 
-              <div className="pt-1 space-y-2">
-                {cardapioFeedback && !editingItemId && (
-                  <p
-                    className={`text-xs font-bold ${
-                      cardapioFeedback.type === 'ok'
-                        ? 'text-emerald-700'
-                        : 'text-red-600'
-                    }`}
-                  >
-                    {cardapioFeedback.text}
-                  </p>
-                )}
-                <button
-                  type="submit"
-                  disabled={busy || cardapioSaving}
-                  className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer relative z-10"
-                >
-                  <Plus className="w-4 h-4 shrink-0" />
-                  {cardapioSaving ? 'Salvando...' : 'Adicionar ao Cardápio'}
-                </button>
-              </div>
-            </form>
-
-            {/* 2. EDITAR CARDÁPIO — LISTA DE PRODUTOS CADASTRADOS */}
-            <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-4 sm:p-6 space-y-4 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#FFF0E6] pb-3">
-                <div className="min-w-0">
-                  <h2 className="text-base sm:text-lg font-extrabold text-neutral-900">
-                    Editar Cardápio ({cardapioDraft.length})
-                  </h2>
-                  <p className="text-xs text-neutral-500 mt-0.5">
-                    Toque em <strong>Editar</strong> em qualquer produto para alterar nome, descrição, preço, foto ou adicionais.
-                  </p>
-                </div>
-                {onUpdateLojaConfig && cardapioDraft.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={busy || cardapioSaving}
-                    onClick={() => void handleSaveCardapio()}
-                    className="w-full sm:w-auto min-h-[42px] px-4 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold transition-colors cursor-pointer"
-                  >
-                    Salvar Cardápio
-                  </button>
-                )}
-              </div>
-
-              {cardapioDraft.length === 0 ? (
-                <div className="text-center py-8 text-xs text-neutral-500">
-                  Nenhum produto cadastrado ainda. Use o formulário acima para adicionar seu primeiro item ao cardápio.
-                </div>
-              ) : (
-                <div className="space-y-5">
-                  {(isDeliveryMenuEnabled
-                    ? groupedCardapio
-                    : [{ category: '', key: '__all__', items: cardapioDraft }]
-                  ).map((group) => (
-                    <div key={group.key} className="space-y-2.5">
-                      {isDeliveryMenuEnabled && (
-                        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA]">
-                          <h3 className="text-xs sm:text-sm font-extrabold text-[#FF6A00] truncate">
-                            {group.category}
-                          </h3>
-                          <span className="text-[11px] font-extrabold text-neutral-700 bg-white border border-[#FFD6BA] px-2 py-0.5 rounded-lg shrink-0">
-                            {group.items.length}{' '}
-                            {group.items.length === 1 ? 'item' : 'itens'}
-                          </span>
-                        </div>
-                      )}
-                      <div className="space-y-3">
-                        {group.items.map((item) => {
-                          const isEditing = editingItemId === item.id && editItemForm !== null;
-
-                    if (isEditing && editItemForm) {
-                      return (
-                        <form
-                          key={item.id}
-                          noValidate
-                          onSubmit={(e) => void handleSaveEditCardapioItem(e)}
-                          className="bg-[#FFF8F3] border-2 border-[#FF6A00] rounded-2xl p-4 space-y-3.5"
-                        >
-                          <div className="flex items-center justify-between gap-2 border-b border-[#FFD6BA] pb-2.5">
-                            <p className="text-xs font-extrabold text-[#FF6A00]">
-                              Editando produto: {item.nome}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={handleCancelEditCardapioItem}
-                              className="text-xs font-bold text-neutral-500 hover:text-neutral-800 px-2 py-1 cursor-pointer"
-                            >
-                              Cancelar
-                            </button>
-                          </div>
-
-                          {isDeliveryMenuEnabled && (
-                            <div className="space-y-1">
-                              <label className="block text-[11px] font-bold text-neutral-600">
-                                Categoria do produto no cardápio *
-                              </label>
-                              <MenuCategoryPicker
-                                compact
-                                value={editItemForm.categoriaCardapio}
-                                existingCategories={storeMenuCategories}
+                            <div className="flex items-center gap-2 pt-3 border-t border-neutral-100">
+                              <button
+                                type="button"
                                 disabled={busy || cardapioSaving}
-                                error={
-                                  Boolean(
-                                    cardapioFeedback?.type === 'err' &&
-                                      !cleanMenuCategoryName(
-                                        editItemForm.categoriaCardapio
-                                      )
-                                  )
+                                onClick={() => void handleTogglePauseCardapioItem(item)}
+                                className={`flex-1 min-h-[38px] px-3 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
+                                  isItemPaused
+                                    ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white'
+                                    : 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-800'
+                                }`}
+                              >
+                                {isItemPaused ? (
+                                  <>
+                                    <PlayCircle className="w-3.5 h-3.5 shrink-0" />
+                                    Despausar
+                                  </>
+                                ) : (
+                                  <>
+                                    <PauseCircle className="w-3.5 h-3.5 shrink-0" />
+                                    Pausar
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditCardapioItem(item)}
+                                className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                              >
+                                <Pencil className="w-3.5 h-3.5 shrink-0" />
+                                Editar
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy || cardapioSaving}
+                                onClick={() =>
+                                  void handleDeleteCardapioItem(item.id, item.nome)
                                 }
-                                placeholder="Toque para escolher ou criar categoria"
-                                onChange={(nextCategory) => {
-                                  const resolved = registerMenuCategory(nextCategory);
-                                  setEditItemForm((prev) =>
-                                    prev
-                                      ? {
-                                          ...prev,
-                                          categoriaCardapio: resolved,
-                                        }
-                                      : prev
-                                  );
-                                  if (cardapioFeedback?.type === 'err') {
-                                    setCardapioFeedback(null);
-                                  }
-                                }}
-                              />
-                            </div>
-                          )}
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                              <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                                Nome do produto *
-                              </label>
-                              <input
-                                type="text"
-                                required
-                                value={editItemForm.nome}
-                                onChange={(e) =>
-                                  setEditItemForm((prev) =>
-                                    prev ? { ...prev, nome: e.target.value } : prev
-                                  )
-                                }
-                                className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                                Descrição / ingredientes
-                              </label>
-                              <input
-                                type="text"
-                                value={editItemForm.descricao}
-                                onChange={(e) =>
-                                  setEditItemForm((prev) =>
-                                    prev ? { ...prev, descricao: e.target.value } : prev
-                                  )
-                                }
-                                className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                              />
+                                aria-label={`Remover ${item.nome}`}
+                                title={`Excluir ${item.nome}`}
+                                className="min-h-[38px] w-10 rounded-xl bg-red-50 border border-red-200 text-red-600 hover:bg-red-100 text-xs font-bold inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <div>
-                              <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                                Preço de venda (R$) *
-                              </label>
+            {/* Painel sobreposto (Modal branco) para Adicionar Novo Produto ou Editar Produto */}
+            {(showAddProductModal || (editingItemId && editItemForm)) &&
+              typeof document !== 'undefined' &&
+              createPortal(
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={
+                    editingItemId && editItemForm
+                      ? `Editar produto ${editItemForm.nome}`
+                      : 'Novo produto'
+                  }
+                  onClick={handleCloseCardapioModal}
+                  className="fixed inset-0 z-[1300] bg-black/65 backdrop-blur-[8px] flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+                >
+                  {editingItemId && editItemForm ? (
+                    <form
+                      noValidate
+                      onClick={(e) => e.stopPropagation()}
+                      onSubmit={(e) => void handleSaveEditCardapioItem(e)}
+                      className="w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl shadow-2xl border border-[#FFD6BA] flex flex-col overflow-hidden"
+                    >
+                      <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-[#FFF0E6] shrink-0">
+                        <div className="min-w-0">
+                          <h2 className="text-base sm:text-lg font-extrabold text-neutral-900 truncate">
+                            Editar produto
+                          </h2>
+                          <p className="text-xs text-neutral-500 truncate mt-0.5">
+                            {editItemForm.nome || 'Atualize as informações e salve as alterações.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={cardapioSaving}
+                          onClick={handleCancelEditCardapioItem}
+                          aria-label="Fechar sem salvar"
+                          className="w-9 h-9 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-700 flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-5 space-y-4">
+                        {isDeliveryMenuEnabled && (
+                          <div className="space-y-1">
+                            <label className="block text-[11px] font-bold text-neutral-600">
+                              Categoria do produto no cardápio *
+                            </label>
+                            <MenuCategoryPicker
+                              compact
+                              value={editItemForm.categoriaCardapio}
+                              existingCategories={storeMenuCategories}
+                              disabled={busy || cardapioSaving}
+                              error={Boolean(
+                                cardapioFeedback?.type === 'err' &&
+                                  !cleanMenuCategoryName(editItemForm.categoriaCardapio)
+                              )}
+                              placeholder="Toque para escolher ou criar categoria"
+                              onChange={(nextCategory) => {
+                                const resolved = registerMenuCategory(nextCategory);
+                                setEditItemForm((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        categoriaCardapio: resolved,
+                                      }
+                                    : prev
+                                );
+                                if (cardapioFeedback?.type === 'err') {
+                                  setCardapioFeedback(null);
+                                }
+                              }}
+                            />
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                              Nome do produto *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={editItemForm.nome}
+                              onChange={(e) =>
+                                setEditItemForm((prev) =>
+                                  prev ? { ...prev, nome: e.target.value } : prev
+                                )
+                              }
+                              className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                              Descrição / ingredientes
+                            </label>
+                            <input
+                              type="text"
+                              value={editItemForm.descricao}
+                              onChange={(e) =>
+                                setEditItemForm((prev) =>
+                                  prev ? { ...prev, descricao: e.target.value } : prev
+                                )
+                              }
+                              className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                              Preço de venda (R$) *
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              required
+                              value={editItemForm.preco}
+                              onChange={(e) =>
+                                setEditItemForm((prev) =>
+                                  prev ? { ...prev, preco: e.target.value } : prev
+                                )
+                              }
+                              className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                              Peso aproximado (kg)
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={editItemForm.pesoKg}
+                              onChange={(e) =>
+                                setEditItemForm((prev) =>
+                                  prev ? { ...prev, pesoKg: e.target.value } : prev
+                                )
+                              }
+                              className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                              Foto do produto (link ou galeria)
+                            </label>
+                            <div className="flex gap-1.5">
                               <input
                                 type="text"
-                                inputMode="decimal"
-                                required
-                                value={editItemForm.preco}
+                                placeholder="Link da foto (opcional)"
+                                value={editItemForm.imagemUrl}
                                 onChange={(e) =>
                                   setEditItemForm((prev) =>
-                                    prev ? { ...prev, preco: e.target.value } : prev
+                                    prev ? { ...prev, imagemUrl: e.target.value } : prev
                                   )
                                 }
-                                className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                                className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-xs text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
                               />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                                Peso aproximado (kg)
-                              </label>
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                value={editItemForm.pesoKg}
-                                onChange={(e) =>
-                                  setEditItemForm((prev) =>
-                                    prev ? { ...prev, pesoKg: e.target.value } : prev
-                                  )
-                                }
-                                className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                                Foto do produto (link ou galeria)
-                              </label>
-                              <div className="flex gap-1.5">
-                                <input
-                                  type="text"
-                                  placeholder="Link da foto (opcional)"
-                                  value={editItemForm.imagemUrl}
-                                  onChange={(e) =>
-                                    setEditItemForm((prev) =>
-                                      prev ? { ...prev, imagemUrl: e.target.value } : prev
-                                    )
-                                  }
-                                  className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs text-neutral-900"
-                                />
-                                {isNativeCameraAvailable() ? (
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
+                              {isNativeCameraAvailable() ? (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      const dataUrl = await captureNativePhoto({
+                                        source: 'prompt',
+                                        direction: 'rear',
+                                        maxWidth: 960,
+                                      });
+                                      if (dataUrl) {
+                                        setEditItemForm((prev) =>
+                                          prev ? { ...prev, imagemUrl: dataUrl } : prev
+                                        );
+                                      }
+                                    } catch (err) {
+                                      onNotify?.(
+                                        'err',
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Erro ao abrir câmera ou galeria.'
+                                      );
+                                    }
+                                  }}
+                                  className="h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                                >
+                                  <Camera className="w-4 h-4" />
+                                  Foto
+                                </button>
+                              ) : (
+                                <label className="h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0">
+                                  <ImageIcon className="w-4 h-4" />
+                                  Foto
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={async (e) => {
+                                      const file = e.target.files?.[0];
+                                      e.target.value = '';
+                                      if (!file) return;
                                       try {
-                                        const dataUrl = await captureNativePhoto({
-                                          source: 'prompt',
-                                          direction: 'rear',
-                                          maxWidth: 960,
-                                        });
-                                        if (dataUrl) {
-                                          setEditItemForm((prev) =>
-                                            prev ? { ...prev, imagemUrl: dataUrl } : prev
-                                          );
-                                        }
+                                        const dataUrl = await compressImageFileToDataUrl(file);
+                                        setEditItemForm((prev) =>
+                                          prev ? { ...prev, imagemUrl: dataUrl } : prev
+                                        );
                                       } catch (err) {
                                         onNotify?.(
                                           'err',
                                           err instanceof Error
                                             ? err.message
-                                            : 'Erro ao abrir câmera ou galeria.'
+                                            : 'Erro ao carregar foto.'
                                         );
                                       }
                                     }}
-                                    className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
-                                  >
-                                    <Camera className="w-3.5 h-3.5" />
-                                    Foto
-                                  </button>
-                                ) : (
-                                  <label className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0">
-                                    <ImageIcon className="w-3.5 h-3.5" />
-                                    Foto
-                                    <input
-                                      type="file"
-                                      accept="image/*"
-                                      className="hidden"
-                                      onChange={async (e) => {
-                                        const file = e.target.files?.[0];
-                                        e.target.value = '';
-                                        if (!file) return;
-                                        try {
-                                          const dataUrl = await compressImageFileToDataUrl(file);
-                                          setEditItemForm((prev) =>
-                                            prev ? { ...prev, imagemUrl: dataUrl } : prev
-                                          );
-                                        } catch (err) {
-                                          onNotify?.(
-                                            'err',
-                                            err instanceof Error
-                                              ? err.message
-                                              : 'Erro ao carregar foto.'
-                                          );
-                                        }
-                                      }}
-                                    />
-                                  </label>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="space-y-1.5">
-                            <label className="block text-[11px] font-bold text-neutral-600">
-                              Tipo de montagem do produto
-                            </label>
-                            <div className="grid grid-cols-2 sm:inline-flex gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setEditItemForm((prev) =>
-                                    prev ? { ...prev, modoMontagem: 'MONTADO' } : prev
-                                  )
-                                }
-                                className={`min-h-[40px] px-4 rounded-xl text-xs font-extrabold border cursor-pointer ${
-                                  editItemForm.modoMontagem === 'MONTADO'
-                                    ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                                    : 'bg-white text-neutral-700 border-[#FFD6BA]'
-                                }`}
-                              >
-                                Já vem montado
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setEditItemForm((prev) =>
-                                    prev ? { ...prev, modoMontagem: 'CLIENTE_MONTA' } : prev
-                                  )
-                                }
-                                className={`min-h-[40px] px-4 rounded-xl text-xs font-extrabold border cursor-pointer ${
-                                  editItemForm.modoMontagem === 'CLIENTE_MONTA'
-                                    ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                                    : 'bg-white text-neutral-700 border-[#FFD6BA]'
-                                }`}
-                              >
-                                Cliente monta
-                              </button>
-                            </div>
-                          </div>
-
-                          {editItemForm.modoMontagem === 'CLIENTE_MONTA' && (
-                            <div className="bg-white border border-[#FFD6BA] rounded-xl p-3 space-y-2.5">
-                              <p className="text-[11px] font-extrabold text-[#FF6A00]">
-                                Opções / adicionais deste produto:
-                              </p>
-                              {editItemForm.opcoesMontagem.length > 0 && (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {editItemForm.opcoesMontagem.map((op, opIdx) => (
-                                    <span
-                                      key={op.id}
-                                      className="inline-flex items-center gap-1.5 text-[11px] bg-[#FFF0E6] border border-[#FFD6BA] text-neutral-800 px-2.5 py-1 rounded-lg font-semibold"
-                                    >
-                                      {op.nome}
-                                      {op.precoAdicional > 0
-                                        ? ` (+${formatBRL(op.precoAdicional)})`
-                                        : ''}
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setEditItemForm((prev) =>
-                                            prev
-                                              ? {
-                                                  ...prev,
-                                                  opcoesMontagem: prev.opcoesMontagem.filter(
-                                                    (_, j) => j !== opIdx
-                                                  ),
-                                                }
-                                              : prev
-                                          )
-                                        }
-                                        className="text-red-600 font-bold ml-0.5 cursor-pointer"
-                                      >
-                                        ×
-                                      </button>
-                                    </span>
-                                  ))}
-                                </div>
+                                  />
+                                </label>
                               )}
-                              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
-                                <div className="sm:col-span-2">
-                                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                                    Nome do adicional / opção
-                                  </label>
-                                  <input
-                                    type="text"
-                                    placeholder="Ex: Morango, Bacon"
-                                    value={editOptDraft.nome}
-                                    onChange={(e) =>
-                                      setEditOptDraft((d) => ({
-                                        ...d,
-                                        nome: e.target.value,
-                                      }))
-                                    }
-                                    className="w-full h-9 px-2.5 rounded-lg border border-[#FFD6BA] bg-[#FFF8F3] text-xs"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                                    Valor adicional (+ R$)
-                                  </label>
-                                  <input
-                                    type="text"
-                                    inputMode="decimal"
-                                    placeholder="0,00"
-                                    value={editOptDraft.precoAdicional}
-                                    onChange={(e) =>
-                                      setEditOptDraft((d) => ({
-                                        ...d,
-                                        precoAdicional: e.target.value,
-                                      }))
-                                    }
-                                    className="w-full h-9 px-2.5 rounded-lg border border-[#FFD6BA] bg-[#FFF8F3] text-xs font-mono-num"
-                                  />
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={handleAddEditItemOpt}
-                                  className="h-9 px-3 rounded-lg bg-[#FF6A00] text-white text-xs font-bold cursor-pointer"
-                                >
-                                  + Opção
-                                </button>
-                              </div>
                             </div>
-                          )}
+                          </div>
+                        </div>
 
-                          <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                        <div className="space-y-1.5">
+                          <label className="block text-[11px] font-bold text-neutral-600">
+                            Tipo de montagem do produto
+                          </label>
+                          <div className="grid grid-cols-2 sm:inline-flex gap-2">
                             <button
-                              type="submit"
-                              disabled={busy || cardapioSaving}
-                              className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              type="button"
+                              onClick={() =>
+                                setEditItemForm((prev) =>
+                                  prev ? { ...prev, modoMontagem: 'MONTADO' } : prev
+                                )
+                              }
+                              className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
+                                editItemForm.modoMontagem === 'MONTADO'
+                                  ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                                  : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
+                              }`}
                             >
-                              <Check className="w-4 h-4" />
-                              {cardapioSaving ? 'Salvando...' : 'Salvar edição'}
+                              Já vem montado
                             </button>
                             <button
                               type="button"
-                              onClick={handleCancelEditCardapioItem}
-                              className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-white border border-neutral-300 text-neutral-700 text-xs font-bold cursor-pointer"
+                              onClick={() =>
+                                setEditItemForm((prev) =>
+                                  prev ? { ...prev, modoMontagem: 'CLIENTE_MONTA' } : prev
+                                )
+                              }
+                              className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
+                                editItemForm.modoMontagem === 'CLIENTE_MONTA'
+                                  ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                                  : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
+                              }`}
                             >
-                              Cancelar
+                              Cliente monta
                             </button>
                           </div>
-                        </form>
-                      );
-                    }
+                        </div>
 
-                    const isItemPaused = Boolean(item.pausado);
-                    return (
-                      <div
-                        key={item.id}
-                        className={`rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border transition-colors ${
-                          isItemPaused
-                            ? 'bg-neutral-100 border-neutral-300 opacity-75'
-                            : 'bg-[#FFF8F3] border-[#FFD6BA]'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div
-                            className={`w-14 h-14 rounded-xl bg-white border overflow-hidden flex items-center justify-center shrink-0 ${
-                              isItemPaused
-                                ? 'border-neutral-300 grayscale'
-                                : 'border-[#FFD6BA]'
-                            }`}
-                          >
-                            {isSafeImageSrc(item.imagemUrl) ? (
-                              <img
-                                src={item.imagemUrl}
-                                alt={item.nome}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <ImageIcon className="w-5 h-5 text-[#FF6A00]/60" />
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <p
-                                className={`text-sm font-extrabold truncate ${
-                                  isItemPaused ? 'text-neutral-600' : 'text-neutral-900'
-                                }`}
-                              >
-                                {item.nome}
-                              </p>
-                              {isItemPaused && (
-                                <span className="px-2 py-0.5 rounded-md bg-neutral-300 text-neutral-800 text-[10px] font-black uppercase tracking-wide shrink-0">
-                                  Pausado
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-xs text-neutral-500 truncate mt-0.5">
-                              {item.descricao}
+                        {editItemForm.modoMontagem === 'CLIENTE_MONTA' && (
+                          <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-3">
+                            <p className="text-xs font-extrabold text-[#FF6A00]">
+                              Opções / adicionais deste produto:
                             </p>
-                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-neutral-600 mt-1">
-                              <strong
-                                className={`font-mono-num ${
-                                  isItemPaused ? 'text-neutral-500' : 'text-[#FF6A00]'
-                                }`}
-                              >
-                                {formatBRL(item.preco)}
-                              </strong>
-                              {item.pesoKg ? (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="font-mono-num">
-                                    {formatWeightKg(item.pesoKg)}
+                            {editItemForm.opcoesMontagem.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {editItemForm.opcoesMontagem.map((op, opIdx) => (
+                                  <span
+                                    key={op.id}
+                                    className="inline-flex items-center gap-1.5 text-xs bg-white border border-[#FFD6BA] text-neutral-800 px-2.5 py-1 rounded-lg font-semibold"
+                                  >
+                                    {op.nome}
+                                    {op.precoAdicional > 0
+                                      ? ` (+${formatBRL(op.precoAdicional)})`
+                                      : ''}
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setEditItemForm((prev) =>
+                                          prev
+                                            ? {
+                                                ...prev,
+                                                opcoesMontagem: prev.opcoesMontagem.filter(
+                                                  (_, j) => j !== opIdx
+                                                ),
+                                              }
+                                            : prev
+                                        )
+                                      }
+                                      className="text-red-600 font-bold ml-0.5 cursor-pointer"
+                                    >
+                                      ×
+                                    </button>
                                   </span>
-                                </>
-                              ) : null}
-                              {isDeliveryMenuEnabled && item.categoriaCardapio && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span>{item.categoriaCardapio}</span>
-                                </>
+                                ))}
+                              </div>
+                            )}
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+                              <div className="sm:col-span-2">
+                                <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                                  Nome do adicional / opção
+                                </label>
+                                <input
+                                  type="text"
+                                  placeholder="Ex: Morango, Bacon"
+                                  value={editOptDraft.nome}
+                                  onChange={(e) =>
+                                    setEditOptDraft((d) => ({
+                                      ...d,
+                                      nome: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                                  Valor adicional (+ R$)
+                                </label>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  placeholder="0,00"
+                                  value={editOptDraft.precoAdicional}
+                                  onChange={(e) =>
+                                    setEditOptDraft((d) => ({
+                                      ...d,
+                                      precoAdicional: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={handleAddEditItemOpt}
+                                className="h-10 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold cursor-pointer transition-colors"
+                              >
+                                + Opção
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {cardapioFeedback && (
+                          <div
+                            className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border ${
+                              cardapioFeedback.type === 'ok'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                : 'bg-red-50 border-red-200 text-red-700'
+                            }`}
+                          >
+                            {cardapioFeedback.text}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="px-5 sm:px-6 py-4 border-t border-[#FFF0E6] bg-[#FFFCFA] flex items-center justify-end gap-2.5 shrink-0">
+                        <button
+                          type="submit"
+                          disabled={busy || cardapioSaving}
+                          className="w-full sm:w-auto min-h-[46px] px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+                        >
+                          <Check className="w-4 h-4 shrink-0" />
+                          {cardapioSaving ? 'Salvando...' : 'Salvar alterações'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <form
+                      noValidate
+                      onClick={(e) => e.stopPropagation()}
+                      onSubmit={(e) => void handleAddCardapioItem(e)}
+                      className="w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl shadow-2xl border border-[#FFD6BA] flex flex-col overflow-hidden"
+                    >
+                      <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-[#FFF0E6] shrink-0">
+                        <div className="min-w-0">
+                          <h2 className="text-base sm:text-lg font-extrabold text-neutral-900">
+                            Novo produto
+                          </h2>
+                          <p className="text-xs text-neutral-500 mt-0.5">
+                            Preencha os campos abaixo e clique em Adicionar ao Cardápio para publicar.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={cardapioSaving}
+                          onClick={handleCloseCardapioModal}
+                          aria-label="Fechar sem salvar"
+                          className="w-9 h-9 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-700 flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-5 space-y-4">
+                        {isDeliveryMenuEnabled && (
+                          <div className="space-y-1">
+                            <label
+                              htmlFor="new-item-categoria-btn"
+                              className="block text-[11px] font-bold text-neutral-600"
+                            >
+                              Categoria do produto no cardápio *
+                            </label>
+                            <MenuCategoryPicker
+                              id="new-item-categoria-btn"
+                              value={newItemForm.categoriaCardapio}
+                              existingCategories={storeMenuCategories}
+                              disabled={busy || cardapioSaving}
+                              error={Boolean(
+                                cardapioFeedback?.type === 'err' &&
+                                  !cleanMenuCategoryName(newItemForm.categoriaCardapio)
                               )}
-                              <span aria-hidden="true">·</span>
-                              <span>
-                                {item.modoMontagem === 'CLIENTE_MONTA'
-                                  ? `Cliente monta (${(item.opcoesMontagem ?? []).length} opções)`
-                                  : 'Já vem montado'}
-                              </span>
+                              placeholder="Toque para escolher ou criar (ex: Marmitas, Bebidas)"
+                              onChange={(nextCategory) => {
+                                const resolved = registerMenuCategory(nextCategory);
+                                setNewItemForm((f) => ({
+                                  ...f,
+                                  categoriaCardapio: resolved,
+                                }));
+                                if (cardapioFeedback?.type === 'err') {
+                                  setCardapioFeedback(null);
+                                }
+                              }}
+                            />
+                            <p className="text-[11px] text-neutral-500">
+                              Escolha uma categoria do seu cardápio ou crie uma nova digitando o nome.
+                            </p>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                              Nome do produto *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              placeholder="Ex: X-Bacon Artesanal, Açaí 500ml..."
+                              value={newItemForm.nome}
+                              onChange={(e) => {
+                                setNewItemForm((f) => ({ ...f, nome: e.target.value }));
+                                if (cardapioFeedback?.type === 'err') setCardapioFeedback(null);
+                              }}
+                              className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                              Descrição / ingredientes
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="Ex: Pão brioche, carne 160g, queijo e bacon"
+                              value={newItemForm.descricao}
+                              onChange={(e) =>
+                                setNewItemForm((f) => ({
+                                  ...f,
+                                  descricao: e.target.value,
+                                }))
+                              }
+                              className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                              Preço de venda (R$) *
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              required
+                              placeholder="Ex: 25,90"
+                              value={newItemForm.preco}
+                              onChange={(e) => {
+                                setNewItemForm((f) => ({ ...f, preco: e.target.value }));
+                                if (cardapioFeedback?.type === 'err') setCardapioFeedback(null);
+                              }}
+                              className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                              Peso aproximado (kg)
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              placeholder="Ex: 0,5"
+                              value={newItemForm.pesoKg}
+                              onChange={(e) =>
+                                setNewItemForm((f) => ({ ...f, pesoKg: e.target.value }))
+                              }
+                              className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                              Foto do produto (link ou galeria)
+                            </label>
+                            <div className="flex gap-1.5">
+                              <input
+                                type="text"
+                                placeholder="Link da foto (opcional)"
+                                value={newItemForm.imagemUrl}
+                                onChange={(e) =>
+                                  setNewItemForm((f) => ({
+                                    ...f,
+                                    imagemUrl: e.target.value,
+                                  }))
+                                }
+                                className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-xs text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                              />
+                              {isNativeCameraAvailable() ? (
+                                <button
+                                  type="button"
+                                  title="Tirar foto com a câmera ou escolher da galeria"
+                                  onClick={async () => {
+                                    try {
+                                      const dataUrl = await captureNativePhoto({
+                                        source: 'prompt',
+                                        direction: 'rear',
+                                        maxWidth: 960,
+                                      });
+                                      if (dataUrl) {
+                                        setNewItemForm((f) => ({
+                                          ...f,
+                                          imagemUrl: dataUrl,
+                                        }));
+                                      }
+                                    } catch (err) {
+                                      onNotify?.(
+                                        'err',
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Erro ao abrir câmera ou galeria.'
+                                      );
+                                    }
+                                  }}
+                                  className="h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                                >
+                                  <Camera className="w-4 h-4" />
+                                  Foto
+                                </button>
+                              ) : (
+                                <label
+                                  title="Enviar foto do dispositivo"
+                                  className="h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                                >
+                                  <ImageIcon className="w-4 h-4" />
+                                  Foto
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={async (e) => {
+                                      const file = e.target.files?.[0];
+                                      e.target.value = '';
+                                      if (!file) return;
+                                      try {
+                                        const dataUrl = await compressImageFileToDataUrl(file);
+                                        setNewItemForm((f) => ({
+                                          ...f,
+                                          imagemUrl: dataUrl,
+                                        }));
+                                      } catch (err) {
+                                        onNotify?.(
+                                          'err',
+                                          err instanceof Error
+                                            ? err.message
+                                            : 'Erro ao carregar foto.'
+                                        );
+                                      }
+                                    }}
+                                  />
+                                </label>
+                              )}
                             </div>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0 flex-wrap sm:flex-nowrap">
-                          <button
-                            type="button"
-                            disabled={busy || cardapioSaving}
-                            onClick={() => void handleTogglePauseCardapioItem(item)}
-                            className={`flex-1 sm:flex-initial min-h-[42px] px-3 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
-                              isItemPaused
-                                ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white'
-                                : 'bg-white hover:bg-amber-50 border-amber-300 text-amber-800'
+                        <div className="space-y-1.5">
+                          <label className="block text-[11px] font-bold text-neutral-600">
+                            Tipo de montagem do produto
+                          </label>
+                          <div className="grid grid-cols-2 sm:inline-flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNewItemForm((f) => ({
+                                  ...f,
+                                  modoMontagem: 'MONTADO',
+                                }))
+                              }
+                              className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
+                                newItemForm.modoMontagem === 'MONTADO'
+                                  ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                                  : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
+                              }`}
+                            >
+                              Já vem montado
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNewItemForm((f) => ({
+                                  ...f,
+                                  modoMontagem: 'CLIENTE_MONTA',
+                                }))
+                              }
+                              className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
+                                newItemForm.modoMontagem === 'CLIENTE_MONTA'
+                                  ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                                  : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
+                              }`}
+                            >
+                              Cliente monta
+                            </button>
+                          </div>
+                        </div>
+
+                        {newItemForm.modoMontagem === 'CLIENTE_MONTA' && (
+                          <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-3">
+                            <p className="text-xs font-extrabold text-[#FF6A00]">
+                              Adicionais / ingredientes para o cliente escolher:
+                            </p>
+                            {newItemForm.opcoesMontagem.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {newItemForm.opcoesMontagem.map((op, i) => (
+                                  <span
+                                    key={op.id}
+                                    className="inline-flex items-center gap-1.5 text-xs bg-white border border-[#FFD6BA] px-2.5 py-1 rounded-lg font-semibold text-neutral-800"
+                                  >
+                                    {op.nome}
+                                    {op.precoAdicional > 0
+                                      ? ` (+${formatBRL(op.precoAdicional)})`
+                                      : ''}
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setNewItemForm((f) => ({
+                                          ...f,
+                                          opcoesMontagem: f.opcoesMontagem.filter(
+                                            (_, idx) => idx !== i
+                                          ),
+                                        }))
+                                      }
+                                      className="text-red-600 font-bold ml-0.5 cursor-pointer"
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+                              <div className="sm:col-span-2">
+                                <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                                  Nome do adicional / opção
+                                </label>
+                                <input
+                                  type="text"
+                                  placeholder="Ex: Morango, Leite condensado, Bacon"
+                                  value={newOptDraft.nome}
+                                  onChange={(e) =>
+                                    setNewOptDraft((d) => ({
+                                      ...d,
+                                      nome: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                                  Valor adicional (+ R$)
+                                </label>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  placeholder="0,00"
+                                  value={newOptDraft.precoAdicional}
+                                  onChange={(e) =>
+                                    setNewOptDraft((d) => ({
+                                      ...d,
+                                      precoAdicional: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={handleAddNewItemOpt}
+                                className="h-10 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold cursor-pointer transition-colors"
+                              >
+                                + Adicionar opção
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {cardapioFeedback && (
+                          <div
+                            className={`rounded-xl px-3.5 py-2.5 text-xs font-bold border ${
+                              cardapioFeedback.type === 'ok'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                : 'bg-red-50 border-red-200 text-red-700'
                             }`}
                           >
-                            {isItemPaused ? (
-                              <>
-                                <PlayCircle className="w-3.5 h-3.5" />
-                                Despausar
-                              </>
-                            ) : (
-                              <>
-                                <PauseCircle className="w-3.5 h-3.5" />
-                                Pausar
-                              </>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleStartEditCardapioItem(item)}
-                            className="flex-1 sm:flex-initial min-h-[42px] px-3.5 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                            Editar
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy || cardapioSaving}
-                            onClick={() =>
-                              void handleDeleteCardapioItem(item.id, item.nome)
-                            }
-                            aria-label={`Remover ${item.nome}`}
-                            className="min-h-[42px] px-3 rounded-xl bg-white border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold inline-flex items-center justify-center cursor-pointer transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                            {cardapioFeedback.text}
+                          </div>
+                        )}
                       </div>
-                    );
-                        })}
+
+                      <div className="px-5 sm:px-6 py-4 border-t border-[#FFF0E6] bg-[#FFFCFA] flex items-center justify-end gap-2.5 shrink-0">
+                        <button
+                          type="submit"
+                          disabled={busy || cardapioSaving}
+                          className="w-full sm:w-auto min-h-[46px] px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4 shrink-0" />
+                          {cardapioSaving ? 'Salvando...' : 'Adicionar ao Cardápio'}
+                        </button>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    </form>
+                  )}
+                </div>,
+                document.body
               )}
-            </div>
           </div>
         ) : activeSection === 'taxas' ? (
           <div className="space-y-6">
@@ -10050,7 +10075,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
               role="dialog"
               aria-modal="true"
-              aria-label="Confirmar senha de login para entrar em Ajustes"
+              aria-label="Confirmar senha de login para entrar no Perfil da Loja"
               onClick={closeAjustesPasswordGate}
             >
               <div
@@ -10063,7 +10088,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-base font-extrabold truncate">
-                      Ajustes · {loja.nome}
+                      Perfil da Loja · {loja.nome}
                     </h3>
                     <p className="text-xs text-white/90 truncate">
                       Confirme a senha de login da loja
@@ -10076,7 +10101,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   className="p-5 space-y-4"
                 >
                   <p className="text-xs text-neutral-600 leading-relaxed">
-                    Para acessar Ajustes, digite a <strong>senha de login</strong> da conta desta loja. Se esqueceu seu PIN, dentro de <strong>Trocar senha</strong> você pode redefini-lo.
+                    Para acessar o Perfil da Loja, digite a <strong>senha de login</strong> da conta desta loja. Se esqueceu seu PIN, dentro de <strong>Trocar senha</strong> você pode redefini-lo.
                   </p>
 
                   <div>
@@ -10119,7 +10144,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       className="h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-55 text-white text-xs font-extrabold cursor-pointer transition-colors inline-flex items-center justify-center gap-1.5 shadow-xs"
                     >
                       <KeyRound className="w-4 h-4 shrink-0" />
-                      {ajustesGateBusy ? 'Verificando...' : 'Entrar em Ajustes'}
+                      {ajustesGateBusy ? 'Verificando...' : 'Entrar no Perfil'}
                     </button>
                   </div>
                 </form>

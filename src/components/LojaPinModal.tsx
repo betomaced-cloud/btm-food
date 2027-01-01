@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Delete, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { Delete, KeyRound, Lock, ShieldCheck, X } from 'lucide-react';
 import { useMobileFullscreenOverlay } from '../lib/use-mobile-fullscreen.ts';
 
 export type LojaPinModalMode = 'create' | 'verify' | 'change';
@@ -40,13 +40,6 @@ export interface LojaPinModalProps {
 
 type PinSlots = [string, string, string, string];
 const EMPTY_SLOTS: PinSlots = ['', '', '', ''];
-const DESKTOP_DIGIT_PAIRS: ReadonlyArray<{ label: string; pair: string }> = [
-  { label: '1  •  2', pair: '12' },
-  { label: '3  •  4', pair: '34' },
-  { label: '5  •  6', pair: '56' },
-  { label: '7  •  8', pair: '78' },
-  { label: '9  •  0', pair: '90' },
-];
 
 function formatCountdown(ms: number): string {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
@@ -76,9 +69,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
     mode === 'create' ? 'new' : mode === 'change' ? 'current' : 'verify'
   );
   const [pinSlots, setPinSlots] = useState<PinSlots>(EMPTY_SLOTS);
-  const [pinPairs, setPinPairs] = useState<string[]>([]);
   const [currentPinSaved, setCurrentPinSaved] = useState('');
-  const [currentPinPairsSaved, setCurrentPinPairsSaved] = useState<string[] | null>(null);
   const [firstNewPin, setFirstNewPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -91,21 +82,14 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
 
   const inputRefs = useRef<Array<HTMLInputElement | null>>([null, null, null, null]);
   const pinSlotsRef = useRef<PinSlots>(EMPTY_SLOTS);
-  const pinPairsRef = useRef<string[]>([]);
   const submittingRef = useRef(false);
 
   const digits = pinSlots.join('');
-  const isUsingPairs = pinPairs.length > 0;
-  const filledCount = isUsingPairs ? pinPairs.length : digits.length;
+  const filledCount = digits.length;
 
   const updateSlots = useCallback((next: PinSlots) => {
     pinSlotsRef.current = next;
     setPinSlots(next);
-  }, []);
-
-  const updatePairs = useCallback((next: string[]) => {
-    pinPairsRef.current = next;
-    setPinPairs(next);
   }, []);
 
   const focusSlot = useCallback((index: number) => {
@@ -129,9 +113,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
     setEffectiveMode(mode);
     setStep(mode === 'create' ? 'new' : mode === 'change' ? 'current' : 'verify');
     updateSlots([...EMPTY_SLOTS] as PinSlots);
-    updatePairs([]);
     setCurrentPinSaved('');
-    setCurrentPinPairsSaved(null);
     setFirstNewPin('');
     setBusy(false);
     setErrorMsg(null);
@@ -144,7 +126,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
       setLockedUntilMs(null);
     }
     setNowMs(Date.now());
-  }, [open, mode, lojaId, initialLockedUntil, updateSlots, updatePairs]);
+  }, [open, mode, lojaId, initialLockedUntil, updateSlots]);
 
   useEffect(() => {
     if (!open || !lockedUntilMs) return;
@@ -336,17 +318,10 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
             `/api/lojas/${lojaId}/pin/change`,
             {
               method: 'POST',
-              body: JSON.stringify(
-                currentPinPairsSaved && currentPinPairsSaved.length === 4
-                  ? {
-                      currentPinPairs: currentPinPairsSaved,
-                      newPin: pinValue,
-                    }
-                  : {
-                      currentPin: currentPinSaved,
-                      newPin: pinValue,
-                    }
-              ),
+              body: JSON.stringify({
+                currentPin: currentPinSaved,
+                newPin: pinValue,
+              }),
             }
           );
           if (res.ok) {
@@ -380,7 +355,6 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
     [
       apiFetch,
       busy,
-      currentPinPairsSaved,
       currentPinSaved,
       effectiveMode,
       firstNewPin,
@@ -391,104 +365,6 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
       step,
       updateSlots,
     ]
-  );
-
-  const submitFourPairs = useCallback(
-    async (pairs: string[]) => {
-      if (submittingRef.current || busy || isLocked || pairs.length !== 4) return;
-      submittingRef.current = true;
-      setErrorMsg(null);
-      setBusy(true);
-      try {
-        const res = await apiFetch<LojaPinVerifyResponse>(
-          `/api/lojas/${lojaId}/pin/verify`,
-          {
-            method: 'POST',
-            body: JSON.stringify({ digitPairs: pairs }),
-          }
-        );
-        if (effectiveMode === 'verify') {
-          if (res.ok && res.verified) {
-            onSuccess({ mode: 'verify' });
-            return;
-          }
-          if (res.needsSetup) {
-            setEffectiveMode('create');
-            setStep('new');
-            updatePairs([]);
-            updateSlots([...EMPTY_SLOTS] as PinSlots);
-            focusSlot(0);
-            return;
-          }
-        } else if (effectiveMode === 'change' && step === 'current') {
-          if (res.ok && res.verified) {
-            setCurrentPinSaved('');
-            setCurrentPinPairsSaved(pairs);
-            updatePairs([]);
-            updateSlots([...EMPTY_SLOTS] as PinSlots);
-            setAttemptsLeft(null);
-            setErrorMsg(null);
-            setStep('new');
-            focusSlot(0);
-            return;
-          }
-        }
-        if (res.locked && res.lockedUntil) {
-          const parsed = Date.parse(res.lockedUntil);
-          if (Number.isFinite(parsed)) {
-            setLockedUntilMs(parsed);
-            setNowMs(Date.now());
-          }
-        }
-        setAttemptsLeft(
-          typeof res.attemptsLeft === 'number' ? res.attemptsLeft : null
-        );
-        setErrorMsg(res.error || 'PIN incorreto, tente novamente');
-        updatePairs([]);
-        updateSlots([...EMPTY_SLOTS] as PinSlots);
-      } catch (err: unknown) {
-        setErrorMsg(
-          err instanceof Error ? err.message : 'PIN incorreto, tente novamente'
-        );
-        updatePairs([]);
-        updateSlots([...EMPTY_SLOTS] as PinSlots);
-      } finally {
-        setBusy(false);
-        submittingRef.current = false;
-      }
-    },
-    [
-      apiFetch,
-      busy,
-      effectiveMode,
-      focusSlot,
-      isLocked,
-      lojaId,
-      onSuccess,
-      step,
-      updatePairs,
-      updateSlots,
-    ]
-  );
-
-  const handleDesktopPairPress = useCallback(
-    (pair: string) => {
-      if (busy || isLocked) return;
-      if (errorMsg && !isLocked) setErrorMsg(null);
-      if (pinPairsRef.current.length >= 4) return;
-      // If user had typed raw digits, clear them so pairs stay consistent
-      if (pinSlotsRef.current.some((s) => s.length > 0)) {
-        updateSlots([...EMPTY_SLOTS] as PinSlots);
-      }
-      const next = [...pinPairsRef.current, pair].slice(0, 4);
-      updatePairs(next);
-      if (next.length === 4) {
-        window.setTimeout(() => {
-          void submitFourPairs(next);
-        }, 80);
-      }
-    },
-    [busy, errorMsg, isLocked, submitFourPairs, updatePairs, updateSlots]
   );
 
   const scheduleSubmitIfComplete = useCallback(
@@ -506,7 +382,6 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
   const setDigitAt = useCallback(
     (index: number, digit: string, shouldFocusNext = true) => {
       if (busy || isLocked || !/^[0-9]$/.test(digit)) return;
-      if (pinPairsRef.current.length > 0) updatePairs([]);
       if (errorMsg && !isLocked) setErrorMsg(null);
       const next: PinSlots = [...pinSlotsRef.current] as PinSlots;
       next[index] = digit;
@@ -526,7 +401,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
         }
       }
     },
-    [busy, errorMsg, focusSlot, isLocked, scheduleSubmitIfComplete, updatePairs, updateSlots]
+    [busy, errorMsg, focusSlot, isLocked, scheduleSubmitIfComplete, updateSlots]
   );
 
   const applyPastedText = useCallback(
@@ -534,11 +409,9 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
       if (busy || isLocked) return;
       const cleaned = rawText.replace(/\D/g, '').slice(0, 4);
       if (!cleaned) return;
-      if (pinPairsRef.current.length > 0) updatePairs([]);
       if (errorMsg && !isLocked) setErrorMsg(null);
 
       const next: PinSlots = [...pinSlotsRef.current] as PinSlots;
-      // Ao colar 4 dígitos (PIN completo), sempre preenche os 4 quadradinhos a partir do primeiro
       const origin = cleaned.length >= 4 ? 0 : startIndex;
       for (let i = 0; i < cleaned.length && origin + i < 4; i++) {
         next[origin + i] = cleaned[i];
@@ -553,26 +426,21 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
         focusSlot(nextFocusIdx);
       }
     },
-    [busy, errorMsg, focusSlot, isLocked, scheduleSubmitIfComplete, updatePairs, updateSlots]
+    [busy, errorMsg, focusSlot, isLocked, scheduleSubmitIfComplete, updateSlots]
   );
 
   const handleDigitPress = useCallback(
     (d: string) => {
       if (busy || isLocked) return;
-      if (pinPairsRef.current.length > 0) updatePairs([]);
       const firstEmpty = pinSlotsRef.current.findIndex((slot) => !slot);
       if (firstEmpty === -1) return;
       setDigitAt(firstEmpty, d, false);
     },
-    [busy, isLocked, setDigitAt, updatePairs]
+    [busy, isLocked, setDigitAt]
   );
 
   const handleBackspace = useCallback(() => {
     if (busy || isLocked) return;
-    if (pinPairsRef.current.length > 0) {
-      updatePairs(pinPairsRef.current.slice(0, -1));
-      return;
-    }
     const next: PinSlots = [...pinSlotsRef.current] as PinSlots;
     for (let i = 3; i >= 0; i--) {
       if (next[i]) {
@@ -581,14 +449,13 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
         return;
       }
     }
-  }, [busy, isLocked, updatePairs, updateSlots]);
+  }, [busy, isLocked, updateSlots]);
 
   const handleClear = useCallback(() => {
     if (busy || isLocked) return;
-    updatePairs([]);
     updateSlots([...EMPTY_SLOTS] as PinSlots);
     focusSlot(0);
-  }, [busy, focusSlot, isLocked, updatePairs, updateSlots]);
+  }, [busy, focusSlot, isLocked, updateSlots]);
 
   const handleSlotChange = useCallback(
     (index: number, rawValue: string) => {
@@ -609,7 +476,6 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
       }
 
       if (cleaned.length === 2) {
-        // Caso o usuário digite por cima de um dígito já preenchido (teclado mobile)
         const newChar =
           prevVal && cleaned[0] === prevVal
             ? cleaned[1]
@@ -633,7 +499,6 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
         return;
       }
 
-      // Permitir atalhos do sistema (Ctrl+V / Cmd+V / Ctrl+A / Ctrl+C)
       if (e.ctrlKey || e.metaKey || e.altKey) {
         return;
       }
@@ -683,7 +548,6 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
         return;
       }
 
-      // Bloqueia letras e símbolos inválidos
       if (e.key.length === 1) {
         e.preventDefault();
       }
@@ -712,7 +576,6 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
         return;
       }
 
-      // Se o foco já está em um dos 4 quadradinhos do PIN, o próprio input trata o evento
       const target = e.target as Node | null;
       if (target && inputRefs.current.some((el) => el === target)) {
         return;
@@ -759,40 +622,27 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
 
   if (!open) return null;
 
-  const headerTitle =
-    mode === 'create'
-      ? 'Criar PIN da Loja'
-      : mode === 'change'
-      ? 'Trocar PIN da Loja'
-      : 'PIN de Proteção da Loja';
-
-  const promptTitle =
-    mode === 'verify'
-      ? 'Digite o PIN da loja para continuar'
-      : mode === 'create'
-      ? step === 'new'
-        ? 'Crie o PIN de 4 dígitos da loja'
-        : 'Confirme o PIN de 4 dígitos'
-      : step === 'current'
-      ? 'Digite o PIN atual da loja'
-      : step === 'new'
-      ? 'Digite o novo PIN de 4 dígitos'
-      : 'Confirme o novo PIN de 4 dígitos';
+  const modalTitle =
+    effectiveMode === 'create'
+      ? 'Criar PIN da loja'
+      : effectiveMode === 'change'
+      ? 'Trocar PIN da loja'
+      : 'PIN da loja';
 
   const promptSubtitle =
-    mode === 'verify'
+    effectiveMode === 'verify'
       ? targetLabel
         ? `${targetLabel} · ${lojaNome}`
-        : lojaNome
-      : mode === 'create'
+        : `Digite os 4 números de ${lojaNome}`
+      : effectiveMode === 'create'
       ? step === 'new'
-        ? `Primeiro acesso protegido em ${lojaNome}. O PIN protege todas as funções, menos Pedidos.`
-        : 'Repita os mesmos 4 números para salvar o PIN da loja.'
+        ? `Crie um PIN de 4 dígitos para proteger ${lojaNome}`
+        : 'Repita os mesmos 4 números para confirmar'
       : step === 'current'
-      ? `Confirme o PIN atual de ${lojaNome} antes de definir um novo.`
+      ? `Digite o PIN atual de ${lojaNome}`
       : step === 'new'
-      ? 'Escolha 4 números para o novo PIN desta loja.'
-      : 'Repita o novo PIN para concluir a alteração.';
+      ? 'Escolha 4 números para o novo PIN'
+      : 'Repita o novo PIN para concluir';
 
   if (typeof document === 'undefined') return null;
 
@@ -801,58 +651,73 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
       ref={pinOverlayRef}
       role="dialog"
       aria-modal="true"
-      aria-label={headerTitle}
+      aria-label={modalTitle}
       onClick={() => {
         if (!busy) onClose();
       }}
-      className="fixed inset-0 z-[1350] bg-white sm:bg-black/55 sm:backdrop-blur-xs flex flex-col sm:items-center sm:justify-center sm:p-4 overflow-hidden"
+      className="fixed inset-0 z-[1350] bg-black/72 backdrop-blur-[10px] flex items-center justify-center p-4 overflow-y-auto"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full h-full sm:h-auto sm:max-h-[92dvh] sm:max-w-md bg-white sm:border-2 sm:border-[#FF6A00] sm:rounded-3xl sm:shadow-2xl flex flex-col overflow-hidden"
+        className="relative w-full max-w-[360px] bg-[rgba(15,15,15,0.68)] backdrop-blur-[18px] border border-[rgba(255,255,255,0.18)] rounded-[28px] shadow-[0_24px_60px_rgba(0,0,0,0.6)] text-white px-6 pt-6 pb-6 space-y-5"
       >
-        <header className="bg-gradient-to-r from-[#FF6A00] to-[#E64D00] text-white px-4 sm:px-5 pt-[max(env(safe-area-inset-top),14px)] pb-3.5 flex items-center gap-3 shrink-0">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            aria-label="Voltar"
-            className="min-h-[44px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 touch-manipulation"
-          >
-            <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>Voltar</span>
-          </button>
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            {mode === 'create' ? (
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-            ) : mode === 'change' ? (
-              <KeyRound className="w-4 h-4 shrink-0" />
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onClose}
+          aria-label="Fechar"
+          className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white/85 flex items-center justify-center cursor-pointer transition-colors disabled:opacity-50"
+        >
+          <X className="w-4 h-4" />
+        </button>
+
+        {/* Cabeçalho central minimalista */}
+        <div className="flex flex-col items-center text-center gap-2 pt-1">
+          <div className="w-12 h-12 rounded-full bg-[rgba(255,122,0,0.2)] border border-[#FF7A00]/45 text-[#FF7A00] flex items-center justify-center shadow-[0_0_24px_rgba(255,122,0,0.25)]">
+            {effectiveMode === 'create' ? (
+              <ShieldCheck className="w-5 h-5" />
+            ) : effectiveMode === 'change' ? (
+              <KeyRound className="w-5 h-5" />
             ) : (
-              <Lock className="w-4 h-4 shrink-0" />
+              <Lock className="w-5 h-5" />
             )}
-            <h3 className="text-base font-extrabold truncate">{headerTitle}</h3>
           </div>
-        </header>
+          <h3 className="text-xl font-black tracking-tight text-white">
+            {modalTitle}
+          </h3>
+          <p className="text-xs font-medium text-white/70 leading-snug max-w-[260px]">
+            {promptSubtitle}
+          </p>
+        </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-5 space-y-4">
-          <div className="text-center space-y-1">
-            <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-snug">
-              {promptTitle}
-            </p>
-            <p className="text-xs text-neutral-500 leading-relaxed">
-              {promptSubtitle}
-            </p>
-          </div>
-
-          {/* 4 quadradinhos interativos do PIN — digitação direta pelo teclado, auto-avanço, Backspace e Ctrl+V */}
-          <div className="flex items-center justify-center gap-3 sm:gap-3.5 py-1.5">
-            {[0, 1, 2, 3].map((idx) => {
-              const pairValue = pinPairs[idx];
-              const value = pairValue ? '•' : pinSlots[idx];
-              const filled = value.length > 0;
-              return (
+        {/* 4 bolinhas do PIN (com inputs numéricos acessíveis para digitação/colagem direta) */}
+        <div className="flex items-center justify-center gap-4 py-1">
+          {[0, 1, 2, 3].map((idx) => {
+            const value = pinSlots[idx];
+            const filled = value.length > 0;
+            return (
+              <div
+                key={idx}
+                onClick={() => focusSlot(idx)}
+                className={`relative w-12 h-12 rounded-full border-2 flex items-center justify-center transition-all cursor-text ${
+                  isLocked
+                    ? 'border-red-400/70 bg-red-500/20'
+                    : filled
+                    ? 'border-[#FF7A00] bg-[rgba(255,122,0,0.22)] shadow-[0_0_16px_rgba(255,122,0,0.45)] scale-105'
+                    : 'border-white/30 bg-white/8 hover:border-white/50'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`w-3.5 h-3.5 rounded-full transition-all duration-150 ${
+                    isLocked
+                      ? 'bg-red-400 scale-75'
+                      : filled
+                      ? 'bg-white scale-100 shadow-[0_0_8px_rgba(255,255,255,0.85)]'
+                      : 'bg-white/20 scale-50'
+                  }`}
+                />
                 <input
-                  key={idx}
                   ref={(el) => {
                     inputRefs.current[idx] = el;
                   }}
@@ -872,189 +737,93 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
                       // ignore
                     }
                   }}
-                  onClick={(e) => {
-                    e.currentTarget.focus();
-                    try {
-                      e.currentTarget.select();
-                    } catch {
-                      // ignore
-                    }
-                  }}
                   onChange={(e) => handleSlotChange(idx, e.target.value)}
                   onKeyDown={(e) => handleSlotKeyDown(idx, e)}
                   onPaste={(e) => handleSlotPaste(idx, e)}
-                  className={`w-15 h-16 sm:w-16 sm:h-17 rounded-2xl border-2 text-center text-2xl sm:text-3xl font-black font-mono-num caret-[#FF6A00] outline-none transition-all cursor-text disabled:cursor-not-allowed ${
-                    isLocked
-                      ? 'border-red-300 bg-red-50 text-red-500'
-                      : filled
-                      ? 'border-[#FF6A00] bg-[#FFF0E6] text-[#FF6A00] shadow-sm focus:bg-white focus:ring-4 focus:ring-[#FF6A00]/20'
-                      : 'border-[#FFD6BA] bg-[#FFF8F3] text-neutral-900 hover:border-[#FF6A00]/65 focus:border-[#FF6A00] focus:bg-white focus:ring-4 focus:ring-[#FF6A00]/20'
-                  }`}
+                  className="absolute inset-0 w-full h-full rounded-full opacity-0 cursor-text disabled:cursor-not-allowed"
                 />
-              );
-            })}
+              </div>
+            );
+          })}
+        </div>
+
+        {errorMsg && (
+          <div className="rounded-2xl bg-red-500/20 border border-red-400/45 px-3.5 py-2.5 text-center space-y-1">
+            <p className="text-xs font-extrabold text-red-100">{errorMsg}</p>
+            {isLocked ? (
+              <p className="text-[11px] font-bold text-red-200 font-mono-num">
+                Bloqueado por 5 minutos · Tente novamente em{' '}
+                {formatCountdown(remainingLockMs)}
+              </p>
+            ) : attemptsLeft !== null && attemptsLeft > 0 ? (
+              <p className="text-[11px] font-semibold text-red-200">
+                {attemptsLeft === 1
+                  ? 'Resta 1 tentativa antes do bloqueio de 5 minutos.'
+                  : `Restam ${attemptsLeft} tentativas antes do bloqueio de 5 minutos.`}
+              </p>
+            ) : null}
           </div>
+        )}
 
-          {errorMsg && (
-            <div className="rounded-2xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-center space-y-1">
-              <p className="text-xs font-extrabold text-red-700">{errorMsg}</p>
-              {isLocked ? (
-                <p className="text-[11px] font-bold text-red-600 font-mono-num">
-                  Bloqueado por 5 minutos · Tente novamente em{' '}
-                  {formatCountdown(remainingLockMs)}
-                </p>
-              ) : attemptsLeft !== null && attemptsLeft > 0 ? (
-                <p className="text-[11px] font-semibold text-red-600">
-                  {attemptsLeft === 1
-                    ? 'Resta 1 tentativa antes do bloqueio de 5 minutos.'
-                    : `Restam ${attemptsLeft} tentativas antes do bloqueio de 5 minutos.`}
-                </p>
-              ) : null}
-            </div>
-          )}
-
-          {/* Teclado Numérico CELULAR (inalterado) */}
-          <div className="grid md:hidden grid-cols-3 gap-2.5 pt-1 select-none">
-            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
-              <button
-                key={num}
-                type="button"
-                disabled={busy || isLocked}
-                onClick={() => handleDigitPress(num)}
-                className="h-13 rounded-2xl bg-[#FFF8F3] hover:bg-[#FFF0E6] active:scale-95 active:bg-[#FFD6BA] border border-[#FFD6BA] text-neutral-900 font-mono-num text-xl font-extrabold transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
-              >
-                {num}
-              </button>
-            ))}
-
+        {/* Teclado numérico padrão: 1 a 9 e 0 centralizado, botões redondos claros com número escuro */}
+        <div className="grid grid-cols-3 gap-3.5 place-items-center pt-1 select-none max-w-[260px] mx-auto w-full">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
             <button
-              type="button"
-              disabled={busy || isLocked || filledCount === 0}
-              onClick={handleClear}
-              className="h-13 rounded-2xl bg-neutral-100 hover:bg-neutral-200 active:scale-95 text-neutral-700 text-xs font-extrabold transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-            >
-              Limpar
-            </button>
-
-            <button
+              key={num}
               type="button"
               disabled={busy || isLocked}
-              onClick={() => handleDigitPress('0')}
-              className="h-13 rounded-2xl bg-[#FFF8F3] hover:bg-[#FFF0E6] active:scale-95 active:bg-[#FFD6BA] border border-[#FFD6BA] text-neutral-900 font-mono-num text-xl font-extrabold transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
+              onClick={() => handleDigitPress(num)}
+              className="w-16 h-16 sm:w-[68px] sm:h-[68px] rounded-full bg-white/92 hover:bg-white active:scale-95 text-neutral-900 font-mono-num text-2xl font-black transition-all shadow-[0_6px_18px_rgba(0,0,0,0.3)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center touch-manipulation"
             >
-              0
+              {num}
             </button>
+          ))}
 
-            <button
-              type="button"
-              disabled={busy || isLocked || filledCount === 0}
-              onClick={handleBackspace}
-              aria-label="Apagar último dígito"
-              className="h-13 rounded-2xl bg-neutral-100 hover:bg-neutral-200 active:scale-95 text-neutral-700 flex items-center justify-center transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <Delete className="w-5 h-5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            disabled={busy || isLocked || filledCount === 0}
+            onClick={handleClear}
+            className="w-16 h-16 sm:w-[68px] sm:h-[68px] rounded-full bg-white/10 hover:bg-white/20 active:scale-95 border border-white/15 text-white/85 text-[11px] font-extrabold transition-all disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center touch-manipulation"
+          >
+            Limpar
+          </button>
 
-          {/* Teclado Numérico PC / DESKTOP: 2 números por botão (privacidade anti-curioso) e botões maiores */}
-          {step === 'verify' || step === 'current' ? (
-            <div className="hidden md:block space-y-2.5 pt-1 select-none">
-              <p className="text-[11px] font-bold text-neutral-500 text-center">
-                Toque no quadrado que contém o número do seu PIN (2 números por tecla para privacidade).
-              </p>
-              <div className="grid grid-cols-2 gap-3">
-                {DESKTOP_DIGIT_PAIRS.map((item) => (
-                  <button
-                    key={item.pair}
-                    type="button"
-                    disabled={busy || isLocked}
-                    onClick={() => handleDesktopPairPress(item.pair)}
-                    className="h-16 rounded-2xl bg-[#FFF8F3] hover:bg-[#FFF0E6] hover:border-[#FF6A00] active:scale-[0.98] active:bg-[#FFD6BA] border-2 border-[#FFD6BA] text-neutral-900 font-mono-num text-2xl font-black tracking-wide transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shadow-xs"
-                  >
-                    {item.label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  disabled={busy || isLocked || filledCount === 0}
-                  onClick={handleBackspace}
-                  aria-label="Apagar último dígito"
-                  className="h-16 rounded-2xl bg-neutral-100 hover:bg-neutral-200 active:scale-[0.98] border border-neutral-200 text-neutral-800 text-sm font-extrabold flex items-center justify-center gap-2 transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  <Delete className="w-5 h-5" />
-                  Apagar
-                </button>
-              </div>
-              <button
-                type="button"
-                disabled={busy || isLocked || filledCount === 0}
-                onClick={handleClear}
-                className="w-full h-12 rounded-2xl bg-neutral-100 hover:bg-neutral-200 active:scale-[0.99] text-neutral-700 text-sm font-extrabold transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-              >
-                Limpar tudo
-              </button>
-            </div>
-          ) : (
-            <div className="hidden md:grid grid-cols-3 gap-3 pt-1 select-none">
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
-                <button
-                  key={num}
-                  type="button"
-                  disabled={busy || isLocked}
-                  onClick={() => handleDigitPress(num)}
-                  className="h-16 rounded-2xl bg-[#FFF8F3] hover:bg-[#FFF0E6] hover:border-[#FF6A00] active:scale-[0.98] active:bg-[#FFD6BA] border-2 border-[#FFD6BA] text-neutral-900 font-mono-num text-2xl font-black transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shadow-xs"
-                >
-                  {num}
-                </button>
-              ))}
-              <button
-                type="button"
-                disabled={busy || isLocked || filledCount === 0}
-                onClick={handleClear}
-                className="h-16 rounded-2xl bg-neutral-100 hover:bg-neutral-200 active:scale-[0.98] text-neutral-700 text-sm font-extrabold transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-              >
-                Limpar
-              </button>
-              <button
-                type="button"
-                disabled={busy || isLocked}
-                onClick={() => handleDigitPress('0')}
-                className="h-16 rounded-2xl bg-[#FFF8F3] hover:bg-[#FFF0E6] hover:border-[#FF6A00] active:scale-[0.98] active:bg-[#FFD6BA] border-2 border-[#FFD6BA] text-neutral-900 font-mono-num text-2xl font-black transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shadow-xs"
-              >
-                0
-              </button>
-              <button
-                type="button"
-                disabled={busy || isLocked || filledCount === 0}
-                onClick={handleBackspace}
-                aria-label="Apagar último dígito"
-                className="h-16 rounded-2xl bg-neutral-100 hover:bg-neutral-200 active:scale-[0.98] text-neutral-700 flex items-center justify-center transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <Delete className="w-6 h-6" />
-              </button>
-            </div>
+          <button
+            type="button"
+            disabled={busy || isLocked}
+            onClick={() => handleDigitPress('0')}
+            className="w-16 h-16 sm:w-[68px] sm:h-[68px] rounded-full bg-white/92 hover:bg-white active:scale-95 text-neutral-900 font-mono-num text-2xl font-black transition-all shadow-[0_6px_18px_rgba(0,0,0,0.3)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center touch-manipulation"
+          >
+            0
+          </button>
+
+          <button
+            type="button"
+            disabled={busy || isLocked || filledCount === 0}
+            onClick={handleBackspace}
+            aria-label="Apagar último dígito"
+            className="w-16 h-16 sm:w-[68px] sm:h-[68px] rounded-full bg-white/10 hover:bg-white/20 active:scale-95 border border-white/15 text-white/85 flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer touch-manipulation"
+          >
+            <Delete className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="space-y-2 pt-1">
+          {busy && (
+            <p className="text-center text-xs font-bold text-[#FFB067]">
+              Verificando PIN...
+            </p>
           )}
-
-          <div className="space-y-2 pt-1 pb-[max(env(safe-area-inset-bottom),12px)]">
-            {onForgotPin && (step === 'verify' || step === 'current') && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onForgotPin}
-                className="w-full min-h-[42px] rounded-2xl bg-[#FFF8F3] hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold cursor-pointer transition-colors touch-manipulation"
-              >
-                Esqueci meu PIN (entrar com senha da loja)
-              </button>
-            )}
+          {onForgotPin && (step === 'verify' || step === 'current') && (
             <button
               type="button"
               disabled={busy}
-              onClick={onClose}
-              className="w-full min-h-[48px] rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-sm font-extrabold cursor-pointer transition-colors touch-manipulation"
+              onClick={onForgotPin}
+              className="w-full min-h-[40px] rounded-full bg-white/8 hover:bg-white/16 border border-white/15 text-[#FFB067] text-xs font-extrabold cursor-pointer transition-colors touch-manipulation"
             >
-              {busy ? 'Verificando PIN...' : 'Cancelar'}
+              Esqueci meu PIN (entrar com senha da loja)
             </button>
-          </div>
+          )}
         </div>
       </div>
     </div>,

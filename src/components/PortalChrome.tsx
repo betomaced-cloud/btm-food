@@ -1684,26 +1684,38 @@ export const FeedbackModal: React.FC<{
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
-      className="fixed inset-0 z-[1400] bg-white sm:bg-black/55 sm:backdrop-blur-xs flex flex-col sm:items-center sm:justify-center sm:p-4 overflow-hidden"
+      className="fixed inset-0 z-[1400] bg-white sm:bg-[#FF6A00]/25 sm:backdrop-blur-xs flex flex-col sm:items-center sm:justify-center sm:p-4 overflow-hidden"
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className="w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-md bg-white sm:rounded-3xl sm:border-2 sm:border-[#FFD6BA] sm:shadow-2xl flex flex-col overflow-hidden"
       >
-        <header className="bg-[#FF6A00] text-white px-4 sm:px-5 pt-[max(env(safe-area-inset-top),14px)] pb-3.5 flex items-center gap-3 shrink-0">
+        <header className="bg-[#FF6A00] text-white px-4 sm:px-5 pt-[max(env(safe-area-inset-top),14px)] pb-3.5 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onClose}
+              aria-label="Voltar"
+              className="sm:hidden min-h-[44px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 touch-manipulation"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>Voltar</span>
+            </button>
+            <h3 className="text-base font-extrabold truncate flex-1">
+              Enviar Feedback
+            </h3>
+          </div>
           <button
             type="button"
             disabled={busy}
             onClick={onClose}
-            aria-label="Voltar"
-            className="min-h-[44px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 touch-manipulation"
+            aria-label="Fechar feedback"
+            title="Fechar"
+            className="hidden sm:flex w-8 h-8 items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 text-white transition-colors shrink-0 cursor-pointer disabled:opacity-50"
           >
-            <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>Voltar</span>
+            <X className="w-4 h-4" />
           </button>
-          <h3 className="text-base font-extrabold truncate flex-1">
-            Enviar Feedback
-          </h3>
         </header>
 
         <form
