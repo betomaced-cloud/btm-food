@@ -204,8 +204,6 @@ import {
   isDriverHeartbeatFresh,
 } from './lib/geo-validation.ts';
 import {
-  closeLojaImmediatelyKeepalive,
-  closeLojaNowFirestore,
   normalizeLojaOnlineStatus,
   persistExpiredLojasToFirestore,
   resolveLojaDocId,
@@ -3757,30 +3755,20 @@ const BtmfoodWorkspace: React.FC = () => {
     notify,
   ]);
 
-  // Fecha a loja automaticamente SOMENTE se sair do portal LOJA ou deixar de estar logado
+  // Sair ou trocar de conta NUNCA fecha a loja no Firestore (o estado pertence à loja, não ao login do aparelho).
+  // Apenas silencia o alerta sonoro local quando a sessão deixa o portal LOJA.
   useEffect(() => {
-    if (!isAuthenticated && activeLojaIdRef.current && activeLojaOpenRef.current) {
-      const closingId = activeLojaIdRef.current;
+    if (!isAuthenticated && activeLojaOpenRef.current) {
       activeLojaOpenRef.current = false;
       stopLojaOrderBellAlert();
-      closeLojaImmediatelyKeepalive({
-        lojaId: closingId,
-        docId: activeLojaDocIdRef.current,
-        idToken: activeLojaIdTokenRef.current,
-      });
     }
   }, [isAuthenticated]);
 
   useEffect(() => {
     return () => {
-      if (enteredPortal === 'LOJA' && activeLojaIdRef.current && activeLojaOpenRef.current) {
+      if (enteredPortal === 'LOJA' && activeLojaOpenRef.current) {
         activeLojaOpenRef.current = false;
         stopLojaOrderBellAlert();
-        closeLojaImmediatelyKeepalive({
-          lojaId: activeLojaIdRef.current,
-          docId: activeLojaDocIdRef.current,
-          idToken: activeLojaIdTokenRef.current,
-        });
       }
     };
   }, [enteredPortal]);
@@ -5108,18 +5096,9 @@ const BtmfoodWorkspace: React.FC = () => {
       }
     }
 
-    if (enteredPortal === 'LOJA' && activeLojaIdRef.current && activeLojaOpenRef.current) {
-      const closingLojaId = activeLojaIdRef.current;
+    if (enteredPortal === 'LOJA' && activeLojaOpenRef.current) {
       activeLojaOpenRef.current = false;
       stopLojaOrderBellAlert();
-      closeLojaImmediatelyKeepalive({
-        lojaId: closingLojaId,
-        docId: activeLojaDocIdRef.current,
-        idToken: activeLojaIdTokenRef.current,
-      });
-      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-        await closeLojaNowFirestore(closingLojaId);
-      }
     }
 
     const stayOnDedicatedApp =

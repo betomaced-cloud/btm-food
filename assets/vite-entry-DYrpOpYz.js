@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-V08KXI0X.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-BUD3lQvv.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-CR8OwSVD.js","assets/vendor-icons-CWGYxHAT.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-BFD4FRZv.js","assets/ClienteAvatar-DCNKfgIV.js","assets/vendor-react-D2INy1bo.js","assets/vendor-maps-Dpyz2Inr.js","assets/preload-helper-BhofnfyO.js","assets/firebase-NJ3-ie6g.js","assets/financeiro-repasses-db-O3Fs3KTK.js","assets/LojaApp-89f07SjA.js","assets/native-camera-CAlGT7uF.js","assets/EmailVerificationModal-CfYTqgkM.js","assets/ClienteApp-Cc95xU9T.js","assets/SupportRobotChat-DmNAx6r_.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-DdsNseU6.js","assets/EntregadorFaceGate-hGhx-CP2.js","assets/FaceCameraCapture-DkNgWLEg.js","assets/EntregadorEmailGate-B7LDh2AW.js","assets/SignatureReviewGate-DW5rxH7n.js","assets/SupportModal-CJBcMuyU.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-B72tyYHC.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-BUD3lQvv.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-BTXRJjZx.js","assets/vendor-icons-CWGYxHAT.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-BFD4FRZv.js","assets/ClienteAvatar-DCNKfgIV.js","assets/vendor-react-D2INy1bo.js","assets/vendor-maps-Dpyz2Inr.js","assets/preload-helper-BhofnfyO.js","assets/firebase-NJ3-ie6g.js","assets/financeiro-repasses-db-B22k-rb8.js","assets/LojaApp-Br0zh4gi.js","assets/native-camera-CxN5LUue.js","assets/EmailVerificationModal-BwY7bhpd.js","assets/ClienteApp-6ncKtkyf.js","assets/SupportRobotChat-QTnS36im.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-Bh38gAru.js","assets/EntregadorFaceGate-SibBt9k9.js","assets/FaceCameraCapture-DTwJF7D0.js","assets/EntregadorEmailGate-CphIOQor.js","assets/SignatureReviewGate-Bc1z6bqq.js","assets/SupportModal-BYXFdHqT.js"])))=>i.map(i=>d[i]);
 import { i as __toESM, n as __exportAll } from "./rolldown-runtime-BtDSRbSq.js";
 import { n as require_client, t as require_jsx_runtime } from "./vendor-react-D2INy1bo.js";
 import { A as Star, Cn as ChevronRight, Ct as LoaderCircle, Dn as Check, Dt as KeyRound, F as ShieldAlert, Ft as Headphones, H as RefreshCw, I as Settings, In as Bot, Kn as ArrowLeft, Kt as Eye, L as Send, Ln as Bike, Mt as House, N as ShoppingBag, O as Sun, On as CheckCheck, P as ShieldCheck, Qt as Download, R as Search, Rn as Bell, Sn as ChevronUp, St as LocateFixed, Tn as ChevronDown, Tt as LayoutDashboard, Ut as FileText, Xn as require_react, Yt as EllipsisVertical, _t as LogOut, bn as CircleCheck, ct as MessageSquareHeart, gn as CircleQuestionMark, gt as Mail, h as User, hn as ClipboardList, ht as MapPinOff, i as Wrench, k as Store, lt as MessageCircle, mn as Clock, mt as MapPin, ot as MessageSquare, p as UtensilsCrossed, pt as Map$1, qt as EyeOff, r as X, rn as CreditCard, tn as Crosshair, tt as Navigation, un as CloudRain, wn as ChevronLeft, x as TriangleAlert, xn as CircleAlert, y as Upload, yt as Lock, zn as BellRing } from "./vendor-icons-CWGYxHAT.js";
@@ -550,7 +550,7 @@ var SystemBarsPluginWeb = class extends WebPlugin {
 };
 registerPlugin("SystemBars", { web: () => new SystemBarsPluginWeb() });
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-BpuXpaO5.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-D-NvBODs.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -679,9 +679,9 @@ async function sendFirebaseEmailVerificationLink(fbUser) {
 	}
 }
 // node_modules/@capacitor/app/dist/esm/index.js
-var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-Cp40mAUl.js").then((m) => new m.AppWeb()), []) });
+var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-CAIQzKzo.js").then((m) => new m.AppWeb()), []) });
 // node_modules/@capacitor/browser/dist/esm/index.js
-var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-CEFZXHMP.js").then((m) => new m.BrowserWeb()), []) });
+var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-Bj9Nnqnb.js").then((m) => new m.BrowserWeb()), []) });
 var NATIVE_AUTH_CALLBACK_URL = `com.btmfood.cliente://auth-callback`;
 var PUBLIC_BRIDGE_ORIGIN = "https://btmfood.com.br";
 var BRIDGE_QUERY_FLAG = "native_google_auth";
@@ -1280,43 +1280,6 @@ async function closeLojaNowFirestore(lojaId, pausaMotivo) {
 	} catch (err) {
 		console.warn("Erro ao fechar loja no Firestore:", JSON.stringify(buildFirestoreErrorInfo(err, OperationType.UPDATE, `lojas/${lojaId}`)));
 	}
-}
-/**
-* Envia fechamento imediato com keepalive (usado como redundância ao sair / encerrar sessão).
-*/
-function closeLojaImmediatelyKeepalive(params) {
-	const { lojaId, docId, idToken } = params;
-	if (!Number.isInteger(lojaId) || lojaId <= 0) return;
-	const resolvedDocId = (docId || getCachedLojaDocId(lojaId)).trim();
-	if (!resolvedDocId) return;
-	if (typeof fetch === "function" && FIREBASE_PROJECT_ID && FIREBASE_DATABASE_ID) {
-		const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/lojas/${encodeURIComponent(resolvedDocId)}`;
-		const paramsQs = new URLSearchParams();
-		paramsQs.append("updateMask.fieldPaths", "ativa");
-		paramsQs.append("updateMask.fieldPaths", "abertaForaDoHorario");
-		paramsQs.append("updateMask.fieldPaths", "onlineHeartbeatMs");
-		if (FIREBASE_API_KEY) paramsQs.append("key", FIREBASE_API_KEY);
-		const headers = { "Content-Type": "application/json" };
-		if (idToken) headers.Authorization = `Bearer ${idToken}`;
-		try {
-			fetch(`${baseUrl}?${paramsQs.toString()}`, {
-				method: "PATCH",
-				headers,
-				body: JSON.stringify({ fields: {
-					ativa: { booleanValue: false },
-					abertaForaDoHorario: { booleanValue: false },
-					onlineHeartbeatMs: { nullValue: null }
-				} }),
-				keepalive: true
-			}).catch(() => {});
-		} catch {}
-	}
-	if (auth.currentUser) setDoc(doc(db, "lojas", resolvedDocId), {
-		ativa: false,
-		abertaForaDoHorario: false,
-		onlineHeartbeatMs: null,
-		inatividadeAteMs: null
-	}, { merge: true }).catch(() => {});
 }
 /**
 * Grava o prazo exato do cronômetro de inatividade com `keepalive: true` quando o lojista
@@ -9721,19 +9684,38 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		try {
 			await putDoc("lojas", found.docId, patch);
 		} catch (err) {
-			if (!isOwnerOrAdm && isActiveColabForLoja) console.error("Diagnóstico PATCH /api/lojas (colaborador):", JSON.stringify({
-				lojaDocId: found.docId,
-				existingIdType: typeof found.data.id,
-				existingId: found.data.id,
-				callerColabLojaId: caller.colaboradorLojaId,
-				patchKeys: Object.keys(patch),
-				existingAtiva: found.data.ativa,
-				existingPausaMotivo: found.data.pausaMotivo ?? null,
-				incomingAtiva: "ativa" in patch ? patch.ativa : void 0,
-				incomingPausaMotivo: "pausaMotivo" in patch ? patch.pausaMotivo : void 0,
-				blocked: Boolean(found.data.bloqueado || found.data.bloqueadaAdm),
-				colabPermissoes: caller.colaboradorPermissoes
-			}));
+			if (!isOwnerOrAdm && isActiveColabForLoja) {
+				const existingRecord = found.data;
+				const affectedKeys = Object.keys(patch).filter((k) => {
+					try {
+						return JSON.stringify(existingRecord[k]) !== JSON.stringify(patch[k]);
+					} catch {
+						return true;
+					}
+				});
+				console.error("Diagnóstico PATCH /api/lojas (colaborador):", JSON.stringify({
+					lojaDocId: found.docId,
+					existingIdType: typeof found.data.id,
+					existingId: found.data.id,
+					callerColabLojaId: caller.colaboradorLojaId,
+					patchKeys: Object.keys(patch),
+					affectedKeys,
+					existingKeysCount: Object.keys(existingRecord).length,
+					cardapioLen: Array.isArray(found.data.cardapio) ? found.data.cardapio.length : null,
+					produtosLen: Array.isArray(found.data.produtos) ? found.data.produtos.length : null,
+					aprovadoAdm: found.data.aprovadoAdm ?? null,
+					existingAtiva: found.data.ativa,
+					existingPausaMotivo: found.data.pausaMotivo ?? null,
+					existingAbertaForaDoHorario: found.data.abertaForaDoHorario ?? null,
+					existingClimaDeclarado: found.data.climaDeclarado ?? null,
+					incomingAtiva: "ativa" in patch ? patch.ativa : void 0,
+					incomingPausaMotivo: "pausaMotivo" in patch ? patch.pausaMotivo : void 0,
+					incomingAbertaForaDoHorario: "abertaForaDoHorario" in patch ? patch.abertaForaDoHorario : void 0,
+					incomingClimaDeclarado: "climaDeclarado" in patch ? patch.climaDeclarado : void 0,
+					blocked: Boolean(found.data.bloqueado || found.data.bloqueadaAdm),
+					colabPermissoes: caller.colaboradorPermissoes
+				}));
+			}
 			throw err;
 		}
 		if (editingStoreCoverage) {
@@ -13882,7 +13864,7 @@ async function prefetchDeliveryOfflinePackage(params) {
 	const task = (async () => {
 		try {
 			const { prefetchDeliveryCorridorMapAndRoutes } = await __vitePreload(async () => {
-				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-V08KXI0X.js").then((n) => n.p);
+				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-B72tyYHC.js").then((n) => n.p);
 				return { prefetchDeliveryCorridorMapAndRoutes };
 			}, __vite__mapDeps([0,1,2]));
 			const result = await prefetchDeliveryCorridorMapAndRoutes({
@@ -22353,16 +22335,16 @@ function resolveDriverEmailByPhone(phone) {
 		return null;
 	}
 }
-var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-CR8OwSVD.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14,15])));
-var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-89f07SjA.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
-var LojaPublicWelcomeScreen = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-89f07SjA.js").then((m) => ({ default: m.LojaPublicWelcomeScreen })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
-var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-Cc95xU9T.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([19,1,6,10,11,12,9,2,14,4,13,0,8,18,20,21])));
-var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-DdsNseU6.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([22,1,6,2,7,8,14,4,13,0,18,11,12,10,17,21])));
-var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-hGhx-CP2.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([23,1,6,2,24,17,11,12])));
-var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-B7LDh2AW.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([25,1,6,11,12])));
-var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-DkNgWLEg.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([24,1,6,17,11,12])));
-var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-DW5rxH7n.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([26,1,6,2,11,12])));
-var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-CJBcMuyU.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([27,1,6,20,2,11,12])));
+var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-BTXRJjZx.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14,15])));
+var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-Br0zh4gi.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
+var LojaPublicWelcomeScreen = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-Br0zh4gi.js").then((m) => ({ default: m.LojaPublicWelcomeScreen })), __vite__mapDeps([16,1,6,12,17,11,2,15,4,14,13,18,10])));
+var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-6ncKtkyf.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([19,1,6,10,11,12,9,2,14,4,13,0,8,18,20,21])));
+var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-Bh38gAru.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([22,1,6,2,7,8,14,4,13,0,18,11,12,10,17,21])));
+var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-SibBt9k9.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([23,1,6,2,24,17,11,12])));
+var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-CphIOQor.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([25,1,6,11,12])));
+var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-DTwJF7D0.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([24,1,6,17,11,12])));
+var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-Bc1z6bqq.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([26,1,6,2,11,12])));
+var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-BYXFdHqT.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([27,1,6,20,2,11,12])));
 var PORTAL_ENTRIES = [
 	{
 		id: "CLIENTE",
@@ -24854,27 +24836,16 @@ var BtmfoodWorkspace = () => {
 		notify
 	]);
 	(0, import_react.useEffect)(() => {
-		if (!isAuthenticated && activeLojaIdRef.current && activeLojaOpenRef.current) {
-			const closingId = activeLojaIdRef.current;
+		if (!isAuthenticated && activeLojaOpenRef.current) {
 			activeLojaOpenRef.current = false;
 			stopLojaOrderBellAlert();
-			closeLojaImmediatelyKeepalive({
-				lojaId: closingId,
-				docId: activeLojaDocIdRef.current,
-				idToken: activeLojaIdTokenRef.current
-			});
 		}
 	}, [isAuthenticated]);
 	(0, import_react.useEffect)(() => {
 		return () => {
-			if (enteredPortal === "LOJA" && activeLojaIdRef.current && activeLojaOpenRef.current) {
+			if (enteredPortal === "LOJA" && activeLojaOpenRef.current) {
 				activeLojaOpenRef.current = false;
 				stopLojaOrderBellAlert();
-				closeLojaImmediatelyKeepalive({
-					lojaId: activeLojaIdRef.current,
-					docId: activeLojaDocIdRef.current,
-					idToken: activeLojaIdTokenRef.current
-				});
 			}
 		};
 	}, [enteredPortal]);
@@ -25733,16 +25704,9 @@ var BtmfoodWorkspace = () => {
 				});
 			} catch {}
 		}
-		if (enteredPortal === "LOJA" && activeLojaIdRef.current && activeLojaOpenRef.current) {
-			const closingLojaId = activeLojaIdRef.current;
+		if (enteredPortal === "LOJA" && activeLojaOpenRef.current) {
 			activeLojaOpenRef.current = false;
 			stopLojaOrderBellAlert();
-			closeLojaImmediatelyKeepalive({
-				lojaId: closingLojaId,
-				docId: activeLojaDocIdRef.current,
-				idToken: activeLojaIdTokenRef.current
-			});
-			if (typeof navigator === "undefined" || navigator.onLine !== false) await closeLojaNowFirestore(closingLojaId);
 		}
 		const stayOnDedicatedApp = dedicatedApp && dedicatedApp !== "CLIENTE" ? dedicatedApp : null;
 		pendingPortalRef.current = null;

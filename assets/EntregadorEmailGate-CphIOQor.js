@@ -1,6 +1,6 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { H as RefreshCw, P as ShieldCheck, Xn as require_react, _t as LogOut, bn as CircleCheck, gt as Mail } from "./vendor-icons-CWGYxHAT.js";
-import { $ as useAuth } from "./vite-entry-BZGRKiKG.js";
+import { $ as useAuth } from "./vite-entry-DYrpOpYz.js";
 import { t as require_jsx_runtime } from "./vendor-react-D2INy1bo.js";
 // src/components/EntregadorEmailGate.tsx
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);

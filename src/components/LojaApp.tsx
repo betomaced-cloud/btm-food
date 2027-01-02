@@ -2288,7 +2288,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         }
       } catch {
         toggledOk = false;
-        await closeLojaNowFirestore(loja.id, motivoFinal);
       }
       if (!toggledOk || !wasOpen) return;
       const now = new Date();
@@ -2443,6 +2442,16 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const handleConfirmOpenOutOfHours = useCallback(async () => {
     if (!loja) return;
+    if (!canOpenOrResumeStoreAction) {
+      setOutOfHoursConfirmModal(false);
+      onNotify?.(
+        'err',
+        isStorePausedManually
+          ? 'Você não tem permissão para pausar ou despausar a loja.'
+          : 'Você não tem permissão para abrir ou fechar a loja.'
+      );
+      return;
+    }
     setOutOfHoursConfirmModal(false);
     unlockLojaBellAudio();
     const now = Date.now();
@@ -2466,7 +2475,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     const toggleRes = await onToggleLoja(
       loja.id,
       true,
-      loja.climaDeclarado || 'TEMPO_BOM',
+      undefined,
       {
         abertaForaDoHorario: true,
         inatividadeMinutos: durationMin,
@@ -2481,7 +2490,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         descricao: 'abriu a loja',
       });
     }
-  }, [loja, onToggleLoja, writeStoredInactivityDeadline, actorIdentity]);
+  }, [
+    loja,
+    canOpenOrResumeStoreAction,
+    isStorePausedManually,
+    onNotify,
+    onToggleLoja,
+    writeStoredInactivityDeadline,
+    actorIdentity,
+  ]);
 
   const handleTogglePauseInactivityTimer = useCallback(() => {
     if (!loja?.id || !loja.ativa) return;

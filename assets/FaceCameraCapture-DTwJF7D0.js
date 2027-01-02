@@ -1,6 +1,6 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { At as ImagePlus, F as ShieldAlert, H as RefreshCw, Xn as require_react, bn as CircleCheck, kn as Camera } from "./vendor-icons-CWGYxHAT.js";
-import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-CAlGT7uF.js";
+import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-CxN5LUue.js";
 import { t as require_jsx_runtime } from "./vendor-react-D2INy1bo.js";
 // src/components/FaceCameraCapture.tsx
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);

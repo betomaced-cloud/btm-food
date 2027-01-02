@@ -305,9 +305,10 @@ service cloud.firestore {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/loja_colaborador_auth/$(request.auth.uid)) &&
         colabAuthData().ativo == true &&
-        colabAuthData().lojaId is int && (
+        (colabAuthData().lojaId is int || colabAuthData().lojaId is float) && (
           (lojaIdStr.matches('^[0-9]{1,18}$') && colabAuthData().lojaId == int(lojaIdStr)) ||
-          ('id' in existingData && existingData.id is int && colabAuthData().lojaId == existingData.id)
+          ('id' in existingData && (existingData.id is int || existingData.id is float) && colabAuthData().lojaId == existingData.id) ||
+          ('id' in existingData && existingData.id is string && existingData.id.matches('^[0-9]{1,18}$') && colabAuthData().lojaId == int(existingData.id))
         );
     }
 

@@ -7566,6 +7566,14 @@ export async function executeFirestoreApi<T = unknown>(
       await putDoc('lojas', found.docId, patch);
     } catch (err) {
       if (!isOwnerOrAdm && isActiveColabForLoja) {
+        const existingRecord = found.data as unknown as Record<string, unknown>;
+        const affectedKeys = Object.keys(patch).filter((k) => {
+          try {
+            return JSON.stringify(existingRecord[k]) !== JSON.stringify(patch[k]);
+          } catch {
+            return true;
+          }
+        });
         console.error(
           'Diagnóstico PATCH /api/lojas (colaborador):',
           JSON.stringify({
@@ -7574,11 +7582,28 @@ export async function executeFirestoreApi<T = unknown>(
             existingId: found.data.id,
             callerColabLojaId: caller.colaboradorLojaId,
             patchKeys: Object.keys(patch),
+            affectedKeys,
+            existingKeysCount: Object.keys(existingRecord).length,
+            cardapioLen: Array.isArray(found.data.cardapio)
+              ? found.data.cardapio.length
+              : null,
+            produtosLen: Array.isArray(existingRecord.produtos)
+              ? existingRecord.produtos.length
+              : null,
+            aprovadoAdm: found.data.aprovadoAdm ?? null,
             existingAtiva: found.data.ativa,
             existingPausaMotivo: found.data.pausaMotivo ?? null,
+            existingAbertaForaDoHorario: found.data.abertaForaDoHorario ?? null,
+            existingClimaDeclarado: found.data.climaDeclarado ?? null,
             incomingAtiva: 'ativa' in patch ? patch.ativa : undefined,
             incomingPausaMotivo:
               'pausaMotivo' in patch ? patch.pausaMotivo : undefined,
+            incomingAbertaForaDoHorario:
+              'abertaForaDoHorario' in patch
+                ? patch.abertaForaDoHorario
+                : undefined,
+            incomingClimaDeclarado:
+              'climaDeclarado' in patch ? patch.climaDeclarado : undefined,
             blocked: Boolean(
               (found.data as { bloqueado?: boolean }).bloqueado ||
                 found.data.bloqueadaAdm
